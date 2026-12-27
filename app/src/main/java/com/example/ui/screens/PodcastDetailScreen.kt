@@ -1,0 +1,471 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.model.PodcastEpisode
+import com.example.state.SonoraUiState
+import com.example.ui.components.SonoraArtwork
+import com.example.ui.components.SonoraPrimaryPillButton
+import com.example.ui.components.SonoraSubTopBar
+import com.example.ui.components.sonoraRadialGlow
+import com.example.ui.theme.GlassStroke
+import com.example.ui.theme.LavenderAccent
+import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.SuccessMint
+import com.example.ui.theme.SurfaceCard
+import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VioletBright
+
+@Composable
+fun PodcastDetailScreen(
+    episodeId: String,
+    state: SonoraUiState,
+    bottomPadding: Dp,
+    onBackClick: () -> Unit,
+    onPlayEpisode: (PodcastEpisode, Int) -> Unit,
+    onToggleFavoriteEpisode: () -> Unit,
+    onToggleDownloadEpisode: () -> Unit,
+    onSelectOtherEpisode: (String) -> Unit,
+    onShareEpisode: (PodcastEpisode) -> Unit,
+) {
+    val episode = state.podcastEpisodes.firstOrNull { it.id == episodeId } ?: state.podcastEpisodes.first()
+    val show = state.podcastShows.firstOrNull { it.id == episode.showId } ?: state.podcastShows.first()
+    val moreEpisodes = state.podcastEpisodes.filter { it.id != episode.id }
+    val isFav = episode.id in state.favoriteEpisodeIds
+    val isDownloaded = episode.id in state.downloadedEpisodeIds
+
+    var selectedTab by remember(episode.id) { mutableIntStateOf(0) }
+    val tabs = listOf("About", "Chapters", "More Episodes")
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBlack)
+            .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.24f, alpha = 0.34f)
+            .testTag("podcast_detail_screen"),
+        contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
+    ) {
+        item {
+            SonoraSubTopBar(
+                onBackClick = onBackClick,
+                isFavorite = isFav,
+                onFavoriteClick = onToggleFavoriteEpisode,
+                onMoreClick = { onShareEpisode(episode) },
+            )
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .padding(horizontal = 20.dp),
+            ) {
+                // Square Podcast Artwork matching Screen 4 ("The Sound Table — A Music Podcast")
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 6.dp)
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .border(0.75.dp, GlassStroke, RoundedCornerShape(24.dp)),
+                ) {
+                    SonoraArtwork(
+                        artwork = episode.artwork,
+                        contentDescription = show.title,
+                        cornerRadius = 24.dp,
+                        showBorder = false,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    0.0f to ObsidianBlack.copy(alpha = 0.78f),
+                                    0.58f to Color.Transparent,
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(18.dp),
+                    ) {
+                        Text(
+                            text = show.title.replace(" ", "\n"),
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = 23.sp,
+                                lineHeight = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = show.subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = episode.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${episode.showTitle} • ${episode.durationMinutes} min",
+                    style = MaterialTheme.typography.bodyMedium.copy(color = TextSecondary),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = episode.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Play Episode + Download Circle matching Screen 4
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SonoraPrimaryPillButton(
+                        text = "Play Episode",
+                        icon = Icons.Filled.PlayArrow,
+                        onClick = { onPlayEpisode(episode, 0) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("podcast_play_episode_button"),
+                    )
+                    Surface(
+                        onClick = onToggleDownloadEpisode,
+                        shape = CircleShape,
+                        color = SurfaceElevated,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .border(
+                                0.75.dp,
+                                if (isDownloaded) SuccessMint.copy(alpha = 0.6f) else GlassStroke,
+                                CircleShape,
+                            )
+                            .testTag("podcast_download_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
+                                contentDescription = stringResource(R.string.cd_download),
+                                tint = if (isDownloaded) SuccessMint else TextPrimary,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // Segmented Underline Tabs: About | Chapters | More Episodes
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    tabs.forEachIndexed { idx, label ->
+                        val selected = selectedTab == idx
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { selectedTab = idx }
+                                .padding(vertical = 6.dp)
+                                .testTag("podcast_tab_$idx"),
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    color = if (selected) TextPrimary else TextMuted,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(if (selected) 36.dp else 0.dp)
+                                    .height(2.5.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(VioletBright)
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = GlassStroke.copy(alpha = 0.45f))
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+        }
+
+        when (selectedTab) {
+            0 -> {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Surface(
+                            onClick = { selectedTab = 2 },
+                            shape = RoundedCornerShape(18.dp),
+                            color = SurfaceCard,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SonoraArtwork(
+                                    artwork = show.artwork,
+                                    contentDescription = show.title,
+                                    cornerRadius = 12.dp,
+                                    modifier = Modifier.size(54.dp),
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(show.title, style = MaterialTheme.typography.titleSmall)
+                                    Text("${show.episodeCount} episodes", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = TextSecondary,
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = SurfaceCard,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(18.dp)),
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text("Hosted by ${show.host}", style = MaterialTheme.typography.titleSmall.copy(color = LavenderAccent))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(show.description, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            1 -> {
+                items(episode.chapters, key = { it.id }) { chapter ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 5.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(SurfaceCard)
+                            .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                            .clickable { onPlayEpisode(episode, chapter.startSeconds) }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = chapter.durationLabel,
+                            style = MaterialTheme.typography.labelLarge.copy(color = LavenderAccent),
+                            modifier = Modifier.width(56.dp),
+                        )
+                        Text(
+                            text = chapter.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play chapter", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            else -> {
+                items(moreEpisodes, key = { it.id }) { other ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 5.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(SurfaceCard)
+                            .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                            .clickable { onSelectOtherEpisode(other.id) }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SonoraArtwork(
+                            artwork = other.artwork,
+                            contentDescription = other.title,
+                            cornerRadius = 12.dp,
+                            modifier = Modifier.size(54.dp),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(other.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${other.showTitle} • ${other.durationMinutes} min", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = TextSecondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PodcastsScreen(
+    state: SonoraUiState,
+    bottomPadding: Dp,
+    onBackClick: () -> Unit,
+    onEpisodeClick: (String) -> Unit,
+    onPlayEpisode: (PodcastEpisode) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBlack)
+            .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.16f, alpha = 0.25f)
+            .testTag("podcasts_screen"),
+        contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
+    ) {
+        item {
+            SonoraSubTopBar(title = "Podcasts", onBackClick = onBackClick)
+        }
+
+        item {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Text("Top Shows", style = MaterialTheme.typography.titleLarge)
+                Spacer(modifier = Modifier.height(12.dp))
+                state.podcastShows.forEach { show ->
+                    Surface(
+                        onClick = {
+                            val ep = state.podcastEpisodes.firstOrNull { it.showId == show.id }
+                            if (ep != null) onEpisodeClick(ep.id)
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        color = SurfaceCard,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp)
+                            .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SonoraArtwork(
+                                artwork = show.artwork,
+                                contentDescription = show.title,
+                                cornerRadius = 14.dp,
+                                modifier = Modifier.size(62.dp),
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(show.title, style = MaterialTheme.typography.titleMedium)
+                                Text("${show.host} • ${show.episodeCount} episodes", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = TextSecondary)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(22.dp))
+                Text("Latest Episodes", style = MaterialTheme.typography.titleLarge)
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
+        items(state.podcastEpisodes, key = { it.id }) { ep ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 5.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceCard)
+                    .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .clickable { onEpisodeClick(ep.id) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SonoraArtwork(
+                    artwork = ep.artwork,
+                    contentDescription = ep.title,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.size(56.dp),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${ep.showTitle} • ${ep.durationMinutes} min • ${ep.publishedLabel}", style = MaterialTheme.typography.bodySmall)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(SurfaceElevated)
+                        .clickable { onPlayEpisode(ep) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}

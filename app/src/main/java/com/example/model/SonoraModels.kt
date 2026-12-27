@@ -1,0 +1,245 @@
+package com.example.model
+
+import androidx.annotation.DrawableRes
+import androidx.compose.runtime.Immutable
+
+enum class ArtworkPreset {
+    VELVET_PETALS,
+    DAWN_RINGS,
+    SOUND_TABLE_MIC,
+    HERO_HEADPHONES,
+    WAVE_FLOW,
+    CRYSTAL_PRISM,
+    PODCAST_ORBIT,
+    NEON_LOTUS,
+    GLASS_ORB,
+    AURORA_WAVE,
+    MIDNIGHT_SYNTH,
+    STUDIO_STAGE,
+}
+
+@Immutable
+data class ArtworkRef(
+    @DrawableRes val drawableRes: Int? = null,
+    val preset: ArtworkPreset = ArtworkPreset.VELVET_PETALS,
+    val accentHex: Long = 0xFF8B46FF,
+)
+
+enum class MediaKind {
+    TRACK,
+    PODCAST_EPISODE,
+    LIVE_STREAM,
+}
+
+@Immutable
+data class Track(
+    val id: String,
+    val title: String,
+    val artistId: String,
+    val artistName: String,
+    val albumId: String,
+    val albumTitle: String,
+    val trackNumber: Int,
+    val durationSeconds: Int,
+    val artwork: ArtworkRef,
+    val genre: String,
+    val bitrateLabel: String = "24-bit / 96kHz Hi-Fi",
+    val kind: MediaKind = MediaKind.TRACK,
+    val bpm: Int = 112,
+    val lyricsSnippet: String = "",
+)
+
+@Immutable
+data class Album(
+    val id: String,
+    val title: String,
+    val artistId: String,
+    val artistName: String,
+    val year: Int,
+    val genre: String,
+    val trackCount: Int,
+    val totalMinutes: Int,
+    val artwork: ArtworkRef,
+    val description: String,
+    val isHiRes: Boolean = true,
+)
+
+@Immutable
+data class Artist(
+    val id: String,
+    val name: String,
+    val genre: String,
+    val monthlyListeners: String,
+    val bio: String,
+    val artwork: ArtworkRef,
+    val isVerified: Boolean = true,
+)
+
+@Immutable
+data class PodcastChapter(
+    val id: String,
+    val title: String,
+    val startSeconds: Int,
+    val durationLabel: String,
+)
+
+@Immutable
+data class PodcastEpisode(
+    val id: String,
+    val showId: String,
+    val showTitle: String,
+    val episodeNumber: Int,
+    val title: String,
+    val description: String,
+    val durationMinutes: Int,
+    val durationSeconds: Int,
+    val publishedLabel: String,
+    val artwork: ArtworkRef,
+    val chapters: List<PodcastChapter>,
+)
+
+@Immutable
+data class PodcastShow(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val host: String,
+    val category: String,
+    val episodeCount: Int,
+    val artwork: ArtworkRef,
+    val description: String,
+)
+
+@Immutable
+data class Playlist(
+    val id: String,
+    val title: String,
+    val description: String,
+    val trackIds: List<String>,
+    val totalDurationLabel: String,
+    val artwork: ArtworkRef,
+    val isCurated: Boolean = true,
+    val isUserCreated: Boolean = false,
+)
+
+@Immutable
+data class LiveStation(
+    val id: String,
+    val title: String,
+    val hostOrDj: String,
+    val genre: String,
+    val listenerCount: String,
+    val isLiveNow: Boolean,
+    val scheduleLabel: String,
+    val artwork: ArtworkRef,
+    val audioQuality: String = "Lossless Live Stream",
+)
+
+@Immutable
+data class MusicCategory(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val trackCountLabel: String,
+    val artwork: ArtworkRef,
+    val primaryHex: Long,
+    val secondaryHex: Long,
+)
+
+@Immutable
+data class HeroBanner(
+    val id: String,
+    val headline: String,
+    val ctaLabel: String,
+    val targetAlbumId: String? = null,
+    val targetPodcastId: String? = null,
+    val targetPlaylistId: String? = null,
+    val artwork: ArtworkRef,
+)
+
+@Immutable
+data class NotificationItem(
+    val id: String,
+    val title: String,
+    val message: String,
+    val timeAgo: String,
+    val isUnread: Boolean,
+    val targetRoute: String,
+)
+
+@Immutable
+data class ListeningHistoryEntry(
+    val id: String,
+    val trackId: String,
+    val playedAtLabel: String,
+    val groupLabel: String,
+)
+
+enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE,
+}
+
+enum class AudioQuality(val label: String, val badge: String, val detail: String) {
+    HIFI_LOSSLESS("Hi-Fi Lossless", "Hi-Fi", "FLAC 24-bit / 96kHz • Studio Master"),
+    HIGH("High Quality", "HQ 320", "AAC 320 kbps • Crisp wireless playback"),
+    BALANCED("Balanced", "160 kbps", "Data saver • Smooth mobile streaming"),
+}
+
+enum class EqPreset(val label: String, val bands: List<Float>) {
+    STUDIO_HIFI("Studio Hi-Fi", listOf(0.55f, 0.50f, 0.60f, 0.65f, 0.72f)),
+    DEEP_BASS("Deep Bass", listOf(0.88f, 0.74f, 0.48f, 0.52f, 0.60f)),
+    VOCAL_CLARITY("Vocal Clarity", listOf(0.42f, 0.52f, 0.78f, 0.74f, 0.58f)),
+    LATE_NIGHT("Late Night", listOf(0.68f, 0.60f, 0.52f, 0.48f, 0.44f)),
+    FLAT("Flat", listOf(0.50f, 0.50f, 0.50f, 0.50f, 0.50f)),
+}
+
+@Immutable
+data class OutputDevice(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val isSpatialSupported: Boolean,
+)
+
+enum class SleepTimerOption(val label: String, val minutes: Int?) {
+    OFF("Off", null),
+    FIFTEEN("15 minutes", 15),
+    THIRTY("30 minutes", 30),
+    FORTY_FIVE("45 minutes", 45),
+    SIXTY("60 minutes", 60),
+    END_OF_TRACK("End of current track", 0),
+}
+
+enum class LibraryTab(val label: String) {
+    PLAYLISTS("Playlists"),
+    ALBUMS("Albums"),
+    PODCASTS("Podcasts"),
+    DOWNLOADS("Downloads"),
+    VIDEOS("Videos"),
+    FAVORITES("Favorites"),
+    HISTORY("History"),
+}
+
+enum class SearchFilter(val label: String) {
+    ALL("All"),
+    TRACKS("Tracks"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    PODCASTS("Podcasts"),
+    PLAYLISTS("Playlists"),
+}
+
+@Immutable
+data class UserSettings(
+    val audioQuality: AudioQuality = AudioQuality.HIFI_LOSSLESS,
+    val crossfadeSeconds: Int = 4,
+    val gaplessPlayback: Boolean = true,
+    val normalizeVolume: Boolean = true,
+    val wifiOnlyDownloads: Boolean = true,
+    val spatialAudio: Boolean = true,
+    val ambientGlowEnabled: Boolean = true,
+    val releaseNotifications: Boolean = true,
+    val liveSessionAlerts: Boolean = true,
+)

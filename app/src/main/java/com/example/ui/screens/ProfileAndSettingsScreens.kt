@@ -1,0 +1,683 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Nightlight
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.ArtworkPreset
+import com.example.model.ArtworkRef
+import com.example.model.AudioQuality
+import com.example.model.UserSettings
+import com.example.state.SonoraUiState
+import com.example.ui.components.SonoraArtwork
+import com.example.ui.components.SonoraBrandTopBar
+import com.example.ui.components.SonoraSubTopBar
+import com.example.ui.components.sonoraRadialGlow
+import com.example.ui.theme.GlassStroke
+import com.example.ui.theme.LavenderAccent
+import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.SuccessMint
+import com.example.ui.theme.SurfaceCard
+import com.example.ui.theme.SurfaceElevated
+import com.example.ui.theme.SurfacePill
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VioletBright
+import com.example.ui.theme.VioletDeep
+import com.example.ui.theme.VioletPrimary
+
+import androidx.compose.material.icons.filled.VideoLibrary
+
+@Composable
+fun ProfileScreen(
+    state: SonoraUiState,
+    localVideoCount: Int,
+    bottomPadding: Dp,
+    onSearchClick: () -> Unit,
+    onNotificationsClick: () -> Unit,
+    onOpenFavorites: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenLocalVideos: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onOpenAbout: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBlack)
+            .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.18f, alpha = 0.28f)
+            .testTag("profile_screen"),
+        contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
+    ) {
+        item {
+            SonoraBrandTopBar(
+                unreadNotifications = state.unreadNotificationCount,
+                onSearchClick = onSearchClick,
+                onNotificationsClick = onNotificationsClick,
+            )
+        }
+
+        // Profile Hero Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = SurfaceCard,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .border(0.75.dp, GlassStroke, RoundedCornerShape(24.dp)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(VioletDeep.copy(alpha = 0.38f), SurfaceCard)
+                            )
+                        )
+                        .padding(20.dp),
+                ) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            SonoraArtwork(
+                                artwork = ArtworkRef(R.drawable.img_auvora_logo, ArtworkPreset.GLASS_ORB),
+                                contentDescription = "Alex Rivera",
+                                cornerRadius = 36.dp,
+                                modifier = Modifier.size(68.dp),
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Alex Rivera", style = MaterialTheme.typography.titleLarge)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(Icons.Filled.Verified, contentDescription = "Hi-Fi Member", tint = VioletBright, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text("AUVORA Hi-Fi Studio Member", style = MaterialTheme.typography.bodyMedium.copy(color = LavenderAccent))
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Your Sound. Your Screen. • ${state.settings.audioQuality.badge}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            ProfileStatPill("148 hrs", "Listened")
+                            ProfileStatPill("${state.favoriteTrackIds.size}", "Favorites")
+                            ProfileStatPill("${state.playlists.size}", "Playlists")
+                            ProfileStatPill("${state.followedArtistIds.size}", "Following")
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+
+        // Quick Collection Navigation Cards
+        item {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Your Activity", style = MaterialTheme.typography.titleMedium)
+                ProfileMenuRow(
+                    icon = Icons.Filled.Favorite,
+                    iconTint = VioletBright,
+                    title = "Favorites",
+                    subtitle = "${state.favoriteTrackIds.size} tracks • ${state.favoriteAlbumIds.size} albums",
+                    onClick = onOpenFavorites,
+                    modifier = Modifier.testTag("profile_favorites_row"),
+                )
+                ProfileMenuRow(
+                    icon = Icons.Filled.History,
+                    iconTint = LavenderAccent,
+                    title = "Listening History",
+                    subtitle = "${state.history.size} recent tracks & sessions",
+                    onClick = onOpenHistory,
+                    modifier = Modifier.testTag("profile_history_row"),
+                )
+                ProfileMenuRow(
+                    icon = Icons.Filled.DownloadDone,
+                    iconTint = SuccessMint,
+                    title = "Downloads",
+                    subtitle = "${state.downloadedTrackIds.size} tracks • ${state.downloadedEpisodeIds.size} episodes offline",
+                    onClick = onOpenDownloads,
+                    modifier = Modifier.testTag("profile_downloads_row"),
+                )
+                ProfileMenuRow(
+                    icon = Icons.Filled.VideoLibrary,
+                    iconTint = VioletBright,
+                    title = "Local Videos",
+                    subtitle = "$localVideoCount device videos • folders & resume history",
+                    onClick = onOpenLocalVideos,
+                    modifier = Modifier.testTag("profile_videos_row"),
+                )
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+
+        // Audio & App Controls
+        item {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Sound & Preferences", style = MaterialTheme.typography.titleMedium)
+                ProfileMenuRow(
+                    icon = Icons.Filled.GraphicEq,
+                    iconTint = LavenderAccent,
+                    title = "Equalizer & Sound Stage",
+                    subtitle = state.selectedEqPreset.label,
+                    onClick = onOpenEqualizer,
+                    modifier = Modifier.testTag("profile_eq_row"),
+                )
+                ProfileMenuRow(
+                    icon = Icons.Filled.Nightlight,
+                    iconTint = LavenderAccent,
+                    title = "Sleep Timer",
+                    subtitle = state.sleepTimerOption.label,
+                    onClick = onOpenSleepTimer,
+                    modifier = Modifier.testTag("profile_sleep_timer_row"),
+                )
+                ProfileMenuRow(
+                    icon = Icons.Filled.Settings,
+                    iconTint = TextPrimary,
+                    title = "Settings",
+                    subtitle = "Audio quality, crossfade, downloads & glow",
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("profile_settings_row"),
+                )
+                ProfileMenuRow(
+                    icon = Icons.Filled.Info,
+                    iconTint = LavenderAccent,
+                    title = "About AUVORA",
+                    subtitle = "Your Sound. Your Screen. • v2.4.0",
+                    onClick = onOpenAbout,
+                    modifier = Modifier.testTag("profile_about_row"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileStatPill(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+        Text(label, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ProfileMenuRow(
+    icon: ImageVector,
+    iconTint: androidx.compose.ui.graphics.Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = SurfaceCard,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SurfaceElevated),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = TextSecondary)
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    state: SonoraUiState,
+    bottomPadding: Dp,
+    onBackClick: () -> Unit,
+    onSelectQuality: (AudioQuality) -> Unit,
+    onUpdateSettings: ((UserSettings) -> UserSettings) -> Unit,
+    onClearHistory: () -> Unit,
+    onShowBanner: (String) -> Unit,
+    onOpenAbout: () -> Unit,
+) {
+    val s = state.settings
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBlack)
+            .sonoraRadialGlow(enabled = s.ambientGlowEnabled, centerFractionY = 0.14f, alpha = 0.2f)
+            .testTag("settings_screen"),
+        contentPadding = PaddingValues(bottom = bottomPadding + 24.dp),
+    ) {
+        item {
+            SonoraSubTopBar(title = "Settings", onBackClick = onBackClick)
+        }
+
+        // Streaming Quality
+        item {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.HighQuality, contentDescription = null, tint = VioletBright, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Audio Quality", style = MaterialTheme.typography.titleMedium)
+                }
+                AudioQuality.entries.forEach { q ->
+                    val selected = s.audioQuality == q
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (selected) VioletPrimary.copy(alpha = 0.22f) else SurfaceCard)
+                            .border(0.75.dp, if (selected) VioletBright else GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                            .clickable { onSelectQuality(q) }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(q.label, style = MaterialTheme.typography.titleSmall)
+                            Text(q.detail, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) VioletBright else SurfacePill)
+                                .border(2.dp, if (selected) LavenderAccent else GlassStroke, CircleShape)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(22.dp))
+        }
+
+        // Playback Controls
+        item {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Playback", style = MaterialTheme.typography.titleMedium)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = SurfaceCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Crossfade", style = MaterialTheme.typography.titleSmall)
+                            Text("${s.crossfadeSeconds}s", style = MaterialTheme.typography.labelLarge.copy(color = LavenderAccent))
+                        }
+                        Slider(
+                            value = s.crossfadeSeconds.toFloat(),
+                            onValueChange = { val sec = it.toInt(); onUpdateSettings { prev -> prev.copy(crossfadeSeconds = sec) } },
+                            valueRange = 0f..12f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = TextPrimary,
+                                activeTrackColor = VioletBright,
+                                inactiveTrackColor = SurfacePill,
+                            ),
+                        )
+                        HorizontalDivider(color = GlassStroke.copy(alpha = 0.4f))
+                        SettingsToggleRow(
+                            title = "Gapless Playback",
+                            subtitle = "Seamless transitions across concept albums",
+                            checked = s.gaplessPlayback,
+                            onCheckedChange = { onUpdateSettings { prev -> prev.copy(gaplessPlayback = it) } },
+                        )
+                        HorizontalDivider(color = GlassStroke.copy(alpha = 0.4f))
+                        SettingsToggleRow(
+                            title = "Spatial Audio Stage",
+                            subtitle = "Widen stereo image for headphones",
+                            checked = s.spatialAudio,
+                            onCheckedChange = { onUpdateSettings { prev -> prev.copy(spatialAudio = it) } },
+                        )
+                        HorizontalDivider(color = GlassStroke.copy(alpha = 0.4f))
+                        SettingsToggleRow(
+                            title = "Normalize Volume",
+                            subtitle = "Consistent loudness across tracks",
+                            checked = s.normalizeVolume,
+                            onCheckedChange = { onUpdateSettings { prev -> prev.copy(normalizeVolume = it) } },
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(22.dp))
+        }
+
+        // Interface, Downloads & Notifications
+        item {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Experience & Storage", style = MaterialTheme.typography.titleMedium)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = SurfaceCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        SettingsToggleRow(
+                            title = "Ambient Purple Glow",
+                            subtitle = "Dynamic violet radial aura behind artwork",
+                            checked = s.ambientGlowEnabled,
+                            onCheckedChange = { onUpdateSettings { prev -> prev.copy(ambientGlowEnabled = it) } },
+                        )
+                        HorizontalDivider(color = GlassStroke.copy(alpha = 0.4f))
+                        SettingsToggleRow(
+                            title = "Download Over Wi-Fi Only",
+                            subtitle = "Save cellular data for lossless albums",
+                            checked = s.wifiOnlyDownloads,
+                            onCheckedChange = { onUpdateSettings { prev -> prev.copy(wifiOnlyDownloads = it) } },
+                        )
+                        HorizontalDivider(color = GlassStroke.copy(alpha = 0.4f))
+                        SettingsToggleRow(
+                            title = "New Release Alerts",
+                            subtitle = "Notify when followed artists drop music",
+                            checked = s.releaseNotifications,
+                            onCheckedChange = { onUpdateSettings { prev -> prev.copy(releaseNotifications = it) } },
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    onClick = {
+                        onClearHistory()
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = SurfaceCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Clear Listening History", style = MaterialTheme.typography.titleSmall)
+                        Text("Reset", style = MaterialTheme.typography.labelMedium.copy(color = LavenderAccent))
+                    }
+                }
+                Surface(
+                    onClick = { onShowBanner("Audio cache cleared (142 MB freed)") },
+                    shape = RoundedCornerShape(16.dp),
+                    color = SurfaceCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Clear Streaming Cache", style = MaterialTheme.typography.titleSmall)
+                        Text("142 MB", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Surface(
+                    onClick = onOpenAbout,
+                    shape = RoundedCornerShape(16.dp),
+                    color = SurfaceCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                        .testTag("settings_about_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("About AUVORA", style = MaterialTheme.typography.titleSmall)
+                            Text("Your Sound. Your Screen.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LavenderAccent)
+                    }
+                }
+                Text(
+                    text = "AUVORA • Your Sound. Your Screen. • v2.4.0",
+                    style = MaterialTheme.typography.labelSmall.copy(color = TextMuted),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AboutAuvoraScreen(
+    ambientGlowEnabled: Boolean,
+    bottomPadding: Dp,
+    onBackClick: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBlack)
+            .sonoraRadialGlow(enabled = ambientGlowEnabled, centerFractionY = 0.22f, alpha = 0.34f)
+            .testTag("about_screen"),
+        contentPadding = PaddingValues(bottom = bottomPadding + 24.dp),
+    ) {
+        item {
+            SonoraSubTopBar(title = "About AUVORA", onBackClick = onBackClick)
+        }
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(108.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .border(1.4.dp, VioletBright.copy(alpha = 0.7f), RoundedCornerShape(28.dp)),
+                ) {
+                    SonoraArtwork(
+                        artwork = ArtworkRef(R.drawable.img_auvora_logo, ArtworkPreset.VELVET_PETALS),
+                        contentDescription = "AUVORA Logo",
+                        cornerRadius = 28.dp,
+                        showBorder = false,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Text("AUVORA", style = MaterialTheme.typography.displayLarge)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Your Sound. Your Screen.",
+                    style = MaterialTheme.typography.titleMedium.copy(color = LavenderAccent),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Version 2.4.0 • Spatial Audio & Local Video Edition",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        item {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AboutFeatureCard(
+                    icon = Icons.Filled.MusicNote,
+                    title = "Studio Audio & Podcasts",
+                    description = "24-bit Spatial Hi-Fi playback, custom 5-band AUVORA Equalizer, curated mixes, live stations, and offline downloads.",
+                )
+                AboutFeatureCard(
+                    icon = Icons.Filled.VideoLibrary,
+                    title = "Local 4K Video Player",
+                    description = "Automatic device MediaStore discovery, folder organization, subtitle & audio track switching, gesture brightness/volume, and position resume.",
+                )
+                AboutFeatureCard(
+                    icon = Icons.Filled.Lock,
+                    title = "Device-First Privacy",
+                    description = "Your local music and video files stay strictly on your phone. AUVORA never uploads or duplicates personal media.",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutFeatureCard(
+    icon: ImageVector,
+    title: String,
+    description: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = SurfaceCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+    ) {
+        Row(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(listOf(VioletDeep.copy(alpha = 0.28f), SurfaceCard))
+                )
+                .padding(16.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(VioletPrimary.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(22.dp))
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(description, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = TextPrimary,
+                checkedTrackColor = VioletPrimary,
+                uncheckedThumbColor = TextSecondary,
+                uncheckedTrackColor = SurfacePill,
+            ),
+        )
+    }
+}

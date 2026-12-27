@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="auvora_deep_black">#080610</color>
+    <color name="auvora_charcoal">#15101F</color>
+    <color name="auvora_electric_purple">#8B35FF</color>
+    <color name="auvora_violet">#B45CFF</color>
+    <color name="auvora_text_primary">#FFFFFF</color>
+    <color name="auvora_text_secondary">#AAA4B5</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

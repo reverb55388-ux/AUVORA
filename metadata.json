@@ -1,0 +1,6 @@
+{
+  "name": "AUVORA",
+  "description": "AUVORA — Your Sound. Your Screen. Premium music, podcasts, live audio, and local 4K video player.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
