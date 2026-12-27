@@ -237,6 +237,7 @@ enum class LibraryTab(val label: String) {
 enum class SearchFilter(val label: String) {
     ALL("All"),
     TRACKS("Tracks"),
+    VIDEOS("Videos"),
     ALBUMS("Albums"),
     ARTISTS("Artists"),
     PODCASTS("Podcasts"),

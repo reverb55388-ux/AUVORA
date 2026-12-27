@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -59,8 +60,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.LocalVideo
 import com.example.model.SearchFilter
 import com.example.model.Track
+import com.example.model.formatVideoDuration
 import com.example.state.SonoraUiState
 import com.example.state.formatDuration
 import com.example.ui.components.SonoraArtwork
@@ -98,6 +101,8 @@ fun SearchScreen(
     onPodcastClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
     onTrackMoreClick: (Track) -> Unit,
+    localVideos: List<LocalVideo> = emptyList(),
+    onVideoClick: (LocalVideo, List<LocalVideo>) -> Unit = { _, _ -> },
 ) {
     val q = state.searchQuery.trim()
     val matchedTracks = remember(q, state.tracks) {
@@ -106,6 +111,14 @@ fun SearchScreen(
             it.title.contains(q, ignoreCase = true) ||
                 it.artistName.contains(q, ignoreCase = true) ||
                 it.genre.contains(q, ignoreCase = true)
+        }
+    }
+    val matchedVideos = remember(q, localVideos) {
+        if (q.isEmpty()) emptyList()
+        else localVideos.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.folderName.contains(q, ignoreCase = true) ||
+                it.resolutionLabel.contains(q, ignoreCase = true)
         }
     }
     val matchedAlbums = remember(q, state.albums) {
@@ -141,7 +154,7 @@ fun SearchScreen(
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = onQueryChange,
-                placeholder = { Text("Tracks, albums, artists, podcasts...", color = TextMuted) },
+                placeholder = { Text("Music, videos, albums, artists, playlists...", color = TextMuted) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = LavenderAccent) },
                 trailingIcon = {
                     if (state.searchQuery.isNotEmpty()) {
@@ -180,6 +193,7 @@ fun SearchScreen(
                         label = filter.label,
                         selected = state.selectedSearchFilter == filter,
                         onClick = { onSelectFilter(filter) },
+                        modifier = Modifier.testTag("search_filter_${filter.name.lowercase()}"),
                     )
                 }
             }
@@ -237,12 +251,14 @@ fun SearchScreen(
         } else {
             val f = state.selectedSearchFilter
             val showTracks = f == SearchFilter.ALL || f == SearchFilter.TRACKS
+            val showVideos = f == SearchFilter.ALL || f == SearchFilter.VIDEOS
             val showAlbums = f == SearchFilter.ALL || f == SearchFilter.ALBUMS
             val showArtists = f == SearchFilter.ALL || f == SearchFilter.ARTISTS
             val showPodcasts = f == SearchFilter.ALL || f == SearchFilter.PODCASTS
             val showPlaylists = f == SearchFilter.ALL || f == SearchFilter.PLAYLISTS
 
             val anyResults = (showTracks && matchedTracks.isNotEmpty()) ||
+                (showVideos && matchedVideos.isNotEmpty()) ||
                 (showAlbums && matchedAlbums.isNotEmpty()) ||
                 (showArtists && matchedArtists.isNotEmpty()) ||
                 (showPodcasts && matchedPodcasts.isNotEmpty()) ||
@@ -253,7 +269,7 @@ fun SearchScreen(
                     SonoraEmptyState(
                         icon = Icons.Filled.Search,
                         title = "No Matches Found",
-                        subtitle = "Try searching for Velvet Horizon, The Auralis, or The Sound Table.",
+                        subtitle = "Try searching for a local song, video, album, artist, or playlist.",
                     )
                 }
             } else {
@@ -265,6 +281,44 @@ fun SearchScreen(
                             onClick = { onTrackClick(track) },
                             onMoreClick = { onTrackMoreClick(track) },
                         )
+                    }
+                }
+                if (showVideos && matchedVideos.isNotEmpty()) {
+                    item { SearchSectionTitle("Local Videos") }
+                    items(matchedVideos, key = { "sr_vid_${it.uriString}" }) { video ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 5.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(SurfaceCard)
+                                .border(0.75.dp, GlassStroke.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                                .clickable { onVideoClick(video, matchedVideos) }
+                                .padding(10.dp)
+                                .testTag("search_video_${video.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(VioletPrimary.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Movie, contentDescription = null, tint = LavenderAccent)
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(video.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${video.resolutionLabel} • ${formatVideoDuration(video.durationMs)} • ${video.folderName}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(Icons.Filled.PlayArrow, contentDescription = "Play video", tint = LavenderAccent)
+                        }
                     }
                 }
                 if (showAlbums && matchedAlbums.isNotEmpty()) {

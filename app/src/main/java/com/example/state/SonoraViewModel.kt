@@ -17,6 +17,10 @@ import com.example.data.AudioPreferencesStore
 import com.example.data.LocalAudioRepository
 import com.example.data.PersistedAudioPrefs
 import com.example.data.SonoraCatalog
+import com.example.data.db.AuvoraDatabase
+import com.example.data.db.AuvoraLibraryRepository
+import com.example.data.db.MediaEntityType
+import com.example.data.db.PlaylistKind
 import com.example.media.AuvoraPlaybackService
 import com.example.model.Album
 import com.example.model.Artist
@@ -130,12 +134,14 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     private val audioRepository = LocalAudioRepository(application)
     private val audioPrefsStore = AudioPreferencesStore(application)
+    private val libraryRepository = AuvoraLibraryRepository(AuvoraDatabase.getInstance(application).auvoraDao())
     private val refreshTrigger = MutableStateFlow(0)
 
     private val _uiState = MutableStateFlow(SonoraUiState())
     val uiState: StateFlow<SonoraUiState> = _uiState.asStateFlow()
 
     private var latestPrefs = PersistedAudioPrefs()
+    private var didSeedRoom = false
     private var playbackJob: Job? = null
     private var bannerDismissJob: Job? = null
     private var mediaController: MediaController? = null
@@ -184,15 +190,21 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         connectMediaController()
+        observeRoomCollections()
 
         viewModelScope.launch {
             combine(audioPrefsStore.prefsFlow, refreshTrigger) { prefs, _ -> prefs }
                 .collect { prefs ->
                     latestPrefs = prefs
+                    if (!prefs.roomCatalogSeeded && !didSeedRoom) {
+                        didSeedRoom = true
+                        seedInitialRoomData()
+                    }
                     _uiState.update {
                         it.copy(
                             podcastPositionsSec = prefs.podcastPositionsSec,
                             audioPlaybackSpeed = prefs.playbackSpeed,
+                            settings = prefs.userSettings,
                         )
                     }
                     mediaController?.setPlaybackSpeed(prefs.playbackSpeed)
@@ -203,6 +215,103 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             audioRepository.observeMediaStoreChanges().collect {
                 refreshTrigger.value += 1
+            }
+        }
+    }
+
+    private suspend fun seedInitialRoomData() {
+        SonoraCatalog.initialPlaylists.forEach { playlist ->
+            libraryRepository.createPlaylist(
+                id = playlist.id,
+                title = playlist.title,
+                description = playlist.description,
+                kind = PlaylistKind.MUSIC,
+            )
+            playlist.trackIds.forEach { trackId ->
+                libraryRepository.addMediaToPlaylist(playlist.id, trackId)
+            }
+        }
+        _uiState.value.favoriteTrackIds.forEach { id ->
+            libraryRepository.setFavorite(id, MediaEntityType.TRACK, true)
+        }
+        _uiState.value.favoriteAlbumIds.forEach { id ->
+            libraryRepository.setFavorite(id, MediaEntityType.ALBUM, true)
+        }
+        _uiState.value.favoriteEpisodeIds.forEach { id ->
+            libraryRepository.setFavorite(id, MediaEntityType.EPISODE, true)
+        }
+        SonoraCatalog.initialHistory.forEach { entry ->
+            libraryRepository.recordHistory(entry.trackId, MediaEntityType.TRACK)
+        }
+        audioPrefsStore.markRoomCatalogSeeded()
+    }
+
+    private fun observeRoomCollections() {
+        viewModelScope.launch {
+            libraryRepository.musicPlaylistsFlow.collect { rows ->
+                if (rows.isEmpty() && !latestPrefs.roomCatalogSeeded) return@collect
+                _uiState.update { state ->
+                    val mapped = rows.map { item ->
+                        val catalogTemplate = SonoraCatalog.initialPlaylists.firstOrNull { it.id == item.playlist.id }
+                        val ids = item.mediaIds
+                        val totalMins = ids.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
+                            .sumOf { it.durationSeconds } / 60
+                        val durationLabel = if (catalogTemplate != null && ids == catalogTemplate.trackIds) {
+                            catalogTemplate.totalDurationLabel
+                        } else {
+                            "${ids.size} tracks • $totalMins min"
+                        }
+                        Playlist(
+                            id = item.playlist.id,
+                            title = item.playlist.title,
+                            description = item.playlist.description.ifBlank { durationLabel },
+                            trackIds = ids,
+                            totalDurationLabel = durationLabel,
+                            artwork = catalogTemplate?.artwork ?: ArtworkRef(null, ArtworkPreset.AURORA_WAVE),
+                            isCurated = catalogTemplate != null,
+                            isUserCreated = catalogTemplate == null,
+                        )
+                    }
+                    state.copy(playlists = mapped)
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            libraryRepository.favoriteTrackIdsFlow.collect { favTracks ->
+                if (favTracks.isEmpty() && !latestPrefs.roomCatalogSeeded) return@collect
+                _uiState.update { it.copy(favoriteTrackIds = favTracks) }
+            }
+        }
+
+        viewModelScope.launch {
+            libraryRepository.favoriteAlbumIdsFlow.collect { favAlbums ->
+                if (favAlbums.isEmpty() && !latestPrefs.roomCatalogSeeded) return@collect
+                _uiState.update { it.copy(favoriteAlbumIds = favAlbums) }
+            }
+        }
+
+        viewModelScope.launch {
+            libraryRepository.favoriteEpisodeIdsFlow.collect { favEpisodes ->
+                if (favEpisodes.isEmpty() && !latestPrefs.roomCatalogSeeded) return@collect
+                _uiState.update { it.copy(favoriteEpisodeIds = favEpisodes) }
+            }
+        }
+
+        viewModelScope.launch {
+            libraryRepository.musicHistoryFlow.collect { entries ->
+                if (entries.isEmpty() && !latestPrefs.roomCatalogSeeded) return@collect
+                _uiState.update { state ->
+                    val mapped = entries.map { e ->
+                        ListeningHistoryEntry(
+                            id = "hist_${e.mediaId}_${e.playedAtMs}",
+                            trackId = e.mediaId,
+                            playedAtLabel = formatRelativePlayedTime(e.playedAtMs),
+                            groupLabel = formatHistoryDayGroup(e.playedAtMs),
+                        )
+                    }
+                    state.copy(history = mapped)
+                }
             }
         }
     }
@@ -342,6 +451,9 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 activePodcastEpisodeId = null,
                 history = (listOf(newHistoryEntry) + state.history.filterNot { it.trackId == track.id }).take(25),
             )
+        }
+        viewModelScope.launch {
+            libraryRepository.recordHistory(track.id, MediaEntityType.TRACK)
         }
         playViaMediaControllerOrTicker(track = track, queue = updatedQueue, startPositionSec = 0)
     }
@@ -588,35 +700,35 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleFavoriteTrack(trackId: String) {
+        val nowFav = trackId !in _uiState.value.favoriteTrackIds
         _uiState.update { state ->
-            val updated = if (trackId in state.favoriteTrackIds) {
-                state.favoriteTrackIds - trackId
-            } else {
-                state.favoriteTrackIds + trackId
-            }
+            val updated = if (nowFav) state.favoriteTrackIds + trackId else state.favoriteTrackIds - trackId
             state.copy(favoriteTrackIds = updated)
+        }
+        viewModelScope.launch {
+            libraryRepository.setFavorite(trackId, MediaEntityType.TRACK, nowFav)
         }
     }
 
     fun toggleFavoriteAlbum(albumId: String) {
+        val nowFav = albumId !in _uiState.value.favoriteAlbumIds
         _uiState.update { state ->
-            val updated = if (albumId in state.favoriteAlbumIds) {
-                state.favoriteAlbumIds - albumId
-            } else {
-                state.favoriteAlbumIds + albumId
-            }
+            val updated = if (nowFav) state.favoriteAlbumIds + albumId else state.favoriteAlbumIds - albumId
             state.copy(favoriteAlbumIds = updated)
+        }
+        viewModelScope.launch {
+            libraryRepository.setFavorite(albumId, MediaEntityType.ALBUM, nowFav)
         }
     }
 
     fun toggleFavoriteEpisode(episodeId: String) {
+        val nowFav = episodeId !in _uiState.value.favoriteEpisodeIds
         _uiState.update { state ->
-            val updated = if (episodeId in state.favoriteEpisodeIds) {
-                state.favoriteEpisodeIds - episodeId
-            } else {
-                state.favoriteEpisodeIds + episodeId
-            }
+            val updated = if (nowFav) state.favoriteEpisodeIds + episodeId else state.favoriteEpisodeIds - episodeId
             state.copy(favoriteEpisodeIds = updated)
+        }
+        viewModelScope.launch {
+            libraryRepository.setFavorite(episodeId, MediaEntityType.EPISODE, nowFav)
         }
     }
 
@@ -689,10 +801,12 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     fun createPlaylist(title: String, description: String) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
+        val playlistId = "pl_user_${System.currentTimeMillis()}"
+        val cleanDesc = description.trim().ifEmpty { "0 tracks • 0 min" }
         val newPlaylist = Playlist(
-            id = "pl_user_${System.currentTimeMillis()}",
+            id = playlistId,
             title = cleanTitle,
-            description = description.trim().ifEmpty { "0 tracks • 0 min" },
+            description = cleanDesc,
             trackIds = emptyList(),
             totalDurationLabel = "0 tracks • 0 min",
             artwork = ArtworkRef(null, ArtworkPreset.AURORA_WAVE),
@@ -703,6 +817,14 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             state.copy(
                 playlists = listOf(newPlaylist) + state.playlists,
                 showNewPlaylistDialog = false,
+            )
+        }
+        viewModelScope.launch {
+            libraryRepository.createPlaylist(
+                id = playlistId,
+                title = cleanTitle,
+                description = cleanDesc,
+                kind = PlaylistKind.MUSIC,
             )
         }
         showBanner("Created playlist \"$cleanTitle\"")
@@ -723,6 +845,9 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             }
             state.copy(playlists = updatedPlaylists, trackForAddToPlaylist = null)
         }
+        viewModelScope.launch {
+            libraryRepository.addMediaToPlaylist(playlistId, trackId)
+        }
         showBanner("Added to playlist")
     }
 
@@ -740,10 +865,16 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             }
             state.copy(playlists = updatedPlaylists)
         }
+        viewModelScope.launch {
+            libraryRepository.removeMediaFromPlaylist(playlistId, trackId)
+        }
     }
 
     fun clearHistory() {
         _uiState.update { it.copy(history = emptyList()) }
+        viewModelScope.launch {
+            libraryRepository.clearHistory(MediaEntityType.TRACK)
+        }
         showBanner("Listening history cleared")
     }
 
@@ -788,11 +919,19 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateAudioQuality(quality: AudioQuality) {
-        _uiState.update { it.copy(settings = it.settings.copy(audioQuality = quality)) }
+        val updated = _uiState.value.settings.copy(audioQuality = quality)
+        _uiState.update { it.copy(settings = updated) }
+        viewModelScope.launch {
+            audioPrefsStore.saveUserSettings(updated)
+        }
     }
 
     fun updateSettings(transform: (UserSettings) -> UserSettings) {
-        _uiState.update { it.copy(settings = transform(it.settings)) }
+        val updated = transform(_uiState.value.settings)
+        _uiState.update { it.copy(settings = updated) }
+        viewModelScope.launch {
+            audioPrefsStore.saveUserSettings(updated)
+        }
     }
 
     // Sheet/Dialog visibility controllers
@@ -935,5 +1074,25 @@ fun formatDuration(seconds: Int): String {
     val mins = safe / 60
     val secs = safe % 60
     return "$mins:${secs.toString().padStart(2, '0')}"
+}
+
+private fun formatRelativePlayedTime(epochMs: Long): String {
+    val diffMs = (System.currentTimeMillis() - epochMs).coerceAtLeast(0L)
+    val mins = diffMs / 60_000L
+    return when {
+        mins < 2L -> "Just now"
+        mins < 60L -> "$mins min ago"
+        mins < 1440L -> "${mins / 60L}h ago"
+        else -> "${mins / 1440L}d ago"
+    }
+}
+
+private fun formatHistoryDayGroup(epochMs: Long): String {
+    val diffDays = ((System.currentTimeMillis() - epochMs).coerceAtLeast(0L)) / 86_400_000L
+    return when {
+        diffDays == 0L -> "Today"
+        diffDays == 1L -> "Yesterday"
+        else -> "Earlier"
+    }
 }
 

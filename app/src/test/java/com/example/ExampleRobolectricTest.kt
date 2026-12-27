@@ -34,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w411dp-h915dp-xxhdpi")
 class ExampleRobolectricTest {
 
     @get:Rule
@@ -210,6 +210,23 @@ class ExampleRobolectricTest {
         videoVm.prepareVideoPlayback(clip, listOf(clip))
         assertEquals(clip.uriString, videoVm.uiState.value.activeVideoUri)
         assertEquals(listOf(clip.uriString), videoVm.uiState.value.activePlaylistUris)
+
+        // Video playlist creation, add/remove video, favorite toggle, and deletion
+        videoVm.createVideoPlaylist("Concert Clips", "Live local recordings")
+        val createdPl = videoVm.uiState.value.videoPlaylists.firstOrNull { it.title == "Concert Clips" }
+        assertTrue(createdPl != null)
+        val plId = createdPl!!.id
+        videoVm.addVideoToPlaylist(clip.uriString, plId)
+        assertTrue(clip.uriString in videoVm.uiState.value.videoPlaylists.first { it.id == plId }.videoUris)
+
+        videoVm.toggleFavorite(clip.uriString)
+        assertTrue(clip.uriString in videoVm.uiState.value.favoriteUris)
+
+        videoVm.removeVideoFromPlaylist(clip.uriString, plId)
+        assertFalse(clip.uriString in videoVm.uiState.value.videoPlaylists.first { it.id == plId }.videoUris)
+
+        videoVm.deleteVideoPlaylist(plId)
+        assertFalse(videoVm.uiState.value.videoPlaylists.any { it.id == plId })
     }
 
     @Test
@@ -244,6 +261,10 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("video_filter_folders").performClick()
         composeRule.waitForIdle()
         assertEquals(VideoLibraryFilter.FOLDERS, videoVm.uiState.value.selectedFilter)
+        composeRule.onNodeWithTag("video_filter_playlists").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(VideoLibraryFilter.PLAYLISTS, videoVm.uiState.value.selectedFilter)
+        composeRule.onNodeWithTag("new_video_playlist_button").assertIsDisplayed()
         composeRule.onNodeWithTag("sub_topbar_back").performClick()
         composeRule.waitForIdle()
 

@@ -10,11 +10,16 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.LocalVideoRepository
 import com.example.data.PersistedVideoPrefs
 import com.example.data.VideoPreferencesStore
+import com.example.data.db.AuvoraDatabase
+import com.example.data.db.AuvoraLibraryRepository
+import com.example.data.db.MediaEntityType
+import com.example.data.db.PlaylistKind
 import com.example.model.LocalVideo
 import com.example.model.VideoFolder
 import com.example.model.VideoHistoryEntry
 import com.example.model.VideoLibraryFilter
 import com.example.model.VideoPermissionStatus
+import com.example.model.VideoPlaylist
 import com.example.model.VideoSortOption
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,10 +31,12 @@ import kotlinx.coroutines.launch
 @Immutable
 data class VideoLibraryUiState(
     val videos: List<LocalVideo> = emptyList(),
+    val videoPlaylists: List<VideoPlaylist> = emptyList(),
     val isLoading: Boolean = false,
     val permissionStatus: VideoPermissionStatus = VideoPermissionStatus.UNKNOWN,
     val selectedFilter: VideoLibraryFilter = VideoLibraryFilter.ALL_VIDEOS,
     val selectedFolderId: String? = null,
+    val selectedPlaylistId: String? = null,
     val sortOption: VideoSortOption = VideoSortOption.DATE_ADDED_DESC,
     val searchQuery: String = "",
     val favoriteUris: Set<String> = emptySet(),
@@ -41,6 +48,8 @@ data class VideoLibraryUiState(
     val activePlaylistUris: List<String> = emptyList(),
     val videoForOptionsSheet: LocalVideo? = null,
     val videoForInfoDialog: LocalVideo? = null,
+    val videoForAddToPlaylist: LocalVideo? = null,
+    val showNewPlaylistDialog: Boolean = false,
     val statusMessage: String? = null,
 ) {
     val recentlyAdded: List<LocalVideo>
@@ -61,9 +70,16 @@ data class VideoLibraryUiState(
             )
         }.sortedByDescending { it.videoCount }
 
+    val activePlaylist: VideoPlaylist?
+        get() = videoPlaylists.firstOrNull { it.id == selectedPlaylistId }
+
     val filteredVideos: List<LocalVideo>
         get() {
             val base = when {
+                selectedPlaylistId != null -> {
+                    val uris = activePlaylist?.videoUris.orEmpty()
+                    uris.mapNotNull { uri -> videos.firstOrNull { it.uriString == uri } }
+                }
                 selectedFolderId != null -> videos.filter { it.folderId == selectedFolderId }
                 selectedFilter == VideoLibraryFilter.FAVORITES -> videos.filter { it.uriString in favoriteUris }
                 selectedFilter == VideoLibraryFilter.HISTORY -> recentlyPlayed
@@ -95,6 +111,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
 
     private val repository = LocalVideoRepository(application)
     private val prefsStore = VideoPreferencesStore(application)
+    private val libraryRepository = AuvoraLibraryRepository(AuvoraDatabase.getInstance(application).auvoraDao())
 
     private val _uiState = MutableStateFlow(VideoLibraryUiState())
     val uiState: StateFlow<VideoLibraryUiState> = _uiState.asStateFlow()
@@ -109,15 +126,52 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                     latestPrefs = prefs
                     _uiState.update {
                         it.copy(
-                            favoriteUris = prefs.favoriteUris,
                             hiddenUris = prefs.hiddenUris,
                             playbackPositionsMs = prefs.positionsMs,
-                            history = prefs.history,
                             preferredSpeed = prefs.playbackSpeed,
                         )
                     }
                     performScan(prefs)
                 }
+        }
+
+        viewModelScope.launch {
+            libraryRepository.videoPlaylistsFlow.collect { list ->
+                _uiState.update { state ->
+                    state.copy(
+                        videoPlaylists = list.map { row ->
+                            VideoPlaylist(
+                                id = row.playlist.id,
+                                title = row.playlist.title,
+                                description = row.playlist.description,
+                                videoUris = row.mediaIds,
+                                createdAtMs = row.playlist.createdAtMs,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            libraryRepository.favoriteVideoUrisFlow.collect { favs ->
+                _uiState.update { it.copy(favoriteUris = favs) }
+            }
+        }
+
+        viewModelScope.launch {
+            libraryRepository.videoHistoryFlow.collect { entries ->
+                _uiState.update { state ->
+                    state.copy(
+                        history = entries.map { e ->
+                            VideoHistoryEntry(
+                                uriString = e.mediaId,
+                                playedAtEpochMs = e.playedAtMs,
+                            )
+                        },
+                    )
+                }
+            }
         }
 
         viewModelScope.launch {
@@ -174,6 +228,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
             it.copy(
                 selectedFilter = filter,
                 selectedFolderId = if (filter != VideoLibraryFilter.FOLDERS) null else it.selectedFolderId,
+                selectedPlaylistId = if (filter != VideoLibraryFilter.PLAYLISTS) null else it.selectedPlaylistId,
             )
         }
     }
@@ -182,12 +237,96 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         _uiState.update { it.copy(selectedFolderId = folderId) }
     }
 
+    fun selectPlaylist(playlistId: String?) {
+        _uiState.update { it.copy(selectedPlaylistId = playlistId) }
+    }
+
     fun selectSortOption(option: VideoSortOption) {
         _uiState.update { it.copy(sortOption = option) }
     }
 
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun setNewPlaylistDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showNewPlaylistDialog = visible) }
+    }
+
+    fun openAddToPlaylist(video: LocalVideo?) {
+        _uiState.update { it.copy(videoForAddToPlaylist = video, videoForOptionsSheet = null) }
+    }
+
+    fun createVideoPlaylist(title: String, description: String) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        val id = "vpl_${System.currentTimeMillis()}"
+        val cleanDesc = description.trim().ifEmpty { "Offline video playlist" }
+        val newPl = VideoPlaylist(
+            id = id,
+            title = cleanTitle,
+            description = cleanDesc,
+            videoUris = emptyList(),
+            createdAtMs = System.currentTimeMillis(),
+        )
+        _uiState.update {
+            it.copy(
+                videoPlaylists = listOf(newPl) + it.videoPlaylists,
+                showNewPlaylistDialog = false,
+            )
+        }
+        viewModelScope.launch {
+            libraryRepository.createPlaylist(
+                id = id,
+                title = cleanTitle,
+                description = cleanDesc,
+                kind = PlaylistKind.VIDEO,
+            )
+        }
+        showMessage("Created video playlist \"$cleanTitle\"")
+    }
+
+    fun addVideoToPlaylist(videoUri: String, playlistId: String) {
+        _uiState.update { state ->
+            state.copy(
+                videoPlaylists = state.videoPlaylists.map { pl ->
+                    if (pl.id == playlistId && videoUri !in pl.videoUris) {
+                        pl.copy(videoUris = pl.videoUris + videoUri)
+                    } else pl
+                },
+                videoForAddToPlaylist = null,
+            )
+        }
+        viewModelScope.launch {
+            libraryRepository.addMediaToPlaylist(playlistId, videoUri)
+        }
+        showMessage("Added video to playlist")
+    }
+
+    fun removeVideoFromPlaylist(videoUri: String, playlistId: String) {
+        _uiState.update { state ->
+            state.copy(
+                videoPlaylists = state.videoPlaylists.map { pl ->
+                    if (pl.id == playlistId) pl.copy(videoUris = pl.videoUris - videoUri) else pl
+                },
+            )
+        }
+        viewModelScope.launch {
+            libraryRepository.removeMediaFromPlaylist(playlistId, videoUri)
+        }
+    }
+
+    fun deleteVideoPlaylist(playlistId: String) {
+        _uiState.update { state ->
+            state.copy(
+                videoPlaylists = state.videoPlaylists.filterNot { it.id == playlistId },
+                selectedPlaylistId = if (state.selectedPlaylistId == playlistId) null else state.selectedPlaylistId,
+            )
+        }
+        viewModelScope.launch {
+            libraryRepository.deletePlaylist(playlistId)
+        }
+        showMessage("Deleted video playlist")
     }
 
     fun prepareVideoPlayback(video: LocalVideo, playlist: List<LocalVideo>? = null) {
@@ -201,7 +340,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
             )
         }
         viewModelScope.launch {
-            prefsStore.recordHistory(video.uriString)
+            libraryRepository.recordHistory(video.uriString, MediaEntityType.VIDEO)
         }
     }
 
@@ -219,8 +358,13 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun toggleFavorite(uriString: String) {
+        val nowFav = uriString !in _uiState.value.favoriteUris
+        _uiState.update { state ->
+            val updated = if (nowFav) state.favoriteUris + uriString else state.favoriteUris - uriString
+            state.copy(favoriteUris = updated)
+        }
         viewModelScope.launch {
-            prefsStore.toggleFavorite(uriString)
+            libraryRepository.setFavorite(uriString, MediaEntityType.VIDEO, nowFav)
         }
     }
 
@@ -240,8 +384,9 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun clearVideoHistory() {
+        _uiState.update { it.copy(history = emptyList()) }
         viewModelScope.launch {
-            prefsStore.clearHistory()
+            libraryRepository.clearHistory(MediaEntityType.VIDEO)
             showMessage("Video playback history cleared")
         }
     }

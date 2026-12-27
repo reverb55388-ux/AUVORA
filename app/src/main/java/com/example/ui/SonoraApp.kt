@@ -330,6 +330,11 @@ fun SonoraApp(
                             onPodcastClick = { navController.navigate(SonoraRoutes.podcastDetail(it)) },
                             onPlaylistClick = { navController.navigate(SonoraRoutes.playlistDetail(it)) },
                             onTrackMoreClick = { viewModel.openTrackOptions(it) },
+                            localVideos = videoState.videos,
+                            onVideoClick = { video, list ->
+                                videoViewModel.prepareVideoPlayback(video, list)
+                                navController.navigate(SonoraRoutes.VIDEO_PLAYER)
+                            },
                         )
                     }
 
@@ -585,6 +590,15 @@ fun SonoraApp(
                             onRestoreHidden = videoViewModel::restoreHiddenVideos,
                             onClearHistory = videoViewModel::clearVideoHistory,
                             loadThumbnail = videoViewModel::loadThumbnail,
+                            onSelectPlaylist = videoViewModel::selectPlaylist,
+                            onNewPlaylistClick = { videoViewModel.setNewPlaylistDialogVisible(true) },
+                            onDismissNewPlaylistDialog = { videoViewModel.setNewPlaylistDialogVisible(false) },
+                            onCreatePlaylist = videoViewModel::createVideoPlaylist,
+                            onAddToPlaylistClick = { video -> videoViewModel.openAddToPlaylist(video) },
+                            onDismissAddToPlaylist = { videoViewModel.openAddToPlaylist(null) },
+                            onAddVideoToPlaylist = videoViewModel::addVideoToPlaylist,
+                            onRemoveVideoFromPlaylist = videoViewModel::removeVideoFromPlaylist,
+                            onDeletePlaylist = videoViewModel::deleteVideoPlaylist,
                         )
                     }
 

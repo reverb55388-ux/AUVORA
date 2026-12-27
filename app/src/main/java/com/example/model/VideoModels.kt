@@ -46,6 +46,15 @@ data class VideoHistoryEntry(
     val playedAtEpochMs: Long,
 )
 
+@Immutable
+data class VideoPlaylist(
+    val id: String,
+    val title: String,
+    val description: String,
+    val videoUris: List<String>,
+    val createdAtMs: Long = 0L,
+)
+
 enum class VideoSortOption(val label: String) {
     DATE_ADDED_DESC("Newest First"),
     TITLE_ASC("Title A–Z"),
@@ -56,6 +65,7 @@ enum class VideoSortOption(val label: String) {
 
 enum class VideoLibraryFilter(val label: String) {
     ALL_VIDEOS("All Videos"),
+    PLAYLISTS("Playlists"),
     FOLDERS("Folders"),
     RECENT("Recent"),
     FAVORITES("Favorites"),

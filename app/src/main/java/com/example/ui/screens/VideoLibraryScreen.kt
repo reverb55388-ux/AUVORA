@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -30,9 +31,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
@@ -87,6 +91,7 @@ import com.example.model.LocalVideo
 import com.example.model.VideoFolder
 import com.example.model.VideoLibraryFilter
 import com.example.model.VideoPermissionStatus
+import com.example.model.VideoPlaylist
 import com.example.model.VideoSortOption
 import com.example.model.formatFileSize
 import com.example.model.formatVideoDuration
@@ -180,6 +185,15 @@ fun VideoLibraryScreen(
     onRestoreHidden: () -> Unit,
     onClearHistory: () -> Unit,
     loadThumbnail: suspend (LocalVideo) -> Bitmap?,
+    onSelectPlaylist: (String?) -> Unit = {},
+    onNewPlaylistClick: () -> Unit = {},
+    onDismissNewPlaylistDialog: () -> Unit = {},
+    onCreatePlaylist: (String, String) -> Unit = { _, _ -> },
+    onAddToPlaylistClick: (LocalVideo) -> Unit = {},
+    onDismissAddToPlaylist: () -> Unit = {},
+    onAddVideoToPlaylist: (String, String) -> Unit = { _, _ -> },
+    onRemoveVideoFromPlaylist: (String, String) -> Unit = { _, _ -> },
+    onDeletePlaylist: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     var showSearchBar by remember { mutableStateOf(false) }
@@ -202,6 +216,14 @@ fun VideoLibraryScreen(
     }
 
     val activeFolder = state.folders.firstOrNull { it.id == state.selectedFolderId }
+    val activePlaylist = state.activePlaylist
+
+    BackHandler(enabled = activePlaylist != null || activeFolder != null) {
+        when {
+            activePlaylist != null -> onSelectPlaylist(null)
+            activeFolder != null -> onSelectFolder(null)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -214,9 +236,13 @@ fun VideoLibraryScreen(
         // Header bar
         item {
             SonoraSubTopBar(
-                title = activeFolder?.name ?: "Local Videos",
+                title = activePlaylist?.title ?: activeFolder?.name ?: "Local Videos",
                 onBackClick = {
-                    if (activeFolder != null) onSelectFolder(null) else onBackClick()
+                    when {
+                        activePlaylist != null -> onSelectPlaylist(null)
+                        activeFolder != null -> onSelectFolder(null)
+                        else -> onBackClick()
+                    }
                 },
             )
         }
@@ -232,9 +258,14 @@ fun VideoLibraryScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (activeFolder != null) "${activeFolder.videoCount} videos • ${formatFileSize(activeFolder.totalSizeBytes)}"
-                        else "${state.videos.size} device videos",
+                        text = when {
+                            activePlaylist != null -> "${activePlaylist.videoUris.size} video${if (activePlaylist.videoUris.size == 1) "" else "s"} • ${activePlaylist.description}"
+                            activeFolder != null -> "${activeFolder.videoCount} videos • ${formatFileSize(activeFolder.totalSizeBytes)}"
+                            else -> "${state.videos.size} device videos"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -380,7 +411,7 @@ fun VideoLibraryScreen(
         }
 
         // Filter Chips
-        if (activeFolder == null) {
+        if (activeFolder == null && activePlaylist == null) {
             item {
                 Spacer(modifier = Modifier.height(8.dp))
                 LazyRow(
@@ -401,7 +432,7 @@ fun VideoLibraryScreen(
         }
 
         // Recently Played (Continue Watching) & Recently Added when on ALL_VIDEOS with no active search/folder
-        if (activeFolder == null && state.selectedFilter == VideoLibraryFilter.ALL_VIDEOS && state.searchQuery.isBlank()) {
+        if (activeFolder == null && activePlaylist == null && state.selectedFilter == VideoLibraryFilter.ALL_VIDEOS && state.searchQuery.isBlank()) {
             if (state.recentlyPlayed.isNotEmpty()) {
                 item {
                     SectionHeader(
@@ -485,7 +516,7 @@ fun VideoLibraryScreen(
         }
 
         // Folders Tab View
-        if (state.selectedFilter == VideoLibraryFilter.FOLDERS && activeFolder == null) {
+        if (state.selectedFilter == VideoLibraryFilter.FOLDERS && activeFolder == null && activePlaylist == null) {
             if (state.folders.isEmpty()) {
                 item {
                     SonoraEmptyState(
@@ -504,7 +535,74 @@ fun VideoLibraryScreen(
                     )
                 }
             }
+        } else if (state.selectedFilter == VideoLibraryFilter.PLAYLISTS && activePlaylist == null && activeFolder == null) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Video Playlists",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Surface(
+                        onClick = onNewPlaylistClick,
+                        shape = RoundedCornerShape(50),
+                        color = VioletPrimary.copy(alpha = 0.22f),
+                        modifier = Modifier
+                            .border(0.85.dp, VioletBright.copy(alpha = 0.7f), RoundedCornerShape(50))
+                            .testTag("new_video_playlist_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("New Playlist", style = MaterialTheme.typography.labelLarge.copy(color = TextPrimary))
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            if (state.videoPlaylists.isEmpty()) {
+                item {
+                    SonoraEmptyState(
+                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        title = "No Video Playlists Yet",
+                        subtitle = "Create offline video playlists to organize your clips, concerts, or saved videos.",
+                        actionLabel = "Create Video Playlist",
+                        onActionClick = onNewPlaylistClick,
+                    )
+                }
+            } else {
+                items(state.videoPlaylists, key = { it.id }) { playlist ->
+                    val playlistVideos = playlist.videoUris.mapNotNull { uri ->
+                        state.videos.firstOrNull { it.uriString == uri }
+                    }
+                    val coverVideo = playlistVideos.firstOrNull()
+                    VideoPlaylistRowCard(
+                        playlist = playlist,
+                        coverVideo = coverVideo,
+                        loadThumbnail = loadThumbnail,
+                        onOpenClick = { onSelectPlaylist(playlist.id) },
+                        onPlayAllClick = {
+                            if (playlistVideos.isNotEmpty()) {
+                                onPlayVideo(playlistVideos.first(), playlistVideos)
+                            } else {
+                                onSelectPlaylist(playlist.id)
+                            }
+                        },
+                        onDeleteClick = { onDeletePlaylist(playlist.id) },
+                    )
+                }
+            }
         } else {
+            val listVideos = state.filteredVideos
             // Section Title for list
             item {
                 Row(
@@ -516,42 +614,63 @@ fun VideoLibraryScreen(
                 ) {
                     Text(
                         text = when {
+                            activePlaylist != null -> "Playlist Videos"
                             activeFolder != null -> "${activeFolder.name} Videos"
                             state.selectedFilter == VideoLibraryFilter.ALL_VIDEOS -> "All Videos"
                             else -> state.selectedFilter.label
                         },
                         style = MaterialTheme.typography.titleLarge,
                     )
-                    if (state.selectedFilter == VideoLibraryFilter.HISTORY && state.history.isNotEmpty()) {
-                        TextButton(onClick = onClearHistory) {
-                            Text("Clear", color = LavenderAccent)
+                    when {
+                        activePlaylist != null && listVideos.isNotEmpty() -> {
+                            Surface(
+                                onClick = { onPlayVideo(listVideos.first(), listVideos) },
+                                shape = RoundedCornerShape(50),
+                                color = VioletPrimary,
+                                modifier = Modifier.testTag("play_video_playlist_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Play All", style = MaterialTheme.typography.labelMedium.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold))
+                                }
+                            }
+                        }
+                        state.selectedFilter == VideoLibraryFilter.HISTORY && state.history.isNotEmpty() -> {
+                            TextButton(onClick = onClearHistory) {
+                                Text("Clear", color = LavenderAccent)
+                            }
                         }
                     }
                 }
             }
 
-            val listVideos = state.filteredVideos
             if (listVideos.isEmpty()) {
                 item {
                     SonoraEmptyState(
-                        icon = when (state.selectedFilter) {
-                            VideoLibraryFilter.FAVORITES -> Icons.Filled.Favorite
-                            VideoLibraryFilter.HISTORY -> Icons.Filled.History
+                        icon = when {
+                            activePlaylist != null -> Icons.AutoMirrored.Rounded.PlaylistPlay
+                            state.selectedFilter == VideoLibraryFilter.FAVORITES -> Icons.Filled.Favorite
+                            state.selectedFilter == VideoLibraryFilter.HISTORY -> Icons.Filled.History
                             else -> Icons.Filled.VideoLibrary
                         },
                         title = when {
+                            activePlaylist != null -> "This Playlist Is Empty"
                             state.searchQuery.isNotBlank() -> "No Matching Videos"
                             state.selectedFilter == VideoLibraryFilter.FAVORITES -> "No Favorite Videos Yet"
                             state.selectedFilter == VideoLibraryFilter.HISTORY -> "No Video History Yet"
                             else -> "No Device Videos Discovered"
                         },
-                        subtitle = if (state.videos.isEmpty()) {
-                            "Allow video permission to automatically scan your phone, or pick video files directly."
-                        } else {
-                            "Try another filter or clear your search query."
+                        subtitle = when {
+                            activePlaylist != null -> "Open any local video's ••• menu and tap \"Add to Video Playlist\"."
+                            state.videos.isEmpty() -> "Allow video permission to automatically scan your phone, or pick video files directly."
+                            else -> "Try another filter or clear your search query."
                         },
-                        actionLabel = if (state.videos.isEmpty()) "Pick Local Videos" else null,
-                        onActionClick = if (state.videos.isEmpty()) {
+                        actionLabel = if (activePlaylist == null && state.videos.isEmpty()) "Pick Local Videos" else null,
+                        onActionClick = if (activePlaylist == null && state.videos.isEmpty()) {
                             { documentPickerLauncher.launch(arrayOf("video/*")) }
                         } else null,
                     )
@@ -578,11 +697,19 @@ fun VideoLibraryScreen(
             video = video,
             isFavorite = video.uriString in state.favoriteUris,
             savedPositionMs = state.playbackPositionsMs[video.uriString] ?: 0L,
+            activePlaylistTitle = activePlaylist?.title,
             onDismiss = onDismissOptions,
             onPlayResume = {
                 onDismissOptions()
                 onPlayVideo(video, state.filteredVideos.ifEmpty { state.videos })
             },
+            onAddToPlaylist = { onAddToPlaylistClick(video) },
+            onRemoveFromCurrentPlaylist = if (activePlaylist != null) {
+                {
+                    onRemoveVideoFromPlaylist(video.uriString, activePlaylist.id)
+                    onDismissOptions()
+                }
+            } else null,
             onToggleFavorite = { onToggleFavorite(video.uriString) },
             onShowInfo = { onOpenInfoDialog(video) },
             onOpenLocation = {
@@ -590,6 +717,28 @@ fun VideoLibraryScreen(
                 onOpenOriginalLocation(video)
             },
             onRemoveFromLibrary = { onRemoveFromLibraryOnly(video) },
+        )
+    }
+
+    // Add Video to Playlist Sheet
+    state.videoForAddToPlaylist?.let { video ->
+        AddToVideoPlaylistSheet(
+            video = video,
+            playlists = state.videoPlaylists,
+            onDismiss = onDismissAddToPlaylist,
+            onSelectPlaylist = { playlist -> onAddVideoToPlaylist(video.uriString, playlist.id) },
+            onCreateNewPlaylist = {
+                onDismissAddToPlaylist()
+                onNewPlaylistClick()
+            },
+        )
+    }
+
+    // New Video Playlist Dialog
+    if (state.showNewPlaylistDialog) {
+        NewVideoPlaylistDialog(
+            onDismiss = onDismissNewPlaylistDialog,
+            onCreate = onCreatePlaylist,
         )
     }
 
@@ -883,8 +1032,11 @@ private fun VideoOptionsSheet(
     video: LocalVideo,
     isFavorite: Boolean,
     savedPositionMs: Long,
+    activePlaylistTitle: String?,
     onDismiss: () -> Unit,
     onPlayResume: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onRemoveFromCurrentPlaylist: (() -> Unit)?,
     onToggleFavorite: () -> Unit,
     onShowInfo: () -> Unit,
     onOpenLocation: () -> Unit,
@@ -916,6 +1068,19 @@ private fun VideoOptionsSheet(
                 onClick = onPlayResume,
             )
             VideoSheetRow(
+                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                iconTint = LavenderAccent,
+                label = "Add to Video Playlist",
+                onClick = onAddToPlaylist,
+            )
+            if (activePlaylistTitle != null && onRemoveFromCurrentPlaylist != null) {
+                VideoSheetRow(
+                    icon = Icons.Filled.DeleteOutline,
+                    label = "Remove from \"$activePlaylistTitle\"",
+                    onClick = onRemoveFromCurrentPlaylist,
+                )
+            }
+            VideoSheetRow(
                 icon = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                 iconTint = if (isFavorite) VioletBright else TextPrimary,
                 label = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
@@ -938,6 +1103,211 @@ private fun VideoOptionsSheet(
             )
         }
     }
+}
+
+@Composable
+private fun VideoPlaylistRowCard(
+    playlist: VideoPlaylist,
+    coverVideo: LocalVideo?,
+    loadThumbnail: suspend (LocalVideo) -> Bitmap?,
+    onOpenClick: () -> Unit,
+    onPlayAllClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+) {
+    Surface(
+        onClick = onOpenClick,
+        shape = RoundedCornerShape(18.dp),
+        color = SurfaceCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 5.dp)
+            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+            .testTag("video_playlist_${playlist.id}"),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(90.dp)
+                    .height(58.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(VioletPrimary.copy(alpha = 0.22f))
+                    .border(0.75.dp, LavenderAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (coverVideo != null) {
+                    VideoThumbnailBox(
+                        video = coverVideo,
+                        loadThumbnail = loadThumbnail,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        contentDescription = null,
+                        tint = LavenderAccent,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = playlist.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${playlist.videoUris.size} video${if (playlist.videoUris.size == 1) "" else "s"} • ${playlist.description}",
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onPlayAllClick) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Play video playlist", tint = LavenderAccent)
+            }
+            IconButton(onClick = onDeleteClick) {
+                Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete video playlist", tint = TextSecondary)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddToVideoPlaylistSheet(
+    video: LocalVideo,
+    playlists: List<VideoPlaylist>,
+    onDismiss: () -> Unit,
+    onSelectPlaylist: (VideoPlaylist) -> Unit,
+    onCreateNewPlaylist: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceCard,
+        contentColor = TextPrimary,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Text("Add to Video Playlist", style = MaterialTheme.typography.titleLarge)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(video.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(modifier = Modifier.height(14.dp))
+            Surface(
+                onClick = onCreateNewPlaylist,
+                shape = RoundedCornerShape(14.dp),
+                color = VioletPrimary.copy(alpha = 0.2f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(0.75.dp, VioletBright.copy(alpha = 0.6f), RoundedCornerShape(14.dp)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = LavenderAccent)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text("Create New Video Playlist", style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary))
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            if (playlists.isEmpty()) {
+                Text(
+                    text = "No playlists yet. Create one above to organize this video.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            } else {
+                playlists.forEach { pl ->
+                    Surface(
+                        onClick = { onSelectPlaylist(pl) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = SurfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .border(0.75.dp, GlassStroke.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = LavenderAccent)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(pl.title, style = MaterialTheme.typography.titleSmall)
+                                Text("${pl.videoUris.size} video${if (pl.videoUris.size == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewVideoPlaylistDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String, String) -> Unit,
+) {
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceCard,
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        shape = RoundedCornerShape(22.dp),
+        title = { Text("New Video Playlist", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Playlist Name") },
+                    placeholder = { Text("e.g. Live Concerts, Travel Clips") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("new_video_playlist_title_input"),
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Description (optional)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (title.isNotBlank()) onCreate(title, description) },
+                enabled = title.isNotBlank(),
+                modifier = Modifier.testTag("create_video_playlist_confirm"),
+            ) {
+                Text("Create", color = VioletBright, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextSecondary)
+            }
+        },
+    )
 }
 
 @Composable
