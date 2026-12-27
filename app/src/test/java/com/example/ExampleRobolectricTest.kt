@@ -49,8 +49,9 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `viewModel playback favorite and playlist creation work`() {
-        val vm = SonoraViewModel()
+    fun `viewModel playback favorite speed podcast resume and playlist creation work`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = SonoraViewModel(app)
         vm.dismissSplash()
         assertFalse(vm.uiState.value.showSplash)
 
@@ -62,6 +63,27 @@ class ExampleRobolectricTest {
 
         vm.cycleRepeatMode()
         assertEquals(RepeatMode.ALL, vm.uiState.value.repeatMode)
+
+        // Playback speed control
+        assertEquals(1.0f, vm.uiState.value.audioPlaybackSpeed, 0.01f)
+        vm.setAudioPlaybackSpeed(1.5f)
+        assertEquals(1.5f, vm.uiState.value.audioPlaybackSpeed, 0.01f)
+        vm.cycleAudioPlaybackSpeed()
+        assertEquals(2.0f, vm.uiState.value.audioPlaybackSpeed, 0.01f)
+
+        // Podcast resume playback position
+        val episode = vm.uiState.value.podcastEpisodes.first()
+        vm.playPodcastEpisode(episode)
+        vm.seekTo(185)
+        vm.pauseIfPlaying()
+        assertEquals(185, vm.uiState.value.podcastPositionsSec[episode.id])
+
+        // Replaying with null startSeconds resumes at 185s; explicit 0 restarts
+        vm.playTrack(vm.uiState.value.tracks.first())
+        vm.playPodcastEpisode(episode)
+        assertEquals(185, vm.uiState.value.positionSeconds)
+        vm.playPodcastEpisode(episode, startSeconds = 0)
+        assertEquals(0, vm.uiState.value.positionSeconds)
 
         val firstTrackId = vm.uiState.value.tracks.first().id
         val wasFav = firstTrackId in vm.uiState.value.favoriteTrackIds
@@ -193,7 +215,7 @@ class ExampleRobolectricTest {
     @Test
     fun `navigation across music tabs video library and player works`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = SonoraViewModel()
+        val vm = SonoraViewModel(app)
         val videoVm = VideoLibraryViewModel(app)
         vm.dismissSplash()
 
@@ -230,7 +252,7 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("explore_screen").assertIsDisplayed()
 
-        // Navigate to Library & test New Playlist dialog + Videos tab
+        // Navigate to Library & test New Playlist dialog + Music & Videos tabs
         composeRule.onNodeWithTag("nav_library").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("library_screen").assertIsDisplayed()
@@ -239,8 +261,14 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Nebula Nights").assertIsDisplayed()
 
-        // Switch Library filter tabs
-        composeRule.onNodeWithTag("library_tab_albums").performClick()
+        // Switch Library filter tabs including Music
+        composeRule.onNodeWithTag("library_tab_music").performClick()
+        composeRule.waitForIdle()
+        assertEquals(LibraryTab.MUSIC, vm.uiState.value.selectedLibraryTab)
+        composeRule.onNodeWithTag("library_music_device_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_music_pick_button").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("library_tab_albums").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(LibraryTab.ALBUMS, vm.uiState.value.selectedLibraryTab)
 
@@ -265,10 +293,13 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
-        // Open MiniPlayer -> Full Player
+        // Open MiniPlayer -> Full Player + cycle playback speed
         composeRule.onNodeWithTag("mini_player").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("player_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("player_speed_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1.25f, vm.uiState.value.audioPlaybackSpeed, 0.01f)
         composeRule.onNodeWithTag("player_play_pause_button").performClick()
         composeRule.waitForIdle()
         assertTrue(vm.uiState.value.isPlaying)

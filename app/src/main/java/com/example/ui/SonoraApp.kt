@@ -291,6 +291,9 @@ fun SonoraApp(
                                 navController.navigate(SonoraRoutes.VIDEO_PLAYER)
                             },
                             loadVideoThumbnail = videoViewModel::loadThumbnail,
+                            onAudioPermissionStatusUpdated = viewModel::updateAudioPermissionStatus,
+                            onRefreshAudioLibrary = viewModel::refreshAudioLibrary,
+                            onImportPickedAudio = viewModel::importPickedAudio,
                         )
                     }
 
@@ -434,6 +437,7 @@ fun SonoraApp(
                             onToggleDownloadEpisode = { viewModel.toggleDownloadEpisode(episodeId) },
                             onSelectOtherEpisode = { navController.navigate(SonoraRoutes.podcastDetail(it)) },
                             onShareEpisode = { viewModel.showBanner("Link copied for \"${it.title}\"") },
+                            onSelectPlaybackSpeed = viewModel::setAudioPlaybackSpeed,
                         )
                     }
 
@@ -550,6 +554,7 @@ fun SonoraApp(
                             onEqualizerClick = { viewModel.setEqualizerSheetVisible(true) },
                             onHiFiClick = { viewModel.setHiFiSheetVisible(true) },
                             onQueueClick = { viewModel.setQueueSheetVisible(true) },
+                            onCycleSpeed = viewModel::cycleAudioPlaybackSpeed,
                         )
                     }
 

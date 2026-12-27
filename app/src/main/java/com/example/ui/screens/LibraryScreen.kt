@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,30 +28,46 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.model.AudioPermissionStatus
 import com.example.model.LibraryTab
+import com.example.model.LocalVideo
 import com.example.model.Track
+import com.example.model.formatFileSize
+import com.example.model.formatVideoDuration
 import com.example.state.SonoraUiState
+import com.example.state.VideoLibraryUiState
 import com.example.state.formatDuration
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraBrandTopBar
@@ -60,13 +83,7 @@ import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VioletBright
-
-import android.graphics.Bitmap
-import androidx.compose.material.icons.filled.VideoLibrary
-import com.example.model.LocalVideo
-import com.example.model.formatFileSize
-import com.example.model.formatVideoDuration
-import com.example.state.VideoLibraryUiState
+import com.example.ui.theme.VioletPrimary
 
 @Composable
 fun LibraryScreen(
@@ -88,7 +105,42 @@ fun LibraryScreen(
     onOpenFullVideos: () -> Unit,
     onPlayLocalVideo: (LocalVideo, List<LocalVideo>) -> Unit,
     loadVideoThumbnail: suspend (LocalVideo) -> Bitmap?,
+    onAudioPermissionStatusUpdated: (AudioPermissionStatus) -> Unit = {},
+    onRefreshAudioLibrary: () -> Unit = {},
+    onImportPickedAudio: (List<Uri>) -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val requiredAudioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    LaunchedEffect(state.selectedLibraryTab) {
+        if (state.selectedLibraryTab == LibraryTab.MUSIC) {
+            val granted = ContextCompat.checkSelfPermission(context, requiredAudioPermission) == PackageManager.PERMISSION_GRANTED
+            onAudioPermissionStatusUpdated(
+                if (granted) AudioPermissionStatus.GRANTED else AudioPermissionStatus.DENIED,
+            )
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        val granted = result[requiredAudioPermission] == true ||
+            ContextCompat.checkSelfPermission(context, requiredAudioPermission) == PackageManager.PERMISSION_GRANTED
+        onAudioPermissionStatusUpdated(
+            if (granted) AudioPermissionStatus.GRANTED else AudioPermissionStatus.DENIED,
+        )
+    }
+
+    val pickAudioLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) onImportPickedAudio(uris)
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -105,7 +157,7 @@ fun LibraryScreen(
             )
         }
 
-        // Filter Chips matching Screen 5: Playlists | Albums | Podcasts | Downloads (+ Favorites | History)
+        // Filter Chips matching Screen 5: Playlists | Music | Albums | Podcasts | Downloads | Videos | Favorites | History
         item {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 20.dp),
@@ -164,6 +216,144 @@ fun LibraryScreen(
                             else onPlaylistClick(playlist.id)
                         },
                         modifier = Modifier.testTag("library_playlist_${playlist.id}"),
+                    )
+                }
+            }
+
+            LibraryTab.MUSIC -> {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = SurfaceCard,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp)
+                            .border(0.75.dp, GlassStroke, RoundedCornerShape(20.dp))
+                            .testTag("library_music_device_card"),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MusicNote,
+                                        contentDescription = null,
+                                        tint = LavenderAccent,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text("Local Device Music", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            text = when {
+                                                state.audioPermissionStatus == AudioPermissionStatus.GRANTED && state.localAudioCount > 0 ->
+                                                    "${state.localAudioCount} audio file${if (state.localAudioCount == 1) "" else "s"} ready offline"
+                                                state.audioPermissionStatus == AudioPermissionStatus.GRANTED ->
+                                                    "No local audio files found in MediaStore yet"
+                                                else ->
+                                                    "Allow audio permission or pick files from storage"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = onRefreshAudioLibrary,
+                                    modifier = Modifier.testTag("library_music_refresh_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = "Refresh local audio",
+                                        tint = LavenderAccent,
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) {
+                                    Button(
+                                        onClick = {
+                                            val toRequest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                arrayOf(
+                                                    Manifest.permission.READ_MEDIA_AUDIO,
+                                                    Manifest.permission.POST_NOTIFICATIONS,
+                                                )
+                                            } else {
+                                                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                                            }
+                                            audioPermissionLauncher.launch(toRequest)
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("library_music_permission_button"),
+                                    ) {
+                                        Icon(Icons.Filled.AudioFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Scan Device", maxLines = 1)
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { pickAudioLauncher.launch(arrayOf("audio/*")) },
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("library_music_pick_button"),
+                                ) {
+                                    Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Pick Audio", color = TextPrimary, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
+                if (state.localTracks.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "On Your Device (${state.localTracks.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                        )
+                    }
+                    items(state.localTracks, key = { "local_${it.id}" }) { track ->
+                        LibraryMediaRow(
+                            artwork = track.artwork,
+                            title = track.title,
+                            subtitle = "${track.artistName} • ${formatDuration(track.durationSeconds)} • On Device",
+                            badgeIcon = Icons.Filled.AudioFile,
+                            onClick = { onTrackClick(track) },
+                            onMoreClick = { onTrackOptionsClick(track) },
+                        )
+                    }
+                }
+
+                item {
+                    Text(
+                        text = "All Tracks",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    )
+                }
+                items(state.tracks, key = { "all_music_${it.id}" }) { track ->
+                    LibraryMediaRow(
+                        artwork = track.artwork,
+                        title = track.title,
+                        subtitle = "${track.artistName} • ${formatDuration(track.durationSeconds)}",
+                        onClick = { onTrackClick(track) },
+                        onMoreClick = { onTrackOptionsClick(track) },
                     )
                 }
             }

@@ -22,7 +22,8 @@ enum class ArtworkPreset {
 data class ArtworkRef(
     @DrawableRes val drawableRes: Int? = null,
     val preset: ArtworkPreset = ArtworkPreset.VELVET_PETALS,
-    val accentHex: Long = 0xFF8B46FF,
+    val accentHex: Long = 0xFF8B35FF,
+    val artworkUriString: String? = null,
 )
 
 enum class MediaKind {
@@ -47,6 +48,8 @@ data class Track(
     val kind: MediaKind = MediaKind.TRACK,
     val bpm: Int = 112,
     val lyricsSnippet: String = "",
+    val mediaUriString: String? = null,
+    val isLocalFile: Boolean = false,
 )
 
 @Immutable
@@ -96,6 +99,8 @@ data class PodcastEpisode(
     val publishedLabel: String,
     val artwork: ArtworkRef,
     val chapters: List<PodcastChapter>,
+    val mediaUriString: String? = null,
+    val isLocalFile: Boolean = false,
 )
 
 @Immutable
@@ -212,8 +217,15 @@ enum class SleepTimerOption(val label: String, val minutes: Int?) {
     END_OF_TRACK("End of current track", 0),
 }
 
+enum class AudioPermissionStatus {
+    UNKNOWN,
+    GRANTED,
+    DENIED,
+}
+
 enum class LibraryTab(val label: String) {
     PLAYLISTS("Playlists"),
+    MUSIC("Music"),
     ALBUMS("Albums"),
     PODCASTS("Podcasts"),
     DOWNLOADS("Downloads"),

@@ -52,7 +52,19 @@ fun SonoraArtwork(
         )
 
     Box(modifier = baseModifier) {
-        if (artwork.drawableRes != null) {
+        if (artwork.artworkUriString != null) {
+            ProceduralPurpleArtwork(
+                preset = artwork.preset,
+                accentColor = Color(artwork.accentHex),
+                modifier = Modifier.fillMaxSize(),
+            )
+            AsyncImage(
+                model = artwork.artworkUriString,
+                contentDescription = contentDescription,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else if (artwork.drawableRes != null) {
             val previewPainter = if (LocalInspectionMode.current) {
                 painterResource(artwork.drawableRes)
             } else {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +54,10 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.PodcastEpisode
 import com.example.state.SonoraUiState
+import com.example.state.formatDuration
+import com.example.state.formatSpeedLabel
 import com.example.ui.components.SonoraArtwork
+import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.SonoraPrimaryPillButton
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.sonoraRadialGlow
@@ -72,17 +78,20 @@ fun PodcastDetailScreen(
     state: SonoraUiState,
     bottomPadding: Dp,
     onBackClick: () -> Unit,
-    onPlayEpisode: (PodcastEpisode, Int) -> Unit,
+    onPlayEpisode: (PodcastEpisode, Int?) -> Unit,
     onToggleFavoriteEpisode: () -> Unit,
     onToggleDownloadEpisode: () -> Unit,
     onSelectOtherEpisode: (String) -> Unit,
     onShareEpisode: (PodcastEpisode) -> Unit,
+    onSelectPlaybackSpeed: (Float) -> Unit = {},
 ) {
     val episode = state.podcastEpisodes.firstOrNull { it.id == episodeId } ?: state.podcastEpisodes.first()
     val show = state.podcastShows.firstOrNull { it.id == episode.showId } ?: state.podcastShows.first()
     val moreEpisodes = state.podcastEpisodes.filter { it.id != episode.id }
     val isFav = episode.id in state.favoriteEpisodeIds
     val isDownloaded = episode.id in state.downloadedEpisodeIds
+    val savedResumeSec = state.podcastPositionsSec[episode.id] ?: 0
+    val speedOptions = remember { listOf(0.8f, 1.0f, 1.25f, 1.5f, 2.0f) }
 
     var selectedTab by remember(episode.id) { mutableIntStateOf(0) }
     val tabs = listOf("About", "Chapters", "More Episodes")
@@ -176,20 +185,40 @@ fun PodcastDetailScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Play Episode + Download Circle matching Screen 4
+                // Play / Resume Episode + Restart + Download Circle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SonoraPrimaryPillButton(
-                        text = "Play Episode",
+                        text = if (savedResumeSec > 5) "Resume ${formatDuration(savedResumeSec)}" else "Play Episode",
                         icon = Icons.Filled.PlayArrow,
-                        onClick = { onPlayEpisode(episode, 0) },
+                        onClick = { onPlayEpisode(episode, null) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("podcast_play_episode_button"),
                     )
+                    if (savedResumeSec > 5) {
+                        Surface(
+                            onClick = { onPlayEpisode(episode, 0) },
+                            shape = CircleShape,
+                            color = SurfaceElevated,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .border(0.75.dp, GlassStroke, CircleShape)
+                                .testTag("podcast_restart_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Replay,
+                                    contentDescription = "Restart episode",
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
                     Surface(
                         onClick = onToggleDownloadEpisode,
                         shape = CircleShape,
@@ -214,7 +243,42 @@ fun PodcastDetailScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Playback Speed Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Speed,
+                        contentDescription = null,
+                        tint = LavenderAccent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Speed",
+                        style = MaterialTheme.typography.labelLarge.copy(color = TextSecondary),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(speedOptions) { speed ->
+                            val label = formatSpeedLabel(speed)
+                            val isSelected = kotlin.math.abs(state.audioPlaybackSpeed - speed) < 0.05f
+                            SonoraFilterPill(
+                                label = label,
+                                selected = isSelected,
+                                onClick = { onSelectPlaybackSpeed(speed) },
+                                modifier = Modifier.testTag("podcast_speed_$label"),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
 
                 // Segmented Underline Tabs: About | Chapters | More Episodes
                 Row(

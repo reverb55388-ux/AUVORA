@@ -46,6 +46,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -65,6 +66,7 @@ import com.example.model.MediaKind
 import com.example.model.RepeatMode
 import com.example.state.SonoraUiState
 import com.example.state.formatDuration
+import com.example.state.formatSpeedLabel
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.GlassStroke
@@ -97,6 +99,7 @@ fun PlayerScreen(
     onEqualizerClick: () -> Unit,
     onHiFiClick: () -> Unit,
     onQueueClick: () -> Unit,
+    onCycleSpeed: () -> Unit = {},
 ) {
     val track = state.currentTrack
     val isFavorite = track.id in state.favoriteTrackIds
@@ -150,6 +153,20 @@ fun PlayerScreen(
                     Text(
                         text = "LIVE STREAM",
                         style = MaterialTheme.typography.labelSmall.copy(color = LiveCrimson, fontWeight = FontWeight.Bold),
+                    )
+                }
+            } else if (track.isLocalFile) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(VioletPrimary.copy(alpha = 0.22f))
+                        .border(0.75.dp, VioletBright.copy(alpha = 0.65f), RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "ON DEVICE",
+                        style = MaterialTheme.typography.labelSmall.copy(color = LavenderAccent, fontWeight = FontWeight.Bold),
                     )
                 }
             }
@@ -379,26 +396,56 @@ fun PlayerScreen(
                         )
                     }
 
-                    Surface(
-                        onClick = onHiFiClick,
-                        shape = RoundedCornerShape(50),
-                        color = SurfaceElevated,
-                        modifier = Modifier
-                            .height(34.dp)
-                            .border(0.75.dp, VioletBright.copy(alpha = 0.5f), RoundedCornerShape(50))
-                            .testTag("player_hifi_badge"),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 18.dp),
-                            contentAlignment = Alignment.Center,
+                        Surface(
+                            onClick = onCycleSpeed,
+                            shape = RoundedCornerShape(50),
+                            color = SurfaceElevated,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(34.dp)
+                                .border(0.75.dp, GlassStroke, RoundedCornerShape(50))
+                                .testTag("player_speed_button"),
                         ) {
-                            Text(
-                                text = state.settings.audioQuality.badge,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = LavenderAccent,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = formatSpeedLabel(state.audioPlaybackSpeed),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = onHiFiClick,
+                            shape = RoundedCornerShape(50),
+                            color = SurfaceElevated,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(34.dp)
+                                .border(0.75.dp, VioletBright.copy(alpha = 0.5f), RoundedCornerShape(50))
+                                .testTag("player_hifi_badge"),
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = state.settings.audioQuality.badge,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = LavenderAccent,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                )
+                            }
                         }
                     }
 
