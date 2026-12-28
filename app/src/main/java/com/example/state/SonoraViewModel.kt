@@ -155,6 +155,18 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private var mediaController: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
 
+    private val pendingLock = Any()
+    private var requestedSpeed: Float? = null
+    private var requestedSettings: UserSettings? = null
+    private var requestedFirstLaunchPrompted: Boolean? = null
+    private val pendingPodcastPositions = mutableMapOf<String, Int>()
+    private val pendingFavoriteTracks = mutableMapOf<String, Boolean>()
+    private val pendingFavoriteAlbums = mutableMapOf<String, Boolean>()
+    private val pendingFavoriteEpisodes = mutableMapOf<String, Boolean>()
+    private val pendingCreatedPlaylists = mutableMapOf<String, Playlist>()
+    private val pendingHiddenArtists = mutableMapOf<String, HiddenArtist?>()
+    private var pendingRestoreAllHidden = false
+
     private val supportedSpeeds = listOf(0.8f, 1.0f, 1.25f, 1.5f, 2.0f)
 
     private val playerListener = object : Player.Listener {
@@ -219,16 +231,73 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             audioPrefsStore.prefsFlow.collect { prefs ->
                 latestPrefs = prefs
+                val resolvedSpeed: Float
+                val resolvedPositions: Map<String, Int>
+                val resolvedSettings: UserSettings
+                val resolvedPrompted: Boolean
+                synchronized(pendingLock) {
+                    val reqSpeed = requestedSpeed
+                    resolvedSpeed = if (reqSpeed != null) {
+                        if (kotlin.math.abs(prefs.playbackSpeed - reqSpeed) < 0.001f) {
+                            requestedSpeed = null
+                            prefs.playbackSpeed
+                        } else {
+                            reqSpeed
+                        }
+                    } else {
+                        prefs.playbackSpeed
+                    }
+
+                    val mergedPositions = prefs.podcastPositionsSec.toMutableMap()
+                    val resolvedEpisodes = mutableListOf<String>()
+                    pendingPodcastPositions.forEach { (epId, targetSec) ->
+                        val persistedSec = prefs.podcastPositionsSec[epId] ?: 0
+                        val expectedPersisted = if (targetSec <= 1) 0 else targetSec
+                        if (persistedSec == expectedPersisted) {
+                            resolvedEpisodes.add(epId)
+                        } else if (expectedPersisted == 0) {
+                            mergedPositions.remove(epId)
+                        } else {
+                            mergedPositions[epId] = expectedPersisted
+                        }
+                    }
+                    resolvedEpisodes.forEach { pendingPodcastPositions.remove(it) }
+                    resolvedPositions = mergedPositions
+
+                    val reqSettings = requestedSettings
+                    resolvedSettings = if (reqSettings != null) {
+                        if (prefs.userSettings == reqSettings) {
+                            requestedSettings = null
+                            prefs.userSettings
+                        } else {
+                            reqSettings
+                        }
+                    } else {
+                        prefs.userSettings
+                    }
+
+                    val reqPrompted = requestedFirstLaunchPrompted
+                    resolvedPrompted = if (reqPrompted != null) {
+                        if (prefs.firstLaunchPermissionsPrompted == reqPrompted) {
+                            requestedFirstLaunchPrompted = null
+                            prefs.firstLaunchPermissionsPrompted
+                        } else {
+                            reqPrompted
+                        }
+                    } else {
+                        prefs.firstLaunchPermissionsPrompted
+                    }
+                }
                 _uiState.update {
                     it.copy(
                         prefsLoaded = true,
-                        firstLaunchPermissionsPrompted = prefs.firstLaunchPermissionsPrompted,
-                        podcastPositionsSec = prefs.podcastPositionsSec,
-                        audioPlaybackSpeed = prefs.playbackSpeed,
-                        settings = prefs.userSettings,
+                        firstLaunchPermissionsPrompted = resolvedPrompted,
+                        podcastPositionsSec = resolvedPositions,
+                        audioPlaybackSpeed = resolvedSpeed,
+                        settings = resolvedSettings,
                     )
                 }
-                mediaController?.setPlaybackSpeed(prefs.playbackSpeed)
+                mediaController?.setPlaybackSpeed(resolvedSpeed)
             }
         }
 
@@ -271,26 +340,34 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                             isUserCreated = true,
                         )
                     }
-                    state.copy(playlists = mapped)
+                    val persistedIds = mapped.map { it.id }.toSet()
+                    val stillPending = synchronized(pendingLock) {
+                        persistedIds.forEach { pendingCreatedPlaylists.remove(it) }
+                        pendingCreatedPlaylists.values.toList()
+                    }
+                    state.copy(playlists = stillPending + mapped)
                 }
             }
         }
 
         viewModelScope.launch {
             libraryRepository.favoriteTrackIdsFlow.collect { favTracks ->
-                _uiState.update { it.copy(favoriteTrackIds = favTracks) }
+                val merged = mergePendingFavorites(favTracks, pendingFavoriteTracks)
+                _uiState.update { it.copy(favoriteTrackIds = merged) }
             }
         }
 
         viewModelScope.launch {
             libraryRepository.favoriteAlbumIdsFlow.collect { favAlbums ->
-                _uiState.update { it.copy(favoriteAlbumIds = favAlbums) }
+                val merged = mergePendingFavorites(favAlbums, pendingFavoriteAlbums)
+                _uiState.update { it.copy(favoriteAlbumIds = merged) }
             }
         }
 
         viewModelScope.launch {
             libraryRepository.favoriteEpisodeIdsFlow.collect { favEpisodes ->
-                _uiState.update { it.copy(favoriteEpisodeIds = favEpisodes) }
+                val merged = mergePendingFavorites(favEpisodes, pendingFavoriteEpisodes)
+                _uiState.update { it.copy(favoriteEpisodeIds = merged) }
             }
         }
 
@@ -312,17 +389,65 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
         viewModelScope.launch {
             libraryRepository.hiddenArtistsFlow.collect { rows ->
-                val mapped = rows.map { HiddenArtist(id = it.artistId, name = it.artistName, hiddenAtMs = it.hiddenAtMs) }
-                val hiddenIds = rows.map { it.artistId }.toSet()
+                val resolvedHidden = synchronized(pendingLock) {
+                    val base = if (pendingRestoreAllHidden) {
+                        if (rows.isEmpty()) pendingRestoreAllHidden = false
+                        linkedMapOf<String, HiddenArtist>()
+                    } else {
+                        rows.associateTo(linkedMapOf()) {
+                            it.artistId to HiddenArtist(id = it.artistId, name = it.artistName, hiddenAtMs = it.hiddenAtMs)
+                        }
+                    }
+                    val rowIds = rows.map { it.artistId }.toSet()
+                    val resolvedKeys = mutableListOf<String>()
+                    pendingHiddenArtists.forEach { (id, pendingEntry) ->
+                        if (pendingEntry != null) {
+                            if (id in rowIds) {
+                                resolvedKeys.add(id)
+                            } else {
+                                base[id] = pendingEntry
+                            }
+                        } else {
+                            if (id !in rowIds) {
+                                resolvedKeys.add(id)
+                            } else {
+                                base.remove(id)
+                            }
+                        }
+                    }
+                    resolvedKeys.forEach { pendingHiddenArtists.remove(it) }
+                    base.values.toList()
+                }
+                val hiddenIds = resolvedHidden.map { it.id }.toSet()
                 _uiState.update { state ->
                     state.copy(
                         hiddenArtistIds = hiddenIds,
-                        hiddenArtists = mapped,
+                        hiddenArtists = resolvedHidden,
                         artists = allScannedArtists.filterNot { it.id in hiddenIds },
                     )
                 }
             }
         }
+    }
+
+    private fun mergePendingFavorites(
+        persisted: Set<String>,
+        pendingMap: MutableMap<String, Boolean>,
+    ): Set<String> = synchronized(pendingLock) {
+        if (pendingMap.isEmpty()) return persisted
+        val merged = persisted.toMutableSet()
+        val resolved = mutableListOf<String>()
+        pendingMap.forEach { (id, shouldBeFavorite) ->
+            if ((id in persisted) == shouldBeFavorite) {
+                resolved.add(id)
+            } else if (shouldBeFavorite) {
+                merged.add(id)
+            } else {
+                merged.remove(id)
+            }
+        }
+        resolved.forEach { pendingMap.remove(it) }
+        merged
     }
 
     private fun connectMediaController() {
@@ -347,6 +472,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         val permStatus = MediaPermissions.evaluateAudioStatus(getApplication())
         if (permStatus != AudioPermissionStatus.GRANTED) {
             _uiState.update { state ->
+                val shouldClearCurrent = state.currentTrack?.mediaUriString != null
                 state.copy(
                     audioPermissionStatus = permStatus,
                     isScanningLocalAudio = false,
@@ -358,9 +484,9 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     podcastEpisodes = emptyList(),
                     podcastShows = emptyList(),
                     categories = emptyList(),
-                    currentTrack = if (state.currentTrack?.isLocalFile == true) null else state.currentTrack,
-                    queue = emptyList(),
-                    isPlaying = false,
+                    currentTrack = if (shouldClearCurrent) null else state.currentTrack,
+                    queue = if (shouldClearCurrent) emptyList() else state.queue,
+                    isPlaying = if (shouldClearCurrent) false else state.isPlaying,
                 )
             }
             return
@@ -388,7 +514,9 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
         _uiState.update { state ->
             val validCurrent = state.currentTrack?.takeIf { cur ->
-                scan.tracks.any { it.id == cur.id } || scan.podcastEpisodes.any { it.id == cur.id }
+                cur.mediaUriString == null ||
+                    scan.tracks.any { it.id == cur.id } ||
+                    scan.podcastEpisodes.any { it.id == cur.id }
             }
             state.copy(
                 isScanningLocalAudio = false,
@@ -425,6 +553,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun markFirstLaunchPermissionsPrompted() {
+        synchronized(pendingLock) { requestedFirstLaunchPrompted = true }
         _uiState.update { it.copy(firstLaunchPermissionsPrompted = true) }
         viewModelScope.launch {
             audioPrefsStore.markFirstLaunchPermissionsPrompted()
@@ -626,6 +755,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setAudioPlaybackSpeed(speed: Float) {
         val normalized = supportedSpeeds.minByOrNull { kotlin.math.abs(it - speed) } ?: 1.0f
+        synchronized(pendingLock) { requestedSpeed = normalized }
         _uiState.update { it.copy(audioPlaybackSpeed = normalized) }
         runCatching { mediaController?.setPlaybackSpeed(normalized) }
         viewModelScope.launch {
@@ -648,6 +778,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         val pos = (explicitSeconds ?: state.positionSeconds).coerceAtLeast(0)
         val duration = current.durationSeconds.coerceAtLeast(1)
         val persisted = if (pos >= duration - 5) 0 else pos
+        synchronized(pendingLock) { pendingPodcastPositions[epId] = persisted }
         _uiState.update {
             val mutable = it.podcastPositionsSec.toMutableMap()
             if (persisted <= 1) mutable.remove(epId) else mutable[epId] = persisted
@@ -718,6 +849,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleFavoriteTrack(trackId: String) {
         val nowFav = trackId !in _uiState.value.favoriteTrackIds
+        synchronized(pendingLock) { pendingFavoriteTracks[trackId] = nowFav }
         _uiState.update { state ->
             val updated = if (nowFav) state.favoriteTrackIds + trackId else state.favoriteTrackIds - trackId
             state.copy(favoriteTrackIds = updated)
@@ -729,6 +861,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleFavoriteAlbum(albumId: String) {
         val nowFav = albumId !in _uiState.value.favoriteAlbumIds
+        synchronized(pendingLock) { pendingFavoriteAlbums[albumId] = nowFav }
         _uiState.update { state ->
             val updated = if (nowFav) state.favoriteAlbumIds + albumId else state.favoriteAlbumIds - albumId
             state.copy(favoriteAlbumIds = updated)
@@ -740,6 +873,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleFavoriteEpisode(episodeId: String) {
         val nowFav = episodeId !in _uiState.value.favoriteEpisodeIds
+        synchronized(pendingLock) { pendingFavoriteEpisodes[episodeId] = nowFav }
         _uiState.update { state ->
             val updated = if (nowFav) state.favoriteEpisodeIds + episodeId else state.favoriteEpisodeIds - episodeId
             state.copy(favoriteEpisodeIds = updated)
@@ -763,6 +897,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     fun hideArtist(artist: Artist) {
         val nowHiddenIds = _uiState.value.hiddenArtistIds + artist.id
         val newEntry = HiddenArtist(id = artist.id, name = artist.name, hiddenAtMs = System.currentTimeMillis())
+        synchronized(pendingLock) { pendingHiddenArtists[artist.id] = newEntry }
         _uiState.update { state ->
             state.copy(
                 hiddenArtistIds = nowHiddenIds,
@@ -778,6 +913,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun restoreArtist(artistId: String) {
         val restoredName = _uiState.value.hiddenArtists.firstOrNull { it.id == artistId }?.name
+        synchronized(pendingLock) { pendingHiddenArtists[artistId] = null }
         _uiState.update { state ->
             val updatedIds = state.hiddenArtistIds - artistId
             state.copy(
@@ -793,6 +929,10 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun restoreAllHiddenArtists() {
+        synchronized(pendingLock) {
+            pendingRestoreAllHidden = true
+            pendingHiddenArtists.clear()
+        }
         _uiState.update { state ->
             state.copy(
                 hiddenArtistIds = emptySet(),
@@ -868,6 +1008,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             isCurated = false,
             isUserCreated = true,
         )
+        synchronized(pendingLock) { pendingCreatedPlaylists[playlistId] = newPlaylist }
         _uiState.update { state ->
             state.copy(
                 playlists = listOf(newPlaylist) + state.playlists,
@@ -895,7 +1036,11 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     val totalMins = newIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
                         .sumOf { it.durationSeconds } / 60
                     val label = "${newIds.size} track${if (newIds.size == 1) "" else "s"} • $totalMins min"
-                    playlist.copy(trackIds = newIds, description = label, totalDurationLabel = label)
+                    val updated = playlist.copy(trackIds = newIds, description = label, totalDurationLabel = label)
+                    synchronized(pendingLock) {
+                        if (playlistId in pendingCreatedPlaylists) pendingCreatedPlaylists[playlistId] = updated
+                    }
+                    updated
                 }
             }
             state.copy(playlists = updatedPlaylists, trackForAddToPlaylist = null)
@@ -915,7 +1060,11 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     val totalMins = newIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
                         .sumOf { it.durationSeconds } / 60
                     val label = "${newIds.size} track${if (newIds.size == 1) "" else "s"} • $totalMins min"
-                    playlist.copy(trackIds = newIds, description = label, totalDurationLabel = label)
+                    val updated = playlist.copy(trackIds = newIds, description = label, totalDurationLabel = label)
+                    synchronized(pendingLock) {
+                        if (playlistId in pendingCreatedPlaylists) pendingCreatedPlaylists[playlistId] = updated
+                    }
+                    updated
                 }
             }
             state.copy(playlists = updatedPlaylists)
@@ -975,6 +1124,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateAudioQuality(quality: AudioQuality) {
         val updated = _uiState.value.settings.copy(audioQuality = quality)
+        synchronized(pendingLock) { requestedSettings = updated }
         _uiState.update { it.copy(settings = updated) }
         viewModelScope.launch {
             audioPrefsStore.saveUserSettings(updated)
@@ -983,6 +1133,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateSettings(transform: (UserSettings) -> UserSettings) {
         val updated = transform(_uiState.value.settings)
+        synchronized(pendingLock) { requestedSettings = updated }
         _uiState.update { it.copy(settings = updated) }
         viewModelScope.launch {
             audioPrefsStore.saveUserSettings(updated)

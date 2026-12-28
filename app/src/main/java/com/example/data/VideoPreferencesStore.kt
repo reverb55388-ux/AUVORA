@@ -1,15 +1,27 @@
 package com.example.data
 
 import android.content.Context
-import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import com.example.model.VideoHistoryEntry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.util.concurrent.ConcurrentHashMap
 
-private val Context.videoPrefsDataStore by preferencesDataStore(name = "sonora_video_prefs")
+private val videoPrefsDataStores = ConcurrentHashMap<String, DataStore<Preferences>>()
+
+private fun getVideoPrefsDataStore(context: Context): DataStore<Preferences> {
+    val file = context.applicationContext.preferencesDataStoreFile("sonora_video_prefs")
+    val key = file.canonicalPath
+    return videoPrefsDataStores.getOrPut(key) {
+        PreferenceDataStoreFactory.create(produceFile = { file })
+    }
+}
 
 data class PersistedVideoPrefs(
     val favoriteUris: Set<String> = emptySet(),
@@ -20,7 +32,9 @@ data class PersistedVideoPrefs(
     val playbackSpeed: Float = 1.0f,
 )
 
-class VideoPreferencesStore(private val context: Context) {
+class VideoPreferencesStore(context: Context) {
+
+    private val dataStore: DataStore<Preferences> = getVideoPrefsDataStore(context)
 
     private object Keys {
         val FAVORITES = stringSetPreferencesKey("favorite_video_uris")
@@ -31,7 +45,7 @@ class VideoPreferencesStore(private val context: Context) {
         val PLAYBACK_SPEED = floatPreferencesKey("video_playback_speed")
     }
 
-    val prefsFlow: Flow<PersistedVideoPrefs> = context.videoPrefsDataStore.data.map { prefs ->
+    val prefsFlow: Flow<PersistedVideoPrefs> = dataStore.data.map { prefs ->
         val posMap = (prefs[Keys.POSITIONS] ?: emptySet())
             .mapNotNull { entry ->
                 val idx = entry.lastIndexOf('|')
@@ -67,14 +81,14 @@ class VideoPreferencesStore(private val context: Context) {
     }
 
     suspend fun toggleFavorite(uriString: String) {
-        context.videoPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val current = prefs[Keys.FAVORITES] ?: emptySet()
             prefs[Keys.FAVORITES] = if (uriString in current) current - uriString else current + uriString
         }
     }
 
     suspend fun hideFromLibrary(uriString: String) {
-        context.videoPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val hidden = prefs[Keys.HIDDEN] ?: emptySet()
             prefs[Keys.HIDDEN] = hidden + uriString
             val picked = prefs[Keys.PICKED] ?: emptySet()
@@ -85,14 +99,14 @@ class VideoPreferencesStore(private val context: Context) {
     }
 
     suspend fun restoreHiddenVideos() {
-        context.videoPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.HIDDEN] = emptySet()
         }
     }
 
     suspend fun addPickedUris(uris: List<String>) {
         if (uris.isEmpty()) return
-        context.videoPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val picked = prefs[Keys.PICKED] ?: emptySet()
             val hidden = prefs[Keys.HIDDEN] ?: emptySet()
             prefs[Keys.PICKED] = picked + uris
@@ -101,7 +115,7 @@ class VideoPreferencesStore(private val context: Context) {
     }
 
     suspend fun savePosition(uriString: String, positionMs: Long) {
-        context.videoPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val current = (prefs[Keys.POSITIONS] ?: emptySet())
                 .filterNot { it.startsWith("$uriString|") }
                 .toMutableSet()
@@ -114,7 +128,7 @@ class VideoPreferencesStore(private val context: Context) {
 
     suspend fun recordHistory(uriString: String) {
         val now = System.currentTimeMillis()
-        context.videoPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val updated = (prefs[Keys.HISTORY] ?: emptySet())
                 .filterNot { it.startsWith("$uriString|") }
                 .toMutableList()
@@ -128,13 +142,13 @@ class VideoPreferencesStore(private val context: Context) {
     }
 
     suspend fun clearHistory() {
-        context.videoPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.HISTORY] = emptySet()
         }
     }
 
     suspend fun savePlaybackSpeed(speed: Float) {
-        context.videoPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.PLAYBACK_SPEED] = speed
         }
     }

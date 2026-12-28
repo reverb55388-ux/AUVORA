@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.util.concurrent.ConcurrentHashMap
 
 @Database(
     entities = [
@@ -22,8 +23,7 @@ abstract class AuvoraDatabase : RoomDatabase() {
     abstract fun auvoraDao(): AuvoraDao
 
     companion object {
-        @Volatile
-        private var instance: AuvoraDatabase? = null
+        private val instances = ConcurrentHashMap<String, AuvoraDatabase>()
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -41,15 +41,16 @@ abstract class AuvoraDatabase : RoomDatabase() {
         }
 
         fun getInstance(context: Context): AuvoraDatabase {
-            return instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
+            val appContext = context.applicationContext
+            val dbPath = appContext.getDatabasePath("auvora_media.db").canonicalPath
+            return instances.getOrPut(dbPath) {
+                Room.databaseBuilder(
+                    appContext,
                     AuvoraDatabase::class.java,
                     "auvora_media.db",
                 )
                     .addMigrations(MIGRATION_1_2)
                     .build()
-                    .also { instance = it }
             }
         }
     }

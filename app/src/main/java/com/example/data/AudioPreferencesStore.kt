@@ -1,18 +1,30 @@
 package com.example.data
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import com.example.model.AudioQuality
 import com.example.model.UserSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.util.concurrent.ConcurrentHashMap
 
-private val Context.audioPrefsDataStore by preferencesDataStore(name = "auvora_audio_prefs")
+private val audioPrefsDataStores = ConcurrentHashMap<String, DataStore<Preferences>>()
+
+private fun getAudioPrefsDataStore(context: Context): DataStore<Preferences> {
+    val file = context.applicationContext.preferencesDataStoreFile("auvora_audio_prefs")
+    val key = file.canonicalPath
+    return audioPrefsDataStores.getOrPut(key) {
+        PreferenceDataStoreFactory.create(produceFile = { file })
+    }
+}
 
 data class PersistedAudioPrefs(
     val podcastPositionsSec: Map<String, Int> = emptyMap(),
@@ -21,7 +33,9 @@ data class PersistedAudioPrefs(
     val userSettings: UserSettings = UserSettings(),
 )
 
-class AudioPreferencesStore(private val context: Context) {
+class AudioPreferencesStore(context: Context) {
+
+    private val dataStore: DataStore<Preferences> = getAudioPrefsDataStore(context)
 
     private object Keys {
         val PODCAST_POSITIONS = stringPreferencesKey("podcast_positions_sec")
@@ -38,7 +52,7 @@ class AudioPreferencesStore(private val context: Context) {
         val LIVE_ALERTS = booleanPreferencesKey("setting_live_alerts")
     }
 
-    val prefsFlow: Flow<PersistedAudioPrefs> = context.audioPrefsDataStore.data.map { prefs ->
+    val prefsFlow: Flow<PersistedAudioPrefs> = dataStore.data.map { prefs ->
         val quality = prefs[Keys.AUDIO_QUALITY]?.let { name ->
             AudioQuality.entries.firstOrNull { it.name == name }
         } ?: AudioQuality.HIFI_LOSSLESS
@@ -62,7 +76,7 @@ class AudioPreferencesStore(private val context: Context) {
     }
 
     suspend fun savePodcastPosition(episodeId: String, seconds: Int) {
-        context.audioPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             val current = decodePositions(prefs[Keys.PODCAST_POSITIONS].orEmpty()).toMutableMap()
             if (seconds <= 1) current.remove(episodeId) else current[episodeId] = seconds
             prefs[Keys.PODCAST_POSITIONS] = encodePositions(current)
@@ -70,19 +84,19 @@ class AudioPreferencesStore(private val context: Context) {
     }
 
     suspend fun savePlaybackSpeed(speed: Float) {
-        context.audioPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.PLAYBACK_SPEED] = speed
         }
     }
 
     suspend fun markFirstLaunchPermissionsPrompted() {
-        context.audioPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.FIRST_LAUNCH_PROMPTED] = true
         }
     }
 
     suspend fun saveUserSettings(settings: UserSettings) {
-        context.audioPrefsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.AUDIO_QUALITY] = settings.audioQuality.name
             prefs[Keys.CROSSFADE_SECONDS] = settings.crossfadeSeconds
             prefs[Keys.GAPLESS] = settings.gaplessPlayback
