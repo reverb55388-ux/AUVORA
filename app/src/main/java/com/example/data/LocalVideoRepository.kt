@@ -12,10 +12,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
-import android.provider.OpenableColumns
 import android.util.LruCache
 import android.util.Size
 import com.example.model.LocalVideo
+import com.example.model.VideoPermissionStatus
+import com.example.util.MediaPermissions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -41,19 +42,27 @@ class LocalVideoRepository(private val context: Context) {
                 observer,
             )
         } catch (_: SecurityException) {
-            // Permission may not yet be granted; caller refreshes once granted.
+            // Permission may not yet be granted; caller re-subscribes when granted.
         }
         awaitClose {
             runCatching { contentResolver.unregisterContentObserver(observer) }
         }
     }
 
-    suspend fun scanLocalVideos(
-        pickedUris: Set<String>,
-        hiddenUris: Set<String>,
-    ): List<LocalVideo> = withContext(Dispatchers.IO) {
+    suspend fun scanLocalVideos(hiddenUris: Set<String>): List<LocalVideo> = withContext(Dispatchers.IO) {
+        val permStatus = MediaPermissions.evaluateVideoStatus(context)
+        if (permStatus != VideoPermissionStatus.GRANTED && permStatus != VideoPermissionStatus.PARTIAL) {
+            return@withContext emptyList()
+        }
+
         val discovered = mutableListOf<LocalVideo>()
         val seenUris = HashSet<String>()
+
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        }
 
         val projection = buildList {
             add(MediaStore.Video.Media._ID)
@@ -76,153 +85,101 @@ class LocalVideoRepository(private val context: Context) {
         }.toTypedArray()
 
         val sortOrder = "${MediaStore.Video.Media.DATE_ADDED} DESC"
-
-        runCatching {
-            contentResolver.query(
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                null,
-                null,
-                sortOrder,
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
-                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
-                val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
-                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
-                val widthCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.WIDTH)
-                val heightCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.HEIGHT)
-                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
-                val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
-                val bucketIdCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_ID)
-                val bucketNameCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
-                val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
-                } else {
-                    @Suppress("DEPRECATION")
-                    cursor.getColumnIndex(MediaStore.Video.Media.DATA)
-                }
-
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idCol)
-                    val contentUri = ContentUris.withAppendedId(
-                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                        id,
-                    ).toString()
-
-                    if (contentUri in hiddenUris || !seenUris.add(contentUri)) continue
-
-                    val displayName = cursor.getString(nameCol) ?: "Video_$id"
-                    val rawTitle = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
-                        ?: displayName.substringBeforeLast('.')
-                    val durationMs = cursor.getLong(durationCol).coerceAtLeast(0L)
-                    val sizeBytes = cursor.getLong(sizeCol).coerceAtLeast(0L)
-                    val width = cursor.getInt(widthCol).coerceAtLeast(0)
-                    val height = cursor.getInt(heightCol).coerceAtLeast(0)
-                    val dateAdded = cursor.getLong(dateCol).coerceAtLeast(0L)
-                    val mime = cursor.getString(mimeCol) ?: "video/mp4"
-                    val folderId = if (bucketIdCol >= 0) cursor.getString(bucketIdCol) ?: "root" else "root"
-                    val folderName = if (bucketNameCol >= 0) {
-                        cursor.getString(bucketNameCol)?.takeIf { it.isNotBlank() } ?: "Device Storage"
-                    } else {
-                        "Device Storage"
-                    }
-                    val rawPath = if (relPathCol >= 0) cursor.getString(relPathCol) ?: "" else ""
-                    val relativePath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        rawPath.trimEnd('/')
-                    } else {
-                        rawPath.substringBeforeLast('/', "")
-                    }
-                    val resolution = if (width > 0 && height > 0) "${width}×${height}" else "Standard"
-
-                    discovered.add(
-                        LocalVideo(
-                            id = id,
-                            uriString = contentUri,
-                            title = rawTitle,
-                            displayName = displayName,
-                            durationMs = durationMs,
-                            sizeBytes = sizeBytes,
-                            width = width,
-                            height = height,
-                            resolutionLabel = resolution,
-                            dateAddedSeconds = dateAdded,
-                            mimeType = mime,
-                            folderId = folderId,
-                            folderName = folderName,
-                            relativePath = relativePath.ifBlank { folderName },
-                            isPickedExternally = false,
-                        )
-                    )
-                }
+        val queryCollections = buildList {
+            add(collection)
+            if (collection != MediaStore.Video.Media.EXTERNAL_CONTENT_URI) {
+                add(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
             }
         }
 
-        // Include any user-picked SAF documents (fallback / manual selection)
-        pickedUris.forEach { uriStr ->
-            if (uriStr in hiddenUris || !seenUris.add(uriStr)) return@forEach
-            val parsed = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return@forEach
-            loadSafVideoMetadata(parsed)?.let { discovered.add(it) }
+        for (targetUri in queryCollections) {
+            runCatching {
+                contentResolver.query(
+                    targetUri,
+                    projection,
+                    null,
+                    null,
+                    sortOrder,
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndex(MediaStore.Video.Media._ID)
+                    val nameCol = cursor.getColumnIndex(MediaStore.Video.Media.DISPLAY_NAME)
+                    val titleCol = cursor.getColumnIndex(MediaStore.Video.Media.TITLE)
+                    val durationCol = cursor.getColumnIndex(MediaStore.Video.Media.DURATION)
+                    val sizeCol = cursor.getColumnIndex(MediaStore.Video.Media.SIZE)
+                    val widthCol = cursor.getColumnIndex(MediaStore.Video.Media.WIDTH)
+                    val heightCol = cursor.getColumnIndex(MediaStore.Video.Media.HEIGHT)
+                    val dateCol = cursor.getColumnIndex(MediaStore.Video.Media.DATE_ADDED)
+                    val mimeCol = cursor.getColumnIndex(MediaStore.Video.Media.MIME_TYPE)
+                    val bucketIdCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_ID)
+                    val bucketNameCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+                    val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        cursor.getColumnIndex(MediaStore.Video.Media.DATA)
+                    }
+
+                    if (idCol < 0) return@use
+
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(idCol)
+                        val contentUri = ContentUris.withAppendedId(
+                            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                            id,
+                        ).toString()
+
+                        if (contentUri in hiddenUris || !seenUris.add(contentUri)) continue
+
+                        val displayName = if (nameCol >= 0) cursor.getString(nameCol) ?: "Video_$id" else "Video_$id"
+                        val rawTitle = (if (titleCol >= 0) cursor.getString(titleCol) else null)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: displayName.substringBeforeLast('.')
+                        val durationMs = if (durationCol >= 0) cursor.getLong(durationCol).coerceAtLeast(0L) else 0L
+                        val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol).coerceAtLeast(0L) else 0L
+                        val width = if (widthCol >= 0) cursor.getInt(widthCol).coerceAtLeast(0) else 0
+                        val height = if (heightCol >= 0) cursor.getInt(heightCol).coerceAtLeast(0) else 0
+                        val dateAdded = if (dateCol >= 0) cursor.getLong(dateCol).coerceAtLeast(0L) else 0L
+                        val mime = (if (mimeCol >= 0) cursor.getString(mimeCol) else null) ?: "video/mp4"
+                        val folderId = if (bucketIdCol >= 0) cursor.getString(bucketIdCol) ?: "root" else "root"
+                        val folderName = if (bucketNameCol >= 0) {
+                            cursor.getString(bucketNameCol)?.takeIf { it.isNotBlank() } ?: "Device Storage"
+                        } else {
+                            "Device Storage"
+                        }
+                        val rawPath = if (relPathCol >= 0) cursor.getString(relPathCol) ?: "" else ""
+                        val relativePath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            rawPath.trimEnd('/')
+                        } else {
+                            rawPath.substringBeforeLast('/', "")
+                        }
+                        val resolution = if (width > 0 && height > 0) "${width}×${height}" else "Video"
+
+                        discovered.add(
+                            LocalVideo(
+                                id = id,
+                                uriString = contentUri,
+                                title = rawTitle,
+                                displayName = displayName,
+                                durationMs = durationMs,
+                                sizeBytes = sizeBytes,
+                                width = width,
+                                height = height,
+                                resolutionLabel = resolution,
+                                dateAddedSeconds = dateAdded,
+                                mimeType = mime,
+                                folderId = folderId,
+                                folderName = folderName,
+                                relativePath = relativePath.ifBlank { folderName },
+                                isPickedExternally = false,
+                            )
+                        )
+                    }
+                }
+            }
+            if (discovered.isNotEmpty()) break
         }
 
         discovered
-    }
-
-    private fun loadSafVideoMetadata(uri: Uri): LocalVideo? {
-        var displayName = uri.lastPathSegment?.substringAfterLast('/') ?: "Local Video"
-        var sizeBytes = 0L
-
-        runCatching {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (nameIdx >= 0) {
-                        displayName = cursor.getString(nameIdx) ?: displayName
-                    }
-                    if (sizeIdx >= 0) {
-                        sizeBytes = cursor.getLong(sizeIdx).coerceAtLeast(0L)
-                    }
-                }
-            }
-        }
-
-        var durationMs = 0L
-        var width = 0
-        var height = 0
-        val retriever = MediaMetadataRetriever()
-        runCatching {
-            retriever.setDataSource(context, uri)
-            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                ?.toLongOrNull() ?: 0L
-            width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                ?.toIntOrNull() ?: 0
-            height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                ?.toIntOrNull() ?: 0
-        }.also {
-            runCatching { retriever.release() }
-        }
-
-        val mime = contentResolver.getType(uri) ?: "video/mp4"
-        val title = displayName.substringBeforeLast('.')
-        val resolution = if (width > 0 && height > 0) "${width}×${height}" else "Local File"
-        return LocalVideo(
-            id = uri.toString().hashCode().toLong(),
-            uriString = uri.toString(),
-            title = title,
-            displayName = displayName,
-            durationMs = durationMs,
-            sizeBytes = sizeBytes,
-            width = width,
-            height = height,
-            resolutionLabel = resolution,
-            dateAddedSeconds = System.currentTimeMillis() / 1000L,
-            mimeType = mime,
-            folderId = "picked_videos",
-            folderName = "Imported Videos",
-            relativePath = "Device Files",
-            isPickedExternally = true,
-        )
     }
 
     suspend fun loadThumbnail(video: LocalVideo): Bitmap? {

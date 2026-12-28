@@ -27,12 +27,17 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -71,6 +76,7 @@ import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LiveMusicScreen
+import com.example.ui.screens.PermissionOnboardingScreen
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.screens.PodcastDetailScreen
@@ -89,6 +95,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VioletBright
 import com.example.ui.theme.VioletPrimary
+import com.example.util.MediaPermissions
 
 object SonoraRoutes {
     const val HOME = "home"
@@ -128,8 +135,21 @@ fun SonoraApp(
     viewModel: SonoraViewModel = viewModel(),
     videoViewModel: VideoLibraryViewModel = viewModel(),
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val videoState by videoViewModel.uiState.collectAsStateWithLifecycle()
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.updateAudioPermissionStatus(MediaPermissions.evaluateAudioStatus(context))
+                videoViewModel.updatePermissionStatus(MediaPermissions.evaluateVideoStatus(context))
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(videoState.statusMessage) {
         val msg = videoState.statusMessage
@@ -141,6 +161,23 @@ fun SonoraApp(
 
     if (state.showSplash) {
         SplashScreen(onFinished = viewModel::dismissSplash)
+        return
+    }
+
+    if (state.prefsLoaded &&
+        !state.firstLaunchPermissionsPrompted &&
+        !MediaPermissions.hasAnyMediaAccess(context)
+    ) {
+        PermissionOnboardingScreen(
+            onPermissionsResolved = { audioStatus, videoStatus ->
+                viewModel.updateAudioPermissionStatus(audioStatus)
+                videoViewModel.updatePermissionStatus(videoStatus)
+                viewModel.markFirstLaunchPermissionsPrompted()
+            },
+            onContinueWithoutPermission = {
+                viewModel.markFirstLaunchPermissionsPrompted()
+            },
+        )
         return
     }
 
@@ -212,25 +249,18 @@ fun SonoraApp(
                         HomeScreen(
                             state = state,
                             localVideoCount = videoState.videos.size,
+                            videoPermissionStatus = videoState.permissionStatus,
                             bottomPadding = contentBottomPadding,
                             onSearchClick = { navController.navigate(SonoraRoutes.SEARCH) },
                             onNotificationsClick = { viewModel.setNotificationsSheetVisible(true) },
-                            onHeroAction = { banner ->
-                                when {
-                                    banner.targetAlbumId != null -> navController.navigate(SonoraRoutes.albumDetail(banner.targetAlbumId))
-                                    banner.targetPodcastId != null -> navController.navigate(SonoraRoutes.podcastDetail(banner.targetPodcastId))
-                                    banner.targetPlaylistId != null -> navController.navigate(SonoraRoutes.playlistDetail(banner.targetPlaylistId))
-                                }
-                            },
-                            onCategoriesClick = { navController.navigate(SonoraRoutes.categories()) },
-                            onPodcastsClick = { navController.navigate(SonoraRoutes.PODCASTS) },
-                            onLiveMusicClick = { navController.navigate(SonoraRoutes.LIVE_MUSIC) },
-                            onCuratedClick = {
-                                viewModel.selectLibraryTab(LibraryTab.PLAYLISTS)
-                                navigateTopTab(MainNavTab.EXPLORE)
+                            onMusicClick = {
+                                viewModel.selectLibraryTab(LibraryTab.MUSIC)
+                                navigateTopTab(MainNavTab.LIBRARY)
                             },
                             onLocalVideosClick = { navController.navigate(SonoraRoutes.VIDEOS) },
                             onSeeAllAlbumsClick = { navController.navigate(SonoraRoutes.ALBUMS) },
+                            onArtistsClick = { navController.navigate(SonoraRoutes.ARTISTS) },
+                            onPodcastsClick = { navController.navigate(SonoraRoutes.PODCASTS) },
                             onAlbumClick = { navController.navigate(SonoraRoutes.albumDetail(it)) },
                             onPlayAlbum = { viewModel.playAlbum(it) },
                             onArtistClick = { navController.navigate(SonoraRoutes.artistDetail(it)) },
@@ -238,6 +268,14 @@ fun SonoraApp(
                             onPlayPodcastEpisode = { viewModel.playPodcastEpisode(it) },
                             onTrackClick = { id ->
                                 state.tracks.firstOrNull { it.id == id }?.let { viewModel.playTrack(it) }
+                            },
+                            onRefreshMedia = {
+                                viewModel.refreshAudioLibrary()
+                                videoViewModel.refreshLibrary()
+                            },
+                            onPermissionsResolved = { audioStatus, videoStatus ->
+                                viewModel.updateAudioPermissionStatus(audioStatus)
+                                videoViewModel.updatePermissionStatus(videoStatus)
                             },
                         )
                     }
@@ -256,15 +294,12 @@ fun SonoraApp(
                             onAlbumsCatalogClick = { navController.navigate(SonoraRoutes.ALBUMS) },
                             onPodcastsClick = { navController.navigate(SonoraRoutes.PODCASTS) },
                             onPodcastEpisodeClick = { navController.navigate(SonoraRoutes.podcastDetail(it)) },
-                            onLiveMusicClick = { navController.navigate(SonoraRoutes.LIVE_MUSIC) },
-                            onPlayLiveStation = { stationId ->
-                                state.liveStations.firstOrNull { it.id == stationId }?.let {
-                                    viewModel.playLiveStation(it)
-                                    navController.navigate(SonoraRoutes.PLAYER)
-                                }
-                            },
                             onPlaylistClick = { navController.navigate(SonoraRoutes.playlistDetail(it)) },
                             onLocalVideosClick = { navController.navigate(SonoraRoutes.VIDEOS) },
+                            onRefreshMedia = {
+                                viewModel.refreshAudioLibrary()
+                                videoViewModel.refreshLibrary()
+                            },
                         )
                     }
 
@@ -293,7 +328,6 @@ fun SonoraApp(
                             loadVideoThumbnail = videoViewModel::loadThumbnail,
                             onAudioPermissionStatusUpdated = viewModel::updateAudioPermissionStatus,
                             onRefreshAudioLibrary = viewModel::refreshAudioLibrary,
-                            onImportPickedAudio = viewModel::importPickedAudio,
                         )
                     }
 
@@ -366,7 +400,7 @@ fun SonoraApp(
                         route = SonoraRoutes.ARTIST_DETAIL,
                         arguments = listOf(navArgument("artistId") { type = NavType.StringType }),
                     ) { entry ->
-                        val artistId = entry.arguments?.getString("artistId") ?: state.artists.first().id
+                        val artistId = entry.arguments?.getString("artistId") ?: state.artists.firstOrNull()?.id.orEmpty()
                         ArtistDetailScreen(
                             artistId = artistId,
                             state = state,
@@ -396,7 +430,7 @@ fun SonoraApp(
                         route = SonoraRoutes.ALBUM_DETAIL,
                         arguments = listOf(navArgument("albumId") { type = NavType.StringType }),
                     ) { entry ->
-                        val albumId = entry.arguments?.getString("albumId") ?: state.albums.first().id
+                        val albumId = entry.arguments?.getString("albumId") ?: state.albums.firstOrNull()?.id.orEmpty()
                         AlbumDetailScreen(
                             albumId = albumId,
                             state = state,
@@ -429,7 +463,7 @@ fun SonoraApp(
                         route = SonoraRoutes.PODCAST_DETAIL,
                         arguments = listOf(navArgument("episodeId") { type = NavType.StringType }),
                     ) { entry ->
-                        val episodeId = entry.arguments?.getString("episodeId") ?: state.podcastEpisodes.first().id
+                        val episodeId = entry.arguments?.getString("episodeId") ?: state.podcastEpisodes.firstOrNull()?.id.orEmpty()
                         PodcastDetailScreen(
                             episodeId = episodeId,
                             state = state,
@@ -464,7 +498,7 @@ fun SonoraApp(
                         route = SonoraRoutes.PLAYLIST_DETAIL,
                         arguments = listOf(navArgument("playlistId") { type = NavType.StringType }),
                     ) { entry ->
-                        val playlistId = entry.arguments?.getString("playlistId") ?: state.playlists.first().id
+                        val playlistId = entry.arguments?.getString("playlistId") ?: state.playlists.firstOrNull()?.id.orEmpty()
                         PlaylistDetailScreen(
                             playlistId = playlistId,
                             state = state,
@@ -540,27 +574,34 @@ fun SonoraApp(
                     }
 
                     composable(SonoraRoutes.PLAYER) {
-                        PlayerScreen(
-                            state = state,
-                            onCollapse = { navController.popBackStack() },
-                            onCastClick = { viewModel.setCastSheetVisible(true) },
-                            onMoreClick = { viewModel.openTrackOptions(state.currentTrack) },
-                            onArtistClick = { artistId ->
+                        val activeTrack = state.currentTrack
+                        if (activeTrack == null) {
+                            LaunchedEffect(Unit) {
                                 navController.popBackStack()
-                                navController.navigate(SonoraRoutes.artistDetail(artistId))
-                            },
-                            onToggleFavorite = { viewModel.toggleFavoriteTrack(state.currentTrack.id) },
-                            onSeek = viewModel::seekTo,
-                            onToggleShuffle = viewModel::toggleShuffle,
-                            onPrevious = viewModel::skipPrevious,
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onNext = viewModel::skipNext,
-                            onCycleRepeat = viewModel::cycleRepeatMode,
-                            onEqualizerClick = { viewModel.setEqualizerSheetVisible(true) },
-                            onHiFiClick = { viewModel.setHiFiSheetVisible(true) },
-                            onQueueClick = { viewModel.setQueueSheetVisible(true) },
-                            onCycleSpeed = viewModel::cycleAudioPlaybackSpeed,
-                        )
+                            }
+                        } else {
+                            PlayerScreen(
+                                state = state,
+                                onCollapse = { navController.popBackStack() },
+                                onCastClick = { viewModel.setCastSheetVisible(true) },
+                                onMoreClick = { viewModel.openTrackOptions(activeTrack) },
+                                onArtistClick = { artistId ->
+                                    navController.popBackStack()
+                                    navController.navigate(SonoraRoutes.artistDetail(artistId))
+                                },
+                                onToggleFavorite = { viewModel.toggleFavoriteTrack(activeTrack.id) },
+                                onSeek = viewModel::seekTo,
+                                onToggleShuffle = viewModel::toggleShuffle,
+                                onPrevious = viewModel::skipPrevious,
+                                onTogglePlayPause = viewModel::togglePlayPause,
+                                onNext = viewModel::skipNext,
+                                onCycleRepeat = viewModel::cycleRepeatMode,
+                                onEqualizerClick = { viewModel.setEqualizerSheetVisible(true) },
+                                onHiFiClick = { viewModel.setHiFiSheetVisible(true) },
+                                onQueueClick = { viewModel.setQueueSheetVisible(true) },
+                                onCycleSpeed = viewModel::cycleAudioPlaybackSpeed,
+                            )
+                        }
                     }
 
                     composable(SonoraRoutes.VIDEOS) {
@@ -571,7 +612,6 @@ fun SonoraApp(
                             onBackClick = { navController.popBackStack() },
                             onPermissionStatusUpdated = videoViewModel::updatePermissionStatus,
                             onRefreshClick = videoViewModel::refreshLibrary,
-                            onImportVideos = videoViewModel::importPickedVideos,
                             onSelectFilter = videoViewModel::selectFilter,
                             onSelectFolder = videoViewModel::selectFolder,
                             onSelectSort = videoViewModel::selectSortOption,
@@ -639,16 +679,18 @@ fun SonoraApp(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        SonoraMiniPlayer(
-                            track = state.currentTrack,
-                            isPlaying = state.isPlaying,
-                            isFavorite = state.currentTrack.id in state.favoriteTrackIds,
-                            positionSeconds = state.positionSeconds,
-                            onOpenPlayer = { navController.navigate(SonoraRoutes.PLAYER) },
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onToggleFavorite = { viewModel.toggleFavoriteTrack(state.currentTrack.id) },
-                            onNext = viewModel::skipNext,
-                        )
+                        state.currentTrack?.let { activeTrack ->
+                            SonoraMiniPlayer(
+                                track = activeTrack,
+                                isPlaying = state.isPlaying,
+                                isFavorite = activeTrack.id in state.favoriteTrackIds,
+                                positionSeconds = state.positionSeconds,
+                                onOpenPlayer = { navController.navigate(SonoraRoutes.PLAYER) },
+                                onTogglePlayPause = viewModel::togglePlayPause,
+                                onToggleFavorite = { viewModel.toggleFavoriteTrack(activeTrack.id) },
+                                onNext = viewModel::skipNext,
+                            )
+                        }
                         if (!useNavigationRail) {
                             SonoraBottomNavBar(
                                 currentRoute = currentRoute,
@@ -719,13 +761,15 @@ fun SonoraApp(
         }
 
         if (state.showQueueSheet) {
-            UpNextQueueSheet(
-                currentTrack = state.currentTrack,
-                queue = state.queue,
-                onDismiss = { viewModel.setQueueSheetVisible(false) },
-                onSelectTrack = { viewModel.playTrack(it, state.queue) },
-                onRemoveTrack = viewModel::removeFromQueue,
-            )
+            state.currentTrack?.let { activeTrack ->
+                UpNextQueueSheet(
+                    currentTrack = activeTrack,
+                    queue = state.queue,
+                    onDismiss = { viewModel.setQueueSheetVisible(false) },
+                    onSelectTrack = { viewModel.playTrack(it, state.queue) },
+                    onRemoveTrack = viewModel::removeFromQueue,
+                )
+            }
         }
 
         if (state.showEqualizerSheet) {

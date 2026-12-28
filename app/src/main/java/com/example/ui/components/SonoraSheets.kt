@@ -229,7 +229,7 @@ fun NewPlaylistDialog(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("Playlist Name") },
-                    placeholder = { Text("Midnight Synthesis") },
+                    placeholder = { Text("My Playlist") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = VioletBright,
@@ -247,7 +247,7 @@ fun NewPlaylistDialog(
                     value = description,
                     onValueChange = { description = it },
                     label = { Text("Description (optional)") },
-                    placeholder = { Text("Atmospheric late-night tracks") },
+                    placeholder = { Text("Personal collection") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = VioletBright,
@@ -695,11 +695,20 @@ fun NotificationsSheet(
                     Spacer(modifier = Modifier.width(10.dp))
                     Text("Notifications", style = MaterialTheme.typography.titleLarge)
                 }
-                TextButton(onClick = onMarkAllRead) {
-                    Text("Mark all read", color = LavenderAccent)
+                if (notifications.isNotEmpty()) {
+                    TextButton(onClick = onMarkAllRead) {
+                        Text("Mark all read", color = LavenderAccent)
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
+            if (notifications.isEmpty()) {
+                SonoraEmptyState(
+                    icon = Icons.Filled.Notifications,
+                    title = "You're all caught up.",
+                    subtitle = "No new notifications right now.",
+                )
+            }
             notifications.forEach { item ->
                 Surface(
                     shape = RoundedCornerShape(16.dp),

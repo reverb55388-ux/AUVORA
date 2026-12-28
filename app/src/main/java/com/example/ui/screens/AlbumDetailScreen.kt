@@ -79,7 +79,23 @@ fun AlbumDetailScreen(
     onTrackClick: (Track) -> Unit,
     onTrackMoreClick: (Track) -> Unit,
 ) {
-    val album = state.albums.firstOrNull { it.id == albumId } ?: state.albums.first()
+    val album = state.albums.firstOrNull { it.id == albumId }
+    if (album == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianBlack)
+                .testTag("album_detail_screen"),
+        ) {
+            SonoraSubTopBar(title = "Album", onBackClick = onBackClick)
+            com.example.ui.components.SonoraEmptyState(
+                icon = Icons.Filled.PlayArrow,
+                title = "No music files found.",
+                subtitle = "Add music files to your phone and tap Refresh to scan your library.",
+            )
+        }
+        return
+    }
     val albumTracks = state.tracks.filter { it.albumId == album.id }
     val isFav = album.id in state.favoriteAlbumIds
     val isDownloaded = album.id in state.downloadedAlbumIds
@@ -209,7 +225,7 @@ fun AlbumDetailScreen(
 
         // Numbered Tracklist matching Screen 2
         items(albumTracks, key = { it.id }) { track ->
-            val isCurrent = state.currentTrack.id == track.id
+            val isCurrent = state.currentTrack?.id == track.id
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -285,13 +301,20 @@ fun AlbumsCatalogScreen(
             .testTag("albums_catalog_screen"),
     ) {
         SonoraSubTopBar(title = "Albums", onBackClick = onBackClick)
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(156.dp),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = bottomPadding + 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            items(state.albums, key = { it.id }) { album ->
+        if (state.albums.isEmpty()) {
+            com.example.ui.components.SonoraEmptyState(
+                icon = Icons.Filled.PlayArrow,
+                title = "No music files found.",
+                subtitle = "Add music files to your phone and tap Refresh to scan your library.",
+            )
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(156.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = bottomPadding + 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                items(state.albums, key = { it.id }) { album ->
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(18.dp))
@@ -310,6 +333,7 @@ fun AlbumsCatalogScreen(
                     Text("${album.artistName} • ${album.year}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
         }
     }
 }

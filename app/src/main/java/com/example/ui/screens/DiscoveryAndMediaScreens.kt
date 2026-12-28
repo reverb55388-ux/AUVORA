@@ -237,8 +237,16 @@ fun SearchScreen(
                         }
                         Spacer(modifier = Modifier.height(22.dp))
                     }
-                    Text("Instant Picks", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(10.dp))
+                    if (state.tracks.isEmpty() && localVideos.isEmpty()) {
+                        SonoraEmptyState(
+                            icon = Icons.Filled.Search,
+                            title = "No music files found.",
+                            subtitle = "Add music or video files to your phone and tap Refresh to scan your library.",
+                        )
+                    } else if (state.tracks.isNotEmpty()) {
+                        Text("On Your Device", style = MaterialTheme.typography.titleMedium)
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
                 }
             }
             items(state.tracks.take(4), key = { "instant_${it.id}" }) { track ->
@@ -471,13 +479,22 @@ fun CategoriesScreen(
         }
 
         if (selectedCategory == null) {
-            item {
-                Column(
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text("Browse Genres & Moods", style = MaterialTheme.typography.titleLarge)
-                    state.categories.chunked(2).forEach { pair ->
+            if (state.categories.isEmpty()) {
+                item {
+                    SonoraEmptyState(
+                        icon = Icons.Filled.Search,
+                        title = "No music files found.",
+                        subtitle = "Add music files to your phone and tap Refresh to scan your library.",
+                    )
+                }
+            } else {
+                item {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text("Browse Formats & Genres", style = MaterialTheme.typography.titleLarge)
+                        state.categories.chunked(2).forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -505,9 +522,13 @@ fun CategoriesScreen(
                                     }
                                 }
                             }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
+            }
             }
         } else {
             val filtered = state.tracks.filter {
@@ -548,6 +569,15 @@ fun ArtistsScreen(
     ) {
         item {
             SonoraSubTopBar(title = "Artists", onBackClick = onBackClick)
+        }
+        if (state.artists.isEmpty()) {
+            item {
+                SonoraEmptyState(
+                    icon = Icons.Filled.Search,
+                    title = "No music files found.",
+                    subtitle = "Add music files to your phone and tap Refresh to scan your library.",
+                )
+            }
         }
         items(state.artists, key = { it.id }) { artist ->
             val following = artist.id in state.followedArtistIds
@@ -600,7 +630,23 @@ fun ArtistDetailScreen(
     onTrackMoreClick: (Track) -> Unit,
     onAlbumClick: (String) -> Unit,
 ) {
-    val artist = state.artists.firstOrNull { it.id == artistId } ?: state.artists.first()
+    val artist = state.artists.firstOrNull { it.id == artistId }
+    if (artist == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianBlack)
+                .testTag("artist_detail_screen"),
+        ) {
+            SonoraSubTopBar(title = "Artist", onBackClick = onBackClick)
+            SonoraEmptyState(
+                icon = Icons.Filled.Search,
+                title = "No music files found.",
+                subtitle = "Add music files to your phone and tap Refresh to scan your library.",
+            )
+        }
+        return
+    }
     val artistTracks = state.tracks.filter { it.artistId == artist.id }
     val artistAlbums = state.albums.filter { it.artistId == artist.id }
     val following = artist.id in state.followedArtistIds
@@ -717,7 +763,16 @@ fun LiveMusicScreen(
             SonoraSubTopBar(title = "Live Music & Radio", onBackClick = onBackClick)
         }
 
-        val featuredLive = state.liveStations.first()
+        val featuredLive = state.liveStations.firstOrNull()
+        if (featuredLive == null) {
+            item {
+                SonoraEmptyState(
+                    icon = Icons.Filled.Sensors,
+                    title = "Local Media Only",
+                    subtitle = "AUVORA plays offline music and video files stored directly on your phone. Online live radio is disabled.",
+                )
+            }
+        } else {
         item {
             Surface(
                 onClick = { onPlayStation(featuredLive.id) },
@@ -821,6 +876,7 @@ fun LiveMusicScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -835,7 +891,23 @@ fun PlaylistDetailScreen(
     onTrackClick: (Track) -> Unit,
     onTrackMoreClick: (Track) -> Unit,
 ) {
-    val playlist = state.playlists.firstOrNull { it.id == playlistId } ?: state.playlists.first()
+    val playlist = state.playlists.firstOrNull { it.id == playlistId }
+    if (playlist == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianBlack)
+                .testTag("playlist_detail_screen"),
+        ) {
+            SonoraSubTopBar(title = "Playlist", onBackClick = onBackClick)
+            SonoraEmptyState(
+                icon = Icons.Filled.PlayArrow,
+                title = "Playlist Not Found",
+                subtitle = "Create a playlist from the Library tab to organize your local music.",
+            )
+        }
+        return
+    }
     val playlistTracks = playlist.trackIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
 
     LazyColumn(

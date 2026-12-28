@@ -1,9 +1,7 @@
 package com.example.state
 
 import android.app.Application
-import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,6 +19,8 @@ import com.example.model.VideoLibraryFilter
 import com.example.model.VideoPermissionStatus
 import com.example.model.VideoPlaylist
 import com.example.model.VideoSortOption
+import com.example.util.MediaPermissions
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -118,8 +118,15 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
 
     private var latestPrefs = PersistedVideoPrefs()
     private val refreshTrigger = MutableStateFlow(0)
+    private var observerJob: Job? = null
 
     init {
+        val initialStatus = MediaPermissions.evaluateVideoStatus(application)
+        _uiState.update { it.copy(permissionStatus = initialStatus) }
+        if (initialStatus == VideoPermissionStatus.GRANTED || initialStatus == VideoPermissionStatus.PARTIAL) {
+            startMediaObserver()
+        }
+
         viewModelScope.launch {
             combine(prefsStore.prefsFlow, refreshTrigger) { prefs, _ -> prefs }
                 .collect { prefs ->
@@ -174,7 +181,12 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
             }
         }
 
-        viewModelScope.launch {
+        // MediaStore observer started/restarted when permission is granted via startMediaObserver()
+    }
+
+    private fun startMediaObserver() {
+        observerJob?.cancel()
+        observerJob = viewModelScope.launch {
             repository.observeMediaStoreChanges().collect {
                 refreshTrigger.value += 1
             }
@@ -184,7 +196,11 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     fun updatePermissionStatus(status: VideoPermissionStatus) {
         val changed = _uiState.value.permissionStatus != status
         _uiState.update { it.copy(permissionStatus = status) }
-        if (changed && (status == VideoPermissionStatus.GRANTED || status == VideoPermissionStatus.PARTIAL)) {
+        val allowed = status == VideoPermissionStatus.GRANTED || status == VideoPermissionStatus.PARTIAL
+        if (allowed && (changed || observerJob == null)) {
+            startMediaObserver()
+            refreshLibrary()
+        } else if (changed && !allowed) {
             refreshLibrary()
         }
     }
@@ -194,11 +210,19 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private suspend fun performScan(prefs: PersistedVideoPrefs) {
-        _uiState.update { it.copy(isLoading = true) }
-        val scanned = repository.scanLocalVideos(
-            pickedUris = prefs.pickedUris,
-            hiddenUris = prefs.hiddenUris,
-        )
+        val status = MediaPermissions.evaluateVideoStatus(getApplication())
+        if (status != VideoPermissionStatus.GRANTED && status != VideoPermissionStatus.PARTIAL) {
+            _uiState.update {
+                it.copy(
+                    permissionStatus = status,
+                    videos = emptyList(),
+                    isLoading = false,
+                )
+            }
+            return
+        }
+        _uiState.update { it.copy(permissionStatus = status, isLoading = true) }
+        val scanned = repository.scanLocalVideos(hiddenUris = prefs.hiddenUris)
         _uiState.update {
             it.copy(
                 videos = scanned,
@@ -208,20 +232,6 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     suspend fun loadThumbnail(video: LocalVideo): Bitmap? = repository.loadThumbnail(video)
-
-    fun importPickedVideos(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        val resolver = getApplication<Application>().contentResolver
-        uris.forEach { uri ->
-            runCatching {
-                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        }
-        viewModelScope.launch {
-            prefsStore.addPickedUris(uris.map { it.toString() })
-            showMessage("Added ${uris.size} video${if (uris.size > 1) "s" else ""} to AUVORA")
-        }
-    }
 
     fun selectFilter(filter: VideoLibraryFilter) {
         _uiState.update {
@@ -410,5 +420,10 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
 
     private fun showMessage(msg: String) {
         _uiState.update { it.copy(statusMessage = msg) }
+    }
+
+    override fun onCleared() {
+        observerJob?.cancel()
+        super.onCleared()
     }
 }

@@ -1,10 +1,6 @@
 package com.example.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -27,15 +23,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
@@ -43,7 +41,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.model.AudioPermissionStatus
 import com.example.model.LibraryTab
@@ -84,6 +80,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VioletBright
 import com.example.ui.theme.VioletPrimary
+import com.example.util.MediaPermissions
 
 @Composable
 fun LibraryScreen(
@@ -107,38 +104,19 @@ fun LibraryScreen(
     loadVideoThumbnail: suspend (LocalVideo) -> Bitmap?,
     onAudioPermissionStatusUpdated: (AudioPermissionStatus) -> Unit = {},
     onRefreshAudioLibrary: () -> Unit = {},
-    onImportPickedAudio: (List<Uri>) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val requiredAudioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Manifest.permission.READ_MEDIA_AUDIO
-    } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
-    }
 
     LaunchedEffect(state.selectedLibraryTab) {
         if (state.selectedLibraryTab == LibraryTab.MUSIC) {
-            val granted = ContextCompat.checkSelfPermission(context, requiredAudioPermission) == PackageManager.PERMISSION_GRANTED
-            onAudioPermissionStatusUpdated(
-                if (granted) AudioPermissionStatus.GRANTED else AudioPermissionStatus.DENIED,
-            )
+            onAudioPermissionStatusUpdated(MediaPermissions.evaluateAudioStatus(context))
         }
     }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) { result ->
-        val granted = result[requiredAudioPermission] == true ||
-            ContextCompat.checkSelfPermission(context, requiredAudioPermission) == PackageManager.PERMISSION_GRANTED
-        onAudioPermissionStatusUpdated(
-            if (granted) AudioPermissionStatus.GRANTED else AudioPermissionStatus.DENIED,
-        )
-    }
-
-    val pickAudioLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
-        if (uris.isNotEmpty()) onImportPickedAudio(uris)
+    ) {
+        onAudioPermissionStatusUpdated(MediaPermissions.evaluateAudioStatus(context))
     }
 
     LazyColumn(
@@ -157,7 +135,6 @@ fun LibraryScreen(
             )
         }
 
-        // Filter Chips matching Screen 5: Playlists | Music | Albums | Podcasts | Downloads | Videos | Favorites | History
         item {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 20.dp),
@@ -202,21 +179,33 @@ fun LibraryScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                 }
 
-                items(state.playlists, key = { it.id }) { playlist ->
-                    LibraryMediaRow(
-                        artwork = playlist.artwork,
-                        title = playlist.title,
-                        subtitle = playlist.totalDurationLabel,
-                        onClick = { onPlaylistClick(playlist.id) },
-                        onMoreClick = {
-                            val firstTrack = playlist.trackIds.firstOrNull()?.let { id ->
-                                state.tracks.firstOrNull { it.id == id }
-                            }
-                            if (firstTrack != null) onTrackOptionsClick(firstTrack)
-                            else onPlaylistClick(playlist.id)
-                        },
-                        modifier = Modifier.testTag("library_playlist_${playlist.id}"),
-                    )
+                if (state.playlists.isEmpty()) {
+                    item {
+                        SonoraEmptyState(
+                            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                            title = "No Playlists Yet",
+                            subtitle = "Create a playlist to organize music files stored on your phone.",
+                            actionLabel = "Create Playlist",
+                            onActionClick = onNewPlaylistClick,
+                        )
+                    }
+                } else {
+                    items(state.playlists, key = { it.id }) { playlist ->
+                        LibraryMediaRow(
+                            artwork = playlist.artwork,
+                            title = playlist.title,
+                            subtitle = playlist.totalDurationLabel,
+                            onClick = { onPlaylistClick(playlist.id) },
+                            onMoreClick = {
+                                val firstTrack = playlist.trackIds.firstOrNull()?.let { id ->
+                                    state.tracks.firstOrNull { it.id == id }
+                                }
+                                if (firstTrack != null) onTrackOptionsClick(firstTrack)
+                                else onPlaylistClick(playlist.id)
+                            },
+                            modifier = Modifier.testTag("library_playlist_${playlist.id}"),
+                        )
+                    }
                 }
             }
 
@@ -255,9 +244,9 @@ fun LibraryScreen(
                                                 state.audioPermissionStatus == AudioPermissionStatus.GRANTED && state.localAudioCount > 0 ->
                                                     "${state.localAudioCount} audio file${if (state.localAudioCount == 1) "" else "s"} ready offline"
                                                 state.audioPermissionStatus == AudioPermissionStatus.GRANTED ->
-                                                    "No local audio files found in MediaStore yet"
+                                                    "No music files found."
                                                 else ->
-                                                    "Allow audio permission or pick files from storage"
+                                                    "Allow audio permission to scan your device"
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                         )
@@ -274,45 +263,23 @@ fun LibraryScreen(
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) {
-                                    Button(
-                                        onClick = {
-                                            val toRequest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                arrayOf(
-                                                    Manifest.permission.READ_MEDIA_AUDIO,
-                                                    Manifest.permission.POST_NOTIFICATIONS,
-                                                )
-                                            } else {
-                                                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-                                            }
-                                            audioPermissionLauncher.launch(toRequest)
-                                        },
-                                        shape = RoundedCornerShape(50),
-                                        colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("library_music_permission_button"),
-                                    ) {
-                                        Icon(Icons.Filled.AudioFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Scan Device", maxLines = 1)
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = { pickAudioLauncher.launch(arrayOf("audio/*")) },
+                            if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Button(
+                                    onClick = {
+                                        audioPermissionLauncher.launch(
+                                            MediaPermissions.requiredAudioPermissions(includeNotifications = true)
+                                        )
+                                    },
                                     shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("library_music_pick_button"),
+                                        .fillMaxWidth()
+                                        .testTag("library_music_permission_button"),
                                 ) {
-                                    Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.AudioFile, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Pick Audio", color = TextPrimary, maxLines = 1)
+                                    Text("Allow Audio Access", maxLines = 1)
                                 }
                             }
                         }
@@ -320,65 +287,90 @@ fun LibraryScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                if (state.localTracks.isNotEmpty()) {
+                if (state.tracks.isEmpty()) {
+                    item {
+                        SonoraEmptyState(
+                            icon = Icons.Filled.MusicNote,
+                            title = "No music files found.",
+                            subtitle = "Add music files to your phone and tap Refresh to scan your library.",
+                            actionLabel = if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) "Allow Audio Access" else "Refresh Library",
+                            onActionClick = {
+                                if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) {
+                                    audioPermissionLauncher.launch(
+                                        MediaPermissions.requiredAudioPermissions(includeNotifications = true)
+                                    )
+                                } else {
+                                    onRefreshAudioLibrary()
+                                }
+                            },
+                        )
+                    }
+                } else {
                     item {
                         Text(
-                            text = "On Your Device (${state.localTracks.size})",
+                            text = "All Tracks (${state.tracks.size})",
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                         )
                     }
-                    items(state.localTracks, key = { "local_${it.id}" }) { track ->
+                    items(state.tracks, key = { "all_music_${it.id}" }) { track ->
                         LibraryMediaRow(
                             artwork = track.artwork,
                             title = track.title,
-                            subtitle = "${track.artistName} • ${formatDuration(track.durationSeconds)} • On Device",
+                            subtitle = "${track.artistName} • ${formatDuration(track.durationSeconds)}",
                             badgeIcon = Icons.Filled.AudioFile,
                             onClick = { onTrackClick(track) },
                             onMoreClick = { onTrackOptionsClick(track) },
                         )
                     }
                 }
-
-                item {
-                    Text(
-                        text = "All Tracks",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                    )
-                }
-                items(state.tracks, key = { "all_music_${it.id}" }) { track ->
-                    LibraryMediaRow(
-                        artwork = track.artwork,
-                        title = track.title,
-                        subtitle = "${track.artistName} • ${formatDuration(track.durationSeconds)}",
-                        onClick = { onTrackClick(track) },
-                        onMoreClick = { onTrackOptionsClick(track) },
-                    )
-                }
             }
 
             LibraryTab.ALBUMS -> {
-                items(state.albums, key = { it.id }) { album ->
-                    LibraryMediaRow(
-                        artwork = album.artwork,
-                        title = album.title,
-                        subtitle = "${album.artistName} • ${album.trackCount} tracks",
-                        onClick = { onAlbumClick(album.id) },
-                        onMoreClick = { onAlbumClick(album.id) },
-                    )
+                if (state.albums.isEmpty()) {
+                    item {
+                        SonoraEmptyState(
+                            icon = Icons.Filled.Album,
+                            title = "No music files found.",
+                            subtitle = "Add music files to your phone and tap Refresh to scan your library.",
+                            actionLabel = "Refresh Library",
+                            onActionClick = onRefreshAudioLibrary,
+                        )
+                    }
+                } else {
+                    items(state.albums, key = { it.id }) { album ->
+                        LibraryMediaRow(
+                            artwork = album.artwork,
+                            title = album.title,
+                            subtitle = "${album.artistName} • ${album.trackCount} track${if (album.trackCount == 1) "" else "s"}",
+                            onClick = { onAlbumClick(album.id) },
+                            onMoreClick = { onAlbumClick(album.id) },
+                        )
+                    }
                 }
             }
 
             LibraryTab.PODCASTS -> {
-                items(state.podcastEpisodes, key = { it.id }) { ep ->
-                    LibraryMediaRow(
-                        artwork = ep.artwork,
-                        title = ep.title,
-                        subtitle = "${ep.showTitle} • ${ep.durationMinutes} min",
-                        onClick = { onPodcastClick(ep.id) },
-                        onMoreClick = { onPodcastClick(ep.id) },
-                    )
+                if (state.podcastEpisodes.isEmpty()) {
+                    item {
+                        SonoraEmptyState(
+                            icon = Icons.Filled.Podcasts,
+                            title = "No music files found.",
+                            subtitle = "Local podcast audio files stored on your phone will appear here after scanning.",
+                            actionLabel = "Refresh Library",
+                            onActionClick = onRefreshAudioLibrary,
+                        )
+                    }
+                } else {
+                    items(state.podcastEpisodes, key = { it.id }) { ep ->
+                        LibraryMediaRow(
+                            artwork = ep.artwork,
+                            title = ep.title,
+                            subtitle = "${ep.showTitle} • ${ep.durationMinutes} min",
+                            onClick = { onPodcastClick(ep.id) },
+                            onMoreClick = { onPodcastClick(ep.id) },
+                        )
+                    }
                 }
             }
 
@@ -396,8 +388,8 @@ fun LibraryScreen(
                     item {
                         SonoraEmptyState(
                             icon = Icons.Filled.DownloadDone,
-                            title = "No Offline Downloads Yet",
-                            subtitle = "Tap the download icon on any album or episode to listen offline.",
+                            title = "No Offline Items Marked",
+                            subtitle = "All scanned audio files on your phone already play offline.",
                         )
                     }
                 } else {
@@ -427,8 +419,8 @@ fun LibraryScreen(
                     item {
                         SonoraEmptyState(
                             icon = Icons.Filled.VideoLibrary,
-                            title = "No Device Videos Loaded",
-                            subtitle = "Open the Video Hub to grant media access or pick local video files.",
+                            title = "No video files found.",
+                            subtitle = "Add video files to your phone and tap Refresh to scan your library.",
                             actionLabel = "Open Video Hub",
                             onActionClick = onOpenFullVideos,
                         )
@@ -504,7 +496,7 @@ fun LibraryScreen(
             LibraryTab.HISTORY -> {
                 item {
                     LibrarySectionShortcut(
-                        title = "Recently Streamed",
+                        title = "Recently Played",
                         subtitle = "${state.history.size} recent listens",
                         actionText = "Full History",
                         onClick = onOpenFullHistory,

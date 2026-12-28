@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,22 +21,23 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Podcasts
-import androidx.compose.material.icons.filled.Sensors
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Podcasts
-import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,20 +46,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.model.Album
 import com.example.model.Artist
-import com.example.model.HeroBanner
+import com.example.model.AudioPermissionStatus
 import com.example.model.PodcastEpisode
+import com.example.model.VideoPermissionStatus
 import com.example.state.SonoraUiState
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraBrandTopBar
+import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraPrimaryPillButton
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.GlassStroke
@@ -71,38 +76,49 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VioletBright
 import com.example.ui.theme.VioletDeep
 import com.example.ui.theme.VioletPrimary
-
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import com.example.util.MediaPermissions
 
 @Composable
 fun HomeScreen(
     state: SonoraUiState,
     localVideoCount: Int,
-    bottomPadding: androidx.compose.ui.unit.Dp,
+    videoPermissionStatus: VideoPermissionStatus,
+    bottomPadding: Dp,
     onSearchClick: () -> Unit,
     onNotificationsClick: () -> Unit,
-    onHeroAction: (HeroBanner) -> Unit,
-    onCategoriesClick: () -> Unit,
-    onPodcastsClick: () -> Unit,
-    onLiveMusicClick: () -> Unit,
-    onCuratedClick: () -> Unit,
+    onMusicClick: () -> Unit,
     onLocalVideosClick: () -> Unit,
     onSeeAllAlbumsClick: () -> Unit,
+    onArtistsClick: () -> Unit,
+    onPodcastsClick: () -> Unit,
     onAlbumClick: (String) -> Unit,
     onPlayAlbum: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onPodcastEpisodeClick: (String) -> Unit,
     onPlayPodcastEpisode: (PodcastEpisode) -> Unit,
     onTrackClick: (String) -> Unit,
+    onRefreshMedia: () -> Unit,
+    onPermissionsResolved: (AudioPermissionStatus, VideoPermissionStatus) -> Unit,
 ) {
-    val pagerState = rememberPagerState(pageCount = { state.heroBanners.size })
+    val context = LocalContext.current
+    val needsPermission = state.audioPermissionStatus != AudioPermissionStatus.GRANTED ||
+        videoPermissionStatus == VideoPermissionStatus.DENIED
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        onPermissionsResolved(
+            MediaPermissions.evaluateAudioStatus(context),
+            MediaPermissions.evaluateVideoStatus(context),
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBlack)
-            .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.22f, alpha = 0.24f),
+            .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.22f, alpha = 0.24f)
+            .testTag("home_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 16.dp),
     ) {
         item {
@@ -113,7 +129,7 @@ fun HomeScreen(
             )
         }
 
-        // Hero Carousel Banner matching Screen 1
+        // Real Device Media Overview Card
         item {
             Column(
                 modifier = Modifier
@@ -121,43 +137,121 @@ fun HomeScreen(
                     .widthIn(max = 600.dp)
                     .padding(horizontal = 20.dp),
             ) {
-                HorizontalPager(
-                    state = pagerState,
-                    pageSpacing = 12.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { page ->
-                    val banner = state.heroBanners[page]
-                    HeroBannerCard(
-                        banner = banner,
-                        onActionClick = { onHeroAction(banner) },
-                        modifier = Modifier.testTag("hero_banner_$page"),
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = SurfaceCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.8.dp, GlassStroke.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
+                        .testTag("home_device_overview_card"),
                 ) {
-                    repeat(state.heroBanners.size) { idx ->
-                        val selected = pagerState.currentPage == idx
-                        Box(
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        VioletDeep.copy(alpha = 0.55f),
+                                        SurfaceCard,
+                                        ObsidianBlack.copy(alpha = 0.9f),
+                                    )
+                                )
+                            )
+                            .padding(20.dp),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Your Device Library",
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "100% offline • Real MediaStore files only",
+                                        style = MaterialTheme.typography.bodySmall.copy(color = LavenderAccent),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onRefreshMedia,
+                                    modifier = Modifier.testTag("home_refresh_media_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = "Refresh media library",
+                                        tint = LavenderAccent,
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(18.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                DeviceStatItem(value = "${state.localTracks.size}", label = "Songs")
+                                DeviceStatItem(value = "${state.albums.size}", label = "Albums")
+                                DeviceStatItem(value = "${state.artists.size}", label = "Artists")
+                                DeviceStatItem(value = "$localVideoCount", label = "Videos")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // System Permission Banner when Audio or Video access is missing
+        if (needsPermission) {
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = SurfaceCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .border(0.85.dp, VioletBright.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                        .testTag("home_permission_banner"),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.Security,
+                                contentDescription = null,
+                                tint = VioletBright,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Media Access Needed",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Allow Android audio and video permissions so AUVORA can automatically scan real files stored on your phone.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        SonoraPrimaryPillButton(
+                            text = "Allow Device Media",
+                            onClick = { permissionLauncher.launch(MediaPermissions.allLaunchPermissions()) },
                             modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .height(6.dp)
-                                .width(if (selected) 20.dp else 6.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) VioletBright else TextMuted.copy(alpha = 0.45f))
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .testTag("home_request_permissions_button"),
                         )
                     }
                 }
             }
         }
 
-        // 4 Quick Hub Shortcut Tiles: Music | Podcasts | Live | Curated
+        // 4 Quick Hub Shortcut Tiles: Music | Videos | Albums | Artists
         item {
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -167,34 +261,34 @@ fun HomeScreen(
                 HomeQuickTile(
                     icon = Icons.Outlined.MusicNote,
                     label = "Music",
-                    onClick = onCategoriesClick,
+                    onClick = onMusicClick,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("home_tile_music"),
                 )
                 HomeQuickTile(
-                    icon = Icons.Outlined.Podcasts,
-                    label = "Podcasts",
-                    onClick = onPodcastsClick,
+                    icon = Icons.Outlined.VideoLibrary,
+                    label = "Videos",
+                    onClick = onLocalVideosClick,
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("home_tile_podcasts"),
+                        .testTag("home_tile_videos"),
                 )
                 HomeQuickTile(
-                    icon = Icons.Outlined.Sensors,
-                    label = "Live",
-                    onClick = onLiveMusicClick,
+                    icon = Icons.Outlined.Album,
+                    label = "Albums",
+                    onClick = onSeeAllAlbumsClick,
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("home_tile_live"),
+                        .testTag("home_tile_albums"),
                 )
                 HomeQuickTile(
-                    icon = Icons.Outlined.AutoAwesome,
-                    label = "Curated",
-                    onClick = onCuratedClick,
+                    icon = Icons.Outlined.Person,
+                    label = "Artists",
+                    onClick = onArtistsClick,
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("home_tile_curated"),
+                        .testTag("home_tile_artists"),
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -225,8 +319,8 @@ fun HomeScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Local Video Library", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = if (localVideoCount > 0) "$localVideoCount videos on device • Watch in Hi-Res"
-                            else "Scan & play videos stored on your phone",
+                            text = if (localVideoCount > 0) "$localVideoCount videos found on device"
+                            else "No video files found.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -235,116 +329,140 @@ fun HomeScreen(
             }
         }
 
-        // Trending This Week Header + See All
-        item {
-            Spacer(modifier = Modifier.height(26.dp))
-            SectionHeader(
-                title = "Trending This Week",
-                actionLabel = "See All",
-                onActionClick = onSeeAllAlbumsClick,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-
-        // Trending Albums Cards (Velvet Horizon featured first)
-        items(state.albums.take(3), key = { it.id }) { album ->
-            TrendingAlbumRowCard(
-                album = album,
-                onClick = { onAlbumClick(album.id) },
-                onPlayClick = { onPlayAlbum(album.id) },
-                modifier = Modifier
-                    .padding(horizontal = 20.dp, vertical = 5.dp)
-                    .testTag("trending_album_${album.id}"),
-            )
-        }
-
-        // Featured Artists Carousel
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
-            SectionHeader(
-                title = "Featured Artists",
-                actionLabel = "See All",
-                onActionClick = onCuratedClick,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                items(state.artists, key = { it.id }) { artist ->
-                    ArtistChipCard(
-                        artist = artist,
-                        onClick = { onArtistClick(artist.id) },
-                    )
-                }
-            }
-        }
-
-        // Popular Podcasts
-        item {
-            Spacer(modifier = Modifier.height(26.dp))
-            SectionHeader(
-                title = "Top Podcasts",
-                actionLabel = "See All",
-                onActionClick = onPodcastsClick,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                items(state.podcastEpisodes.take(4), key = { it.id }) { episode ->
-                    PodcastHomeCard(
-                        episode = episode,
-                        onClick = { onPodcastEpisodeClick(episode.id) },
-                        onPlayClick = { onPlayPodcastEpisode(episode) },
-                    )
-                }
-            }
-        }
-
-        // Quick Picks Tracks
-        item {
-            Spacer(modifier = Modifier.height(26.dp))
-            SectionHeader(
-                title = "Jump Back In",
-                actionLabel = null,
-                onActionClick = null,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        items(state.tracks.take(4), key = { "quick_${it.id}" }) { track ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 5.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceCard)
-                    .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                    .clickable { onTrackClick(track.id) }
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SonoraArtwork(
-                    artwork = track.artwork,
-                    contentDescription = track.title,
-                    cornerRadius = 12.dp,
-                    modifier = Modifier.size(50.dp),
+        // Empty state when no local audio tracks exist
+        if (state.tracks.isEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(22.dp))
+                SonoraEmptyState(
+                    icon = Icons.Filled.MusicNote,
+                    title = "No music files found.",
+                    subtitle = "Add music files to your phone and tap Refresh to scan your library.",
+                    actionLabel = if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) "Allow Audio Access" else "Refresh Library",
+                    onActionClick = {
+                        if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) {
+                            permissionLauncher.launch(MediaPermissions.allLaunchPermissions())
+                        } else {
+                            onRefreshMedia()
+                        }
+                    },
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${track.artistName} • ${track.albumTitle}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            // Device Albums
+            if (state.albums.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(24.dp))
+                    SectionHeader(
+                        title = "Your Albums",
+                        actionLabel = "See All",
+                        onActionClick = onSeeAllAlbumsClick,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
-                Box(
+                items(state.albums.take(4), key = { it.id }) { album ->
+                    TrendingAlbumRowCard(
+                        album = album,
+                        onClick = { onAlbumClick(album.id) },
+                        onPlayClick = { onPlayAlbum(album.id) },
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp, vertical = 5.dp)
+                            .testTag("home_album_${album.id}"),
+                    )
+                }
+            }
+
+            // Device Artists
+            if (state.artists.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(24.dp))
+                    SectionHeader(
+                        title = "Your Artists",
+                        actionLabel = "See All",
+                        onActionClick = onArtistsClick,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(state.artists, key = { it.id }) { artist ->
+                            ArtistChipCard(
+                                artist = artist,
+                                onClick = { onArtistClick(artist.id) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Device Podcasts (only if discovered locally)
+            if (state.podcastEpisodes.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(24.dp))
+                    SectionHeader(
+                        title = "Local Podcasts",
+                        actionLabel = "See All",
+                        onActionClick = onPodcastsClick,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(state.podcastEpisodes.take(4), key = { it.id }) { episode ->
+                            PodcastHomeCard(
+                                episode = episode,
+                                onClick = { onPodcastEpisodeClick(episode.id) },
+                                onPlayClick = { onPlayPodcastEpisode(episode) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Recent / Quick Play Tracks
+            item {
+                Spacer(modifier = Modifier.height(24.dp))
+                SectionHeader(
+                    title = "Local Songs",
+                    actionLabel = "See All",
+                    onActionClick = onMusicClick,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            items(state.tracks.take(6), key = { "quick_${it.id}" }) { track ->
+                Row(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(SurfaceElevated),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 5.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(SurfaceCard)
+                        .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .clickable { onTrackClick(track.id) }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                    SonoraArtwork(
+                        artwork = track.artwork,
+                        contentDescription = track.title,
+                        cornerRadius = 12.dp,
+                        modifier = Modifier.size(50.dp),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${track.artistName} • ${track.albumTitle}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(SurfaceElevated),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -352,60 +470,19 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HeroBannerCard(
-    banner: HeroBanner,
-    onActionClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun DeviceStatItem(
+    value: String,
+    label: String,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(216.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(SurfaceCard)
-            .border(0.8.dp, GlassStroke.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
-            .clickable(onClick = onActionClick),
-    ) {
-        SonoraArtwork(
-            artwork = banner.artwork,
-            contentDescription = banner.headline,
-            cornerRadius = 24.dp,
-            showBorder = false,
-            modifier = Modifier.fillMaxSize(),
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = TextPrimary),
         )
-        // Left dark gradient scrim so typography pops crisply over the right-aligned artwork
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0.0f to ObsidianBlack.copy(alpha = 0.88f),
-                        0.52f to ObsidianBlack.copy(alpha = 0.62f),
-                        1.0f to Color.Transparent,
-                    )
-                )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(color = TextSecondary),
         )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = banner.headline,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = 23.sp,
-                    lineHeight = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-            )
-            SonoraPrimaryPillButton(
-                text = banner.ctaLabel,
-                icon = Icons.Filled.PlayArrow,
-                onClick = onActionClick,
-                modifier = Modifier.height(42.dp),
-            )
-        }
     }
 }
 
@@ -525,7 +602,7 @@ fun TrendingAlbumRowCard(
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "Album • ${album.trackCount} tracks",
+                    text = "${album.artistName} • ${album.trackCount} track${if (album.trackCount == 1) "" else "s"}",
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

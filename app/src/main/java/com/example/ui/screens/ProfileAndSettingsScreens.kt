@@ -46,10 +46,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.util.MediaPermissions
 import com.example.R
 import com.example.model.ArtworkPreset
 import com.example.model.ArtworkRef
@@ -132,19 +134,19 @@ fun ProfileScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SonoraArtwork(
                                 artwork = ArtworkRef(R.drawable.img_auvora_logo, ArtworkPreset.GLASS_ORB),
-                                contentDescription = "Alex Rivera",
+                                contentDescription = "AUVORA Logo",
                                 cornerRadius = 36.dp,
                                 modifier = Modifier.size(68.dp),
                             )
                             Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Alex Rivera", style = MaterialTheme.typography.titleLarge)
+                                    Text("Your Device Library", style = MaterialTheme.typography.titleLarge)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(Icons.Filled.Verified, contentDescription = "Hi-Fi Member", tint = VioletBright, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Filled.Verified, contentDescription = "Offline Local Media", tint = VioletBright, modifier = Modifier.size(18.dp))
                                 }
                                 Spacer(modifier = Modifier.height(3.dp))
-                                Text("AUVORA Hi-Fi Studio Member", style = MaterialTheme.typography.bodyMedium.copy(color = LavenderAccent))
+                                Text("Offline Local Media", style = MaterialTheme.typography.bodyMedium.copy(color = LavenderAccent))
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "Your Sound. Your Screen. • ${state.settings.audioQuality.badge}",
@@ -159,10 +161,10 @@ fun ProfileScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            ProfileStatPill("148 hrs", "Listened")
+                            ProfileStatPill("${state.localTracks.size}", "Tracks")
+                            ProfileStatPill("$localVideoCount", "Videos")
                             ProfileStatPill("${state.favoriteTrackIds.size}", "Favorites")
                             ProfileStatPill("${state.playlists.size}", "Playlists")
-                            ProfileStatPill("${state.followedArtistIds.size}", "Following")
                         }
                     }
                 }
@@ -316,6 +318,7 @@ fun SettingsScreen(
     onShowBanner: (String) -> Unit,
     onOpenAbout: () -> Unit,
 ) {
+    val context = LocalContext.current
     val s = state.settings
     LazyColumn(
         modifier = Modifier
@@ -487,20 +490,24 @@ fun SettingsScreen(
                     }
                 }
                 Surface(
-                    onClick = { onShowBanner("Audio cache cleared (142 MB freed)") },
+                    onClick = { MediaPermissions.openAppPermissionSettings(context) },
                     shape = RoundedCornerShape(16.dp),
                     color = SurfaceCard,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                        .testTag("settings_media_permissions_row"),
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Clear Streaming Cache", style = MaterialTheme.typography.titleSmall)
-                        Text("142 MB", style = MaterialTheme.typography.bodySmall)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Media Permissions", style = MaterialTheme.typography.titleSmall)
+                            Text("Manage Android audio & video access", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LavenderAccent)
                     }
                 }
                 Surface(
@@ -593,8 +600,8 @@ fun AboutAuvoraScreen(
             ) {
                 AboutFeatureCard(
                     icon = Icons.Filled.MusicNote,
-                    title = "Studio Audio & Podcasts",
-                    description = "24-bit Spatial Hi-Fi playback, custom 5-band AUVORA Equalizer, curated mixes, live stations, and offline downloads.",
+                    title = "Local Music Player",
+                    description = "Automatic MediaStore scanning for audio files on your phone, custom playlists, favorites, history, playback speed, and 5-band Equalizer.",
                 )
                 AboutFeatureCard(
                     icon = Icons.Filled.VideoLibrary,

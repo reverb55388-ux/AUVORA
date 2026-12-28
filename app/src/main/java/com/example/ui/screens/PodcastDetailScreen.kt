@@ -85,8 +85,24 @@ fun PodcastDetailScreen(
     onShareEpisode: (PodcastEpisode) -> Unit,
     onSelectPlaybackSpeed: (Float) -> Unit = {},
 ) {
-    val episode = state.podcastEpisodes.firstOrNull { it.id == episodeId } ?: state.podcastEpisodes.first()
-    val show = state.podcastShows.firstOrNull { it.id == episode.showId } ?: state.podcastShows.first()
+    val episode = state.podcastEpisodes.firstOrNull { it.id == episodeId }
+    val show = episode?.let { ep -> state.podcastShows.firstOrNull { it.id == ep.showId } }
+    if (episode == null || show == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianBlack)
+                .testTag("podcast_detail_screen"),
+        ) {
+            SonoraSubTopBar(title = "Podcasts", onBackClick = onBackClick)
+            com.example.ui.components.SonoraEmptyState(
+                icon = Icons.Filled.PlayArrow,
+                title = "No music files found.",
+                subtitle = "Local podcast audio files stored on your phone will appear here after scanning.",
+            )
+        }
+        return
+    }
     val moreEpisodes = state.podcastEpisodes.filter { it.id != episode.id }
     val isFav = episode.id in state.favoriteEpisodeIds
     val isDownloaded = episode.id in state.downloadedEpisodeIds
@@ -120,7 +136,7 @@ fun PodcastDetailScreen(
                     .widthIn(max = 560.dp)
                     .padding(horizontal = 20.dp),
             ) {
-                // Square Podcast Artwork matching Screen 4 ("The Sound Table — A Music Podcast")
+                // Square Podcast Artwork
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -454,45 +470,55 @@ fun PodcastsScreen(
             SonoraSubTopBar(title = "Podcasts", onBackClick = onBackClick)
         }
 
-        item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text("Top Shows", style = MaterialTheme.typography.titleLarge)
-                Spacer(modifier = Modifier.height(12.dp))
-                state.podcastShows.forEach { show ->
-                    Surface(
-                        onClick = {
-                            val ep = state.podcastEpisodes.firstOrNull { it.showId == show.id }
-                            if (ep != null) onEpisodeClick(ep.id)
-                        },
-                        shape = RoundedCornerShape(18.dp),
-                        color = SurfaceCard,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 5.dp)
-                            .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+        if (state.podcastEpisodes.isEmpty()) {
+            item {
+                com.example.ui.components.SonoraEmptyState(
+                    icon = Icons.Filled.PlayArrow,
+                    title = "No music files found.",
+                    subtitle = "Local podcast audio files stored on your phone will appear here after scanning.",
+                )
+            }
+        } else {
+            item {
+                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Text("Top Shows", style = MaterialTheme.typography.titleLarge)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    state.podcastShows.forEach { show ->
+                        Surface(
+                            onClick = {
+                                val ep = state.podcastEpisodes.firstOrNull { it.showId == show.id }
+                                if (ep != null) onEpisodeClick(ep.id)
+                            },
+                            shape = RoundedCornerShape(18.dp),
+                            color = SurfaceCard,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 5.dp)
+                                .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
                         ) {
-                            SonoraArtwork(
-                                artwork = show.artwork,
-                                contentDescription = show.title,
-                                cornerRadius = 14.dp,
-                                modifier = Modifier.size(62.dp),
-                            )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(show.title, style = MaterialTheme.typography.titleMedium)
-                                Text("${show.host} • ${show.episodeCount} episodes", style = MaterialTheme.typography.bodySmall)
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SonoraArtwork(
+                                    artwork = show.artwork,
+                                    contentDescription = show.title,
+                                    cornerRadius = 14.dp,
+                                    modifier = Modifier.size(62.dp),
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(show.title, style = MaterialTheme.typography.titleMedium)
+                                    Text("${show.host} • ${show.episodeCount} episodes", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = TextSecondary)
                             }
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = TextSecondary)
                         }
                     }
+                    Spacer(modifier = Modifier.height(22.dp))
+                    Text("Latest Episodes", style = MaterialTheme.typography.titleLarge)
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
-                Spacer(modifier = Modifier.height(22.dp))
-                Text("Latest Episodes", style = MaterialTheme.typography.titleLarge)
-                Spacer(modifier = Modifier.height(10.dp))
             }
         }
 

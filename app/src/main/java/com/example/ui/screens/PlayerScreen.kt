@@ -102,6 +102,38 @@ fun PlayerScreen(
     onCycleSpeed: () -> Unit = {},
 ) {
     val track = state.currentTrack
+    if (track == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianBlack)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("No music files found.", style = MaterialTheme.typography.titleLarge)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                "Add music files to your phone and select a track to play.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Surface(
+                onClick = onCollapse,
+                shape = RoundedCornerShape(50),
+                color = VioletPrimary,
+            ) {
+                Text(
+                    "Go Back",
+                    style = MaterialTheme.typography.labelLarge.copy(color = TextPrimary),
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                )
+            }
+        }
+        return
+    }
     val isFavorite = track.id in state.favoriteTrackIds
     val duration = track.durationSeconds.coerceAtLeast(1)
 

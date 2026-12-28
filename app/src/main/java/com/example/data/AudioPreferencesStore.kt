@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AudioQuality
 import com.example.model.UserSettings
@@ -16,20 +15,18 @@ import kotlinx.coroutines.flow.map
 private val Context.audioPrefsDataStore by preferencesDataStore(name = "auvora_audio_prefs")
 
 data class PersistedAudioPrefs(
-    val pickedAudioUris: Set<String> = emptySet(),
     val podcastPositionsSec: Map<String, Int> = emptyMap(),
     val playbackSpeed: Float = 1.0f,
-    val roomCatalogSeeded: Boolean = false,
+    val firstLaunchPermissionsPrompted: Boolean = false,
     val userSettings: UserSettings = UserSettings(),
 )
 
 class AudioPreferencesStore(private val context: Context) {
 
     private object Keys {
-        val PICKED_URIS = stringSetPreferencesKey("picked_audio_uris")
         val PODCAST_POSITIONS = stringPreferencesKey("podcast_positions_sec")
         val PLAYBACK_SPEED = floatPreferencesKey("audio_playback_speed")
-        val ROOM_CATALOG_SEEDED = booleanPreferencesKey("room_catalog_seeded")
+        val FIRST_LAUNCH_PROMPTED = booleanPreferencesKey("first_launch_permissions_prompted")
         val AUDIO_QUALITY = stringPreferencesKey("setting_audio_quality")
         val CROSSFADE_SECONDS = intPreferencesKey("setting_crossfade_seconds")
         val GAPLESS = booleanPreferencesKey("setting_gapless_playback")
@@ -47,10 +44,9 @@ class AudioPreferencesStore(private val context: Context) {
         } ?: AudioQuality.HIFI_LOSSLESS
 
         PersistedAudioPrefs(
-            pickedAudioUris = prefs[Keys.PICKED_URIS] ?: emptySet(),
             podcastPositionsSec = decodePositions(prefs[Keys.PODCAST_POSITIONS].orEmpty()),
             playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
-            roomCatalogSeeded = prefs[Keys.ROOM_CATALOG_SEEDED] ?: false,
+            firstLaunchPermissionsPrompted = prefs[Keys.FIRST_LAUNCH_PROMPTED] ?: false,
             userSettings = UserSettings(
                 audioQuality = quality,
                 crossfadeSeconds = prefs[Keys.CROSSFADE_SECONDS] ?: 4,
@@ -63,12 +59,6 @@ class AudioPreferencesStore(private val context: Context) {
                 liveSessionAlerts = prefs[Keys.LIVE_ALERTS] ?: true,
             ),
         )
-    }
-
-    suspend fun addPickedAudioUris(uris: List<String>) {
-        context.audioPrefsDataStore.edit { prefs ->
-            prefs[Keys.PICKED_URIS] = (prefs[Keys.PICKED_URIS] ?: emptySet()) + uris
-        }
     }
 
     suspend fun savePodcastPosition(episodeId: String, seconds: Int) {
@@ -85,9 +75,9 @@ class AudioPreferencesStore(private val context: Context) {
         }
     }
 
-    suspend fun markRoomCatalogSeeded() {
+    suspend fun markFirstLaunchPermissionsPrompted() {
         context.audioPrefsDataStore.edit { prefs ->
-            prefs[Keys.ROOM_CATALOG_SEEDED] = true
+            prefs[Keys.FIRST_LAUNCH_PROMPTED] = true
         }
     }
 

@@ -173,7 +173,7 @@ fun SplashScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "MUSIC • VIDEOS • PODCASTS • LIVE",
+                text = "LOCAL MUSIC • LOCAL VIDEOS",
                 style = MaterialTheme.typography.labelSmall.copy(
                     color = TextSecondary,
                     letterSpacing = 2.sp,

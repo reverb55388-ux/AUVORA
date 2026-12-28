@@ -1,10 +1,7 @@
 package com.example.ui.screens
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -86,8 +83,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.example.model.LocalVideo
+import com.example.util.MediaPermissions
 import com.example.model.VideoFolder
 import com.example.model.VideoLibraryFilter
 import com.example.model.VideoPermissionStatus
@@ -114,52 +111,10 @@ import com.example.ui.theme.VioletBright
 import com.example.ui.theme.VioletDeep
 import com.example.ui.theme.VioletPrimary
 
-fun requiredVideoPermissions(): Array<String> = when {
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
-        Manifest.permission.READ_MEDIA_VIDEO,
-        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
-    )
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
-        Manifest.permission.READ_MEDIA_VIDEO,
-    )
-    else -> arrayOf(
-        Manifest.permission.READ_EXTERNAL_STORAGE,
-    )
-}
+fun requiredVideoPermissions(): Array<String> = MediaPermissions.requiredVideoPermissions()
 
-fun evaluateVideoPermissionStatus(context: Context): VideoPermissionStatus {
-    return when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
-            val fullGranted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_MEDIA_VIDEO,
-            ) == PackageManager.PERMISSION_GRANTED
-            val partialGranted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
-            ) == PackageManager.PERMISSION_GRANTED
-            when {
-                fullGranted -> VideoPermissionStatus.GRANTED
-                partialGranted -> VideoPermissionStatus.PARTIAL
-                else -> VideoPermissionStatus.DENIED
-            }
-        }
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED) {
-                VideoPermissionStatus.GRANTED
-            } else {
-                VideoPermissionStatus.DENIED
-            }
-        }
-        else -> {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
-                VideoPermissionStatus.GRANTED
-            } else {
-                VideoPermissionStatus.DENIED
-            }
-        }
-    }
-}
+fun evaluateVideoPermissionStatus(context: Context): VideoPermissionStatus =
+    MediaPermissions.evaluateVideoStatus(context)
 
 @Composable
 fun VideoLibraryScreen(
@@ -169,7 +124,6 @@ fun VideoLibraryScreen(
     onBackClick: () -> Unit,
     onPermissionStatusUpdated: (VideoPermissionStatus) -> Unit,
     onRefreshClick: () -> Unit,
-    onImportVideos: (List<android.net.Uri>) -> Unit,
     onSelectFilter: (VideoLibraryFilter) -> Unit,
     onSelectFolder: (String?) -> Unit,
     onSelectSort: (VideoSortOption) -> Unit,
@@ -203,12 +157,6 @@ fun VideoLibraryScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         onPermissionStatusUpdated(evaluateVideoPermissionStatus(context))
-    }
-
-    val documentPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
-        if (uris.isNotEmpty()) onImportVideos(uris)
     }
 
     LaunchedEffect(Unit) {
@@ -311,12 +259,6 @@ fun VideoLibraryScreen(
                     ) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Refresh library", tint = TextPrimary)
                     }
-                    IconButton(
-                        onClick = { documentPickerLauncher.launch(arrayOf("video/*")) },
-                        modifier = Modifier.testTag("video_pick_button"),
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Add local videos", tint = LavenderAccent)
-                    }
                 }
             }
         }
@@ -380,31 +322,14 @@ fun VideoLibraryScreen(
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SonoraPrimaryPillButton(
-                                text = "Allow Access",
-                                onClick = { permissionLauncher.launch(requiredVideoPermissions()) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                                    .testTag("grant_video_permission_button"),
-                            )
-                            Surface(
-                                onClick = { documentPickerLauncher.launch(arrayOf("video/*")) },
-                                shape = RoundedCornerShape(50),
-                                color = SurfaceElevated,
-                                modifier = Modifier
-                                    .height(42.dp)
-                                    .border(0.75.dp, GlassStroke, RoundedCornerShape(50)),
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("Pick Files", style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
-                        }
+                        SonoraPrimaryPillButton(
+                            text = "Allow Access",
+                            onClick = { permissionLauncher.launch(requiredVideoPermissions()) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .testTag("grant_video_permission_button"),
+                        )
                     }
                 }
             }
@@ -521,10 +446,10 @@ fun VideoLibraryScreen(
                 item {
                     SonoraEmptyState(
                         icon = Icons.Filled.Folder,
-                        title = "No Video Folders Found",
-                        subtitle = "Grant media access or pick local video files from your device.",
-                        actionLabel = "Pick Local Videos",
-                        onActionClick = { documentPickerLauncher.launch(arrayOf("video/*")) },
+                        title = "No video files found.",
+                        subtitle = "Add video files to your phone and tap Refresh to scan your library.",
+                        actionLabel = "Refresh Library",
+                        onActionClick = onRefreshClick,
                     )
                 }
             } else {
@@ -662,16 +587,16 @@ fun VideoLibraryScreen(
                             state.searchQuery.isNotBlank() -> "No Matching Videos"
                             state.selectedFilter == VideoLibraryFilter.FAVORITES -> "No Favorite Videos Yet"
                             state.selectedFilter == VideoLibraryFilter.HISTORY -> "No Video History Yet"
-                            else -> "No Device Videos Discovered"
+                            else -> "No video files found."
                         },
                         subtitle = when {
                             activePlaylist != null -> "Open any local video's ••• menu and tap \"Add to Video Playlist\"."
-                            state.videos.isEmpty() -> "Allow video permission to automatically scan your phone, or pick video files directly."
+                            state.videos.isEmpty() -> "Add video files to your phone and tap Refresh to scan your library."
                             else -> "Try another filter or clear your search query."
                         },
-                        actionLabel = if (activePlaylist == null && state.videos.isEmpty()) "Pick Local Videos" else null,
+                        actionLabel = if (activePlaylist == null && state.videos.isEmpty()) "Refresh Library" else null,
                         onActionClick = if (activePlaylist == null && state.videos.isEmpty()) {
-                            { documentPickerLauncher.launch(arrayOf("video/*")) }
+                            onRefreshClick
                         } else null,
                     )
                 }
