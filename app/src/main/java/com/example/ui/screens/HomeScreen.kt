@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,7 +28,6 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.MusicNote
@@ -47,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,7 +58,6 @@ import com.example.state.SonoraUiState
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
-import com.example.ui.components.SonoraPrimaryPillButton
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.GlassStroke
 import com.example.ui.theme.LavenderAccent
@@ -76,7 +71,6 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VioletBright
 import com.example.ui.theme.VioletDeep
 import com.example.ui.theme.VioletPrimary
-import com.example.util.MediaPermissions
 
 @Composable
 fun HomeScreen(
@@ -98,20 +92,8 @@ fun HomeScreen(
     onPlayPodcastEpisode: (PodcastEpisode) -> Unit,
     onTrackClick: (String) -> Unit,
     onRefreshMedia: () -> Unit,
-    onPermissionsResolved: (AudioPermissionStatus, VideoPermissionStatus) -> Unit,
+    onOpenPermissionSettings: () -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val needsPermission = state.audioPermissionStatus != AudioPermissionStatus.GRANTED ||
-        videoPermissionStatus == VideoPermissionStatus.DENIED
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        onPermissionsResolved(
-            MediaPermissions.evaluateAudioStatus(context),
-            MediaPermissions.evaluateVideoStatus(context),
-        )
-    }
 
     LazyColumn(
         modifier = Modifier
@@ -203,52 +185,6 @@ fun HomeScreen(
             }
         }
 
-        // System Permission Banner when Audio or Video access is missing
-        if (needsPermission) {
-            item {
-                Spacer(modifier = Modifier.height(14.dp))
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = SurfaceCard,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .border(0.85.dp, VioletBright.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-                        .testTag("home_permission_banner"),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.Security,
-                                contentDescription = null,
-                                tint = VioletBright,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Media Access Needed",
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Allow Android audio and video permissions so AUVORA can automatically scan real files stored on your phone.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        SonoraPrimaryPillButton(
-                            text = "Allow Device Media",
-                            onClick = { permissionLauncher.launch(MediaPermissions.allLaunchPermissions()) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                                .testTag("home_request_permissions_button"),
-                        )
-                    }
-                }
-            }
-        }
-
         // 4 Quick Hub Shortcut Tiles: Music | Videos | Albums | Artists
         item {
             Spacer(modifier = Modifier.height(18.dp))
@@ -319,8 +255,16 @@ fun HomeScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Local Video Library", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = if (localVideoCount > 0) "$localVideoCount videos found on device"
-                            else "No video files found.",
+                            text = when {
+                                videoPermissionStatus == VideoPermissionStatus.DENIED ->
+                                    "Video permission is turned off"
+                                videoPermissionStatus == VideoPermissionStatus.PARTIAL ->
+                                    if (localVideoCount > 0) "$localVideoCount selected video${if (localVideoCount == 1) "" else "s"} • Partial access"
+                                    else "No selected videos • Partial access"
+                                localVideoCount > 0 ->
+                                    "$localVideoCount video${if (localVideoCount == 1) "" else "s"} found on device"
+                                else -> "No video files found."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -333,17 +277,18 @@ fun HomeScreen(
         if (state.tracks.isEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(22.dp))
+                val audioDenied = state.audioPermissionStatus == AudioPermissionStatus.DENIED
                 SonoraEmptyState(
                     icon = Icons.Filled.MusicNote,
-                    title = "No music files found.",
-                    subtitle = "Add music files to your phone and tap Refresh to scan your library.",
-                    actionLabel = if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) "Allow Audio Access" else "Refresh Library",
+                    title = if (audioDenied) "Audio Access Turned Off" else "No music files found.",
+                    subtitle = if (audioDenied) {
+                        "Open Android Settings to allow audio access so AUVORA can load music stored on your phone."
+                    } else {
+                        "Add music files to your phone and tap Refresh to scan your library."
+                    },
+                    actionLabel = if (audioDenied) "Open Settings" else "Refresh Library",
                     onActionClick = {
-                        if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) {
-                            permissionLauncher.launch(MediaPermissions.allLaunchPermissions())
-                        } else {
-                            onRefreshMedia()
-                        }
+                        if (audioDenied) onOpenPermissionSettings() else onRefreshMedia()
                     },
                 )
             }

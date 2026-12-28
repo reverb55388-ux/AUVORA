@@ -24,7 +24,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -121,25 +120,39 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     private var observerJob: Job? = null
 
     init {
-        val initialStatus = MediaPermissions.evaluateVideoStatus(application)
+        val initialStatus = MediaPermissions.refresh(application).videoStatus
         _uiState.update { it.copy(permissionStatus = initialStatus) }
         if (initialStatus == VideoPermissionStatus.GRANTED || initialStatus == VideoPermissionStatus.PARTIAL) {
             startMediaObserver()
         }
 
         viewModelScope.launch {
-            combine(prefsStore.prefsFlow, refreshTrigger) { prefs, _ -> prefs }
-                .collect { prefs ->
-                    latestPrefs = prefs
-                    _uiState.update {
-                        it.copy(
-                            hiddenUris = prefs.hiddenUris,
-                            playbackPositionsMs = prefs.positionsMs,
-                            preferredSpeed = prefs.playbackSpeed,
-                        )
-                    }
-                    performScan(prefs)
+            MediaPermissions.state.collect { permState ->
+                applyVideoPermissionStatus(permState.videoStatus)
+            }
+        }
+
+        viewModelScope.launch {
+            prefsStore.prefsFlow.collect { prefs ->
+                val hiddenChanged = latestPrefs.hiddenUris != prefs.hiddenUris
+                latestPrefs = prefs
+                _uiState.update {
+                    it.copy(
+                        hiddenUris = prefs.hiddenUris,
+                        playbackPositionsMs = prefs.positionsMs,
+                        preferredSpeed = prefs.playbackSpeed,
+                    )
                 }
+                if (hiddenChanged) {
+                    refreshTrigger.value += 1
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            refreshTrigger.collect {
+                performScan(latestPrefs)
+            }
         }
 
         viewModelScope.launch {
@@ -193,7 +206,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun updatePermissionStatus(status: VideoPermissionStatus) {
+    private fun applyVideoPermissionStatus(status: VideoPermissionStatus) {
         val changed = _uiState.value.permissionStatus != status
         _uiState.update { it.copy(permissionStatus = status) }
         val allowed = status == VideoPermissionStatus.GRANTED || status == VideoPermissionStatus.PARTIAL
@@ -201,8 +214,15 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
             startMediaObserver()
             refreshLibrary()
         } else if (changed && !allowed) {
+            observerJob?.cancel()
+            observerJob = null
             refreshLibrary()
         }
+    }
+
+    fun updatePermissionStatus(status: VideoPermissionStatus) {
+        MediaPermissions.refresh(getApplication())
+        applyVideoPermissionStatus(status)
     }
 
     fun refreshLibrary() {

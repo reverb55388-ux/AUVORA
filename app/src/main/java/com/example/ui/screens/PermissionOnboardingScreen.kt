@@ -64,17 +64,15 @@ import com.example.util.MediaPermissions
  */
 @Composable
 fun PermissionOnboardingScreen(
-    onPermissionsResolved: (AudioPermissionStatus, VideoPermissionStatus) -> Unit,
+    onPermissionsResolved: () -> Unit,
     onContinueWithoutPermission: () -> Unit,
 ) {
     val context = LocalContext.current
     val systemPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) {
-        onPermissionsResolved(
-            MediaPermissions.evaluateAudioStatus(context),
-            MediaPermissions.evaluateVideoStatus(context),
-        )
+        MediaPermissions.refresh(context)
+        onPermissionsResolved()
     }
 
     Box(

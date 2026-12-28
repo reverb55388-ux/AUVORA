@@ -198,11 +198,17 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         connectMediaController()
         observeRoomCollections()
 
-        // Immediately check real permission status on init
-        val initialStatus = MediaPermissions.evaluateAudioStatus(application)
+        // Refresh and observe the centralized shared media permission state
+        val initialStatus = MediaPermissions.refresh(application).audioStatus
         _uiState.update { it.copy(audioPermissionStatus = initialStatus) }
         if (initialStatus == AudioPermissionStatus.GRANTED) {
             startMediaObserver()
+        }
+
+        viewModelScope.launch {
+            MediaPermissions.state.collect { permState ->
+                applyAudioPermissionStatus(permState.audioStatus)
+            }
         }
 
         viewModelScope.launch {
@@ -380,15 +386,22 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun updateAudioPermissionStatus(status: AudioPermissionStatus) {
+    private fun applyAudioPermissionStatus(status: AudioPermissionStatus) {
         val changed = _uiState.value.audioPermissionStatus != status
         _uiState.update { it.copy(audioPermissionStatus = status) }
         if (status == AudioPermissionStatus.GRANTED && (changed || observerJob == null)) {
             startMediaObserver()
             refreshAudioLibrary()
         } else if (changed && status != AudioPermissionStatus.GRANTED) {
+            observerJob?.cancel()
+            observerJob = null
             refreshAudioLibrary()
         }
+    }
+
+    fun updateAudioPermissionStatus(status: AudioPermissionStatus) {
+        MediaPermissions.refresh(getApplication())
+        applyAudioPermissionStatus(status)
     }
 
     fun markFirstLaunchPermissionsPrompted() {

@@ -1,8 +1,6 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,11 +42,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -80,7 +76,6 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VioletBright
 import com.example.ui.theme.VioletPrimary
-import com.example.util.MediaPermissions
 
 @Composable
 fun LibraryScreen(
@@ -102,23 +97,9 @@ fun LibraryScreen(
     onOpenFullVideos: () -> Unit,
     onPlayLocalVideo: (LocalVideo, List<LocalVideo>) -> Unit,
     loadVideoThumbnail: suspend (LocalVideo) -> Bitmap?,
-    onAudioPermissionStatusUpdated: (AudioPermissionStatus) -> Unit = {},
+    onOpenPermissionSettings: () -> Unit = {},
     onRefreshAudioLibrary: () -> Unit = {},
 ) {
-    val context = LocalContext.current
-
-    LaunchedEffect(state.selectedLibraryTab) {
-        if (state.selectedLibraryTab == LibraryTab.MUSIC) {
-            onAudioPermissionStatusUpdated(MediaPermissions.evaluateAudioStatus(context))
-        }
-    }
-
-    val audioPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        onAudioPermissionStatusUpdated(MediaPermissions.evaluateAudioStatus(context))
-    }
-
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -246,7 +227,7 @@ fun LibraryScreen(
                                                 state.audioPermissionStatus == AudioPermissionStatus.GRANTED ->
                                                     "No music files found."
                                                 else ->
-                                                    "Allow audio permission to scan your device"
+                                                    "Audio permission is turned off"
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                         )
@@ -263,23 +244,17 @@ fun LibraryScreen(
                                     )
                                 }
                             }
-                            if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) {
-                                Spacer(modifier = Modifier.height(12.dp))
+                            if (state.audioPermissionStatus == AudioPermissionStatus.DENIED) {
+                                Spacer(modifier = Modifier.height(10.dp))
                                 Button(
-                                    onClick = {
-                                        audioPermissionLauncher.launch(
-                                            MediaPermissions.requiredAudioPermissions(includeNotifications = true)
-                                        )
-                                    },
+                                    onClick = onOpenPermissionSettings,
                                     shape = RoundedCornerShape(50),
                                     colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .testTag("library_music_permission_button"),
+                                        .testTag("library_music_open_settings_button"),
                                 ) {
-                                    Icon(Icons.Filled.AudioFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Allow Audio Access", maxLines = 1)
+                                    Text("Open Settings", maxLines = 1)
                                 }
                             }
                         }
@@ -289,19 +264,18 @@ fun LibraryScreen(
 
                 if (state.tracks.isEmpty()) {
                     item {
+                        val audioDenied = state.audioPermissionStatus == AudioPermissionStatus.DENIED
                         SonoraEmptyState(
                             icon = Icons.Filled.MusicNote,
-                            title = "No music files found.",
-                            subtitle = "Add music files to your phone and tap Refresh to scan your library.",
-                            actionLabel = if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) "Allow Audio Access" else "Refresh Library",
+                            title = if (audioDenied) "Audio Access Turned Off" else "No music files found.",
+                            subtitle = if (audioDenied) {
+                                "Open Android Settings to allow audio access and load your music automatically."
+                            } else {
+                                "Add music files to your phone and tap Refresh to scan your library."
+                            },
+                            actionLabel = if (audioDenied) "Open Settings" else "Refresh Library",
                             onActionClick = {
-                                if (state.audioPermissionStatus != AudioPermissionStatus.GRANTED) {
-                                    audioPermissionLauncher.launch(
-                                        MediaPermissions.requiredAudioPermissions(includeNotifications = true)
-                                    )
-                                } else {
-                                    onRefreshAudioLibrary()
-                                }
+                                if (audioDenied) onOpenPermissionSettings() else onRefreshAudioLibrary()
                             },
                         )
                     }
@@ -410,19 +384,29 @@ fun LibraryScreen(
                 item {
                     LibrarySectionShortcut(
                         title = "Device Video Library",
-                        subtitle = "${videoState.videos.size} videos • ${videoState.folders.size} folders",
+                        subtitle = when (videoState.permissionStatus) {
+                            com.example.model.VideoPermissionStatus.DENIED -> "Video permission is turned off"
+                            com.example.model.VideoPermissionStatus.PARTIAL ->
+                                "${videoState.videos.size} selected video${if (videoState.videos.size == 1) "" else "s"} • Partial access"
+                            else -> "${videoState.videos.size} videos • ${videoState.folders.size} folders"
+                        },
                         actionText = "Open Video Hub",
                         onClick = onOpenFullVideos,
                     )
                 }
                 if (videoState.videos.isEmpty()) {
                     item {
+                        val videoDenied = videoState.permissionStatus == com.example.model.VideoPermissionStatus.DENIED
                         SonoraEmptyState(
                             icon = Icons.Filled.VideoLibrary,
-                            title = "No video files found.",
-                            subtitle = "Add video files to your phone and tap Refresh to scan your library.",
-                            actionLabel = "Open Video Hub",
-                            onActionClick = onOpenFullVideos,
+                            title = if (videoDenied) "Video Access Turned Off" else "No video files found.",
+                            subtitle = if (videoDenied) {
+                                "Open Android Settings to allow video access and load videos from your phone."
+                            } else {
+                                "Add video files to your phone and tap Refresh to scan your library."
+                            },
+                            actionLabel = if (videoDenied) "Open Settings" else "Open Video Hub",
+                            onActionClick = if (videoDenied) onOpenPermissionSettings else onOpenFullVideos,
                         )
                     }
                 } else {

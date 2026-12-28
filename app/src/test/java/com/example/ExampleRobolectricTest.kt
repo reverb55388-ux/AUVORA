@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,7 +33,10 @@ import com.example.state.SonoraViewModel
 import com.example.state.VideoLibraryUiState
 import com.example.state.VideoLibraryViewModel
 import com.example.ui.SonoraApp
+import com.example.ui.screens.VideoLibraryScreen
 import com.example.ui.theme.AuvoraTheme
+import com.example.util.MediaPermissions
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -93,25 +97,134 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `granting permissions triggers real MediaStore scan with no fictional fallback`() {
+    fun `shared media permission state propagates to both audio and video viewmodels`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).denyPermissions(
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+        )
+        MediaPermissions.refresh(app)
         val vm = SonoraViewModel(app)
         val videoVm = VideoLibraryViewModel(app)
 
+        assertTrue(MediaPermissions.state.value.isAllDenied)
+        assertEquals(AudioPermissionStatus.DENIED, vm.uiState.value.audioPermissionStatus)
+        assertEquals(VideoPermissionStatus.DENIED, videoVm.uiState.value.permissionStatus)
+
+        // Single centralized refresh updates BOTH audio and video ViewModels automatically
         shadowOf(app).grantPermissions(
             Manifest.permission.READ_MEDIA_AUDIO,
             Manifest.permission.READ_MEDIA_VIDEO,
         )
-        vm.updateAudioPermissionStatus(AudioPermissionStatus.GRANTED)
-        videoVm.updatePermissionStatus(VideoPermissionStatus.GRANTED)
+        MediaPermissions.refresh(app)
+        composeRule.waitForIdle()
 
-        // With an empty MediaStore, AUVORA must stay empty rather than injecting sample data
+        assertTrue(MediaPermissions.state.value.hasAllFullAccess)
         assertEquals(AudioPermissionStatus.GRANTED, vm.uiState.value.audioPermissionStatus)
         assertTrue(vm.uiState.value.tracks.isEmpty())
         assertNull(vm.uiState.value.currentTrack)
 
         assertEquals(VideoPermissionStatus.GRANTED, videoVm.uiState.value.permissionStatus)
         assertTrue(videoVm.uiState.value.videos.isEmpty())
+    }
+
+    @Test
+    fun `partial video access shows subtle Update Access without nagging card`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).denyPermissions(Manifest.permission.READ_MEDIA_VIDEO)
+        shadowOf(app).grantPermissions(
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+        )
+        val permState = MediaPermissions.refresh(app)
+        assertEquals(AudioPermissionStatus.GRANTED, permState.audioStatus)
+        assertEquals(VideoPermissionStatus.PARTIAL, permState.videoStatus)
+
+        val videoVm = VideoLibraryViewModel(app)
+        assertEquals(VideoPermissionStatus.PARTIAL, videoVm.uiState.value.permissionStatus)
+
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoLibraryScreen(
+                    state = videoVm.uiState.value,
+                    ambientGlowEnabled = false,
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onOpenPermissionSettings = {},
+                    onRefreshClick = {},
+                    onSelectFilter = videoVm::selectFilter,
+                    onSelectFolder = videoVm::selectFolder,
+                    onSelectSort = videoVm::selectSortOption,
+                    onSearchQueryChange = videoVm::updateSearchQuery,
+                    onPlayVideo = { _, _ -> },
+                    onToggleFavorite = {},
+                    onOpenOptions = {},
+                    onDismissOptions = {},
+                    onOpenInfoDialog = {},
+                    onDismissInfoDialog = {},
+                    onOpenOriginalLocation = {},
+                    onRemoveFromLibraryOnly = {},
+                    onRestoreHidden = {},
+                    onClearHistory = {},
+                    loadThumbnail = { null },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Must NOT show the removed Partial Video Access Active card or Allow Access button
+        assertTrue(composeRule.onAllNodesWithText("Partial Video Access Active").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Allow Access").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("grant_video_permission_button").fetchSemanticsNodes().isEmpty())
+
+        // Must honestly reflect partial access and provide a subtle Update Access option
+        composeRule.onNodeWithText("0 selected videos • Partial access").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_update_access_action").assertIsDisplayed()
+    }
+
+    @Test
+    fun `full granted permissions show zero permission cards across Home Music and Video`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_MEDIA_VIDEO,
+        )
+        MediaPermissions.refresh(app)
+        val vm = SonoraViewModel(app)
+        val videoVm = VideoLibraryViewModel(app)
+        vm.dismissSplash()
+
+        composeRule.setContent {
+            AuvoraTheme {
+                SonoraApp(viewModel = vm, videoViewModel = videoVm)
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Onboarding skipped automatically when permissions are already granted
+        assertTrue(composeRule.onAllNodesWithTag("permission_onboarding_screen").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("home_permission_banner").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("No music files found.").performScrollTo().assertIsDisplayed()
+
+        // Video Library: no Allow Access, no Update Access, no Open Settings
+        composeRule.onNodeWithTag("home_local_videos_card").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("grant_video_permission_button").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("video_update_access_action").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("video_open_settings_button").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("No video files found.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sub_topbar_back").performClick()
+        composeRule.waitForIdle()
+
+        // Music Library tab: no Open Settings button or Allow Audio Access button
+        composeRule.onNodeWithTag("nav_library").performClick()
+        composeRule.waitForIdle()
+        vm.selectLibraryTab(LibraryTab.MUSIC)
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("library_music_open_settings_button").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Allow Audio Access").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -318,24 +431,28 @@ class ExampleRobolectricTest {
             composeRule.waitForIdle()
         }
 
-        // Home screen visible with exact empty state, zero fictional media, and hidden mini player
+        // Home screen visible with NO duplicate permission banner, zero fictional media, and hidden mini player
         composeRule.onNodeWithTag("auvora_brand_logo").assertIsDisplayed()
         composeRule.onNodeWithText("Your Sound. Your Screen.").assertIsDisplayed()
         composeRule.onNodeWithTag("home_device_overview_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_permission_banner").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("home_permission_banner").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("home_tile_music").assertIsDisplayed()
         composeRule.onNodeWithTag("home_tile_videos").assertIsDisplayed()
         composeRule.onNodeWithTag("home_tile_albums").assertIsDisplayed()
         composeRule.onNodeWithTag("home_tile_artists").assertIsDisplayed()
-        composeRule.onNodeWithText("No music files found.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Audio Access Turned Off").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Open Settings").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithTag("mini_player").fetchSemanticsNodes().isEmpty())
 
-        // Open Local Video Library from Home and verify exact empty state and NO manual picker button
+        // Open Local Video Library from Home: NO Allow Access card, NO Partial card, shows simple denied explanation + Open Settings
         composeRule.onNodeWithTag("home_local_videos_card").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("video_library_screen").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithTag("video_pick_button").fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithText("No video files found.").performScrollTo().assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("grant_video_permission_button").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Partial Video Access Active").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("Video Access Turned Off").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("video_open_settings_button").assertIsDisplayed()
         composeRule.onNodeWithTag("video_search_toggle").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("video_search_input").assertIsDisplayed()
@@ -354,12 +471,14 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("explore_screen").assertIsDisplayed()
 
-        // Navigate to Library & verify Music tab has NO manual file picker button
+        // Navigate to Library & verify Music tab uses Open Settings (NO Allow Audio Access / manual picker button)
         composeRule.onNodeWithTag("nav_library").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("library_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("library_music_device_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_music_open_settings_button").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithTag("library_music_pick_button").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Allow Audio Access").fetchSemanticsNodes().isEmpty())
 
         composeRule.onNodeWithTag("library_tab_playlists").performClick()
         composeRule.waitForIdle()

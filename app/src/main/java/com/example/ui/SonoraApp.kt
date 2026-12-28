@@ -140,11 +140,12 @@ fun SonoraApp(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val videoState by videoViewModel.uiState.collectAsStateWithLifecycle()
 
+    val sharedPermissions by MediaPermissions.state.collectAsStateWithLifecycle()
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.updateAudioPermissionStatus(MediaPermissions.evaluateAudioStatus(context))
-                videoViewModel.updatePermissionStatus(MediaPermissions.evaluateVideoStatus(context))
+                MediaPermissions.refresh(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -166,12 +167,10 @@ fun SonoraApp(
 
     if (state.prefsLoaded &&
         !state.firstLaunchPermissionsPrompted &&
-        !MediaPermissions.hasAnyMediaAccess(context)
+        !sharedPermissions.hasAnyAccess
     ) {
         PermissionOnboardingScreen(
-            onPermissionsResolved = { audioStatus, videoStatus ->
-                viewModel.updateAudioPermissionStatus(audioStatus)
-                videoViewModel.updatePermissionStatus(videoStatus)
+            onPermissionsResolved = {
                 viewModel.markFirstLaunchPermissionsPrompted()
             },
             onContinueWithoutPermission = {
@@ -180,6 +179,8 @@ fun SonoraApp(
         )
         return
     }
+
+    val openPermissionSettings: () -> Unit = { MediaPermissions.openAppPermissionSettings(context) }
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -270,13 +271,11 @@ fun SonoraApp(
                                 state.tracks.firstOrNull { it.id == id }?.let { viewModel.playTrack(it) }
                             },
                             onRefreshMedia = {
+                                MediaPermissions.refresh(context)
                                 viewModel.refreshAudioLibrary()
                                 videoViewModel.refreshLibrary()
                             },
-                            onPermissionsResolved = { audioStatus, videoStatus ->
-                                viewModel.updateAudioPermissionStatus(audioStatus)
-                                videoViewModel.updatePermissionStatus(videoStatus)
-                            },
+                            onOpenPermissionSettings = openPermissionSettings,
                         )
                     }
 
@@ -326,8 +325,11 @@ fun SonoraApp(
                                 navController.navigate(SonoraRoutes.VIDEO_PLAYER)
                             },
                             loadVideoThumbnail = videoViewModel::loadThumbnail,
-                            onAudioPermissionStatusUpdated = viewModel::updateAudioPermissionStatus,
-                            onRefreshAudioLibrary = viewModel::refreshAudioLibrary,
+                            onOpenPermissionSettings = openPermissionSettings,
+                            onRefreshAudioLibrary = {
+                                MediaPermissions.refresh(context)
+                                viewModel.refreshAudioLibrary()
+                            },
                         )
                     }
 
@@ -610,8 +612,11 @@ fun SonoraApp(
                             ambientGlowEnabled = state.settings.ambientGlowEnabled,
                             bottomPadding = contentBottomPadding,
                             onBackClick = { navController.popBackStack() },
-                            onPermissionStatusUpdated = videoViewModel::updatePermissionStatus,
-                            onRefreshClick = videoViewModel::refreshLibrary,
+                            onOpenPermissionSettings = openPermissionSettings,
+                            onRefreshClick = {
+                                MediaPermissions.refresh(context)
+                                videoViewModel.refreshLibrary()
+                            },
                             onSelectFilter = videoViewModel::selectFilter,
                             onSelectFolder = videoViewModel::selectFolder,
                             onSelectSort = videoViewModel::selectSortOption,

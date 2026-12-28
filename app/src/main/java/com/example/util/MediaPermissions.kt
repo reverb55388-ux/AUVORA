@@ -7,11 +7,42 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import com.example.model.AudioPermissionStatus
 import com.example.model.VideoPermissionStatus
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+@Immutable
+data class MediaPermissionState(
+    val audioStatus: AudioPermissionStatus = AudioPermissionStatus.UNKNOWN,
+    val videoStatus: VideoPermissionStatus = VideoPermissionStatus.UNKNOWN,
+) {
+    val isAudioGranted: Boolean get() = audioStatus == AudioPermissionStatus.GRANTED
+    val isVideoFullGranted: Boolean get() = videoStatus == VideoPermissionStatus.GRANTED
+    val isVideoPartial: Boolean get() = videoStatus == VideoPermissionStatus.PARTIAL
+    val hasVideoAccess: Boolean get() = isVideoFullGranted || isVideoPartial
+    val hasAnyAccess: Boolean get() = isAudioGranted || hasVideoAccess
+    val hasAllFullAccess: Boolean get() = isAudioGranted && isVideoFullGranted
+    val isAllDenied: Boolean
+        get() = audioStatus == AudioPermissionStatus.DENIED && videoStatus == VideoPermissionStatus.DENIED
+}
 
 object MediaPermissions {
+
+    private val _state = MutableStateFlow(MediaPermissionState())
+    val state: StateFlow<MediaPermissionState> = _state.asStateFlow()
+
+    fun refresh(context: Context): MediaPermissionState {
+        val next = MediaPermissionState(
+            audioStatus = evaluateAudioStatus(context),
+            videoStatus = evaluateVideoStatus(context),
+        )
+        _state.value = next
+        return next
+    }
 
     fun requiredAudioPermissions(includeNotifications: Boolean = false): Array<String> = buildList {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -106,9 +137,8 @@ object MediaPermissions {
     }
 
     fun hasAnyMediaAccess(context: Context): Boolean {
-        val audio = evaluateAudioStatus(context) == AudioPermissionStatus.GRANTED
-        val video = evaluateVideoStatus(context)
-        return audio && (video == VideoPermissionStatus.GRANTED || video == VideoPermissionStatus.PARTIAL)
+        val current = refresh(context)
+        return current.hasAnyAccess
     }
 
     fun openAppPermissionSettings(context: Context) {

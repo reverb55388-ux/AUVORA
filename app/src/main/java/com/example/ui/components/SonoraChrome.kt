@@ -669,6 +669,7 @@ fun SonoraEmptyState(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
+    actionModifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
@@ -707,6 +708,7 @@ fun SonoraEmptyState(
             SonoraPrimaryPillButton(
                 text = actionLabel,
                 onClick = onActionClick,
+                modifier = actionModifier,
             )
         }
     }

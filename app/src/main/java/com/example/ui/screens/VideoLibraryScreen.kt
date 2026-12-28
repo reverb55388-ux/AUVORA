@@ -1,10 +1,7 @@
 package com.example.ui.screens
 
-import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -64,7 +62,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -76,7 +73,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,7 +80,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.LocalVideo
-import com.example.util.MediaPermissions
 import com.example.model.VideoFolder
 import com.example.model.VideoLibraryFilter
 import com.example.model.VideoPermissionStatus
@@ -95,7 +90,6 @@ import com.example.model.formatVideoDuration
 import com.example.state.VideoLibraryUiState
 import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraFilterPill
-import com.example.ui.components.SonoraPrimaryPillButton
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.GlassStroke
@@ -111,18 +105,13 @@ import com.example.ui.theme.VioletBright
 import com.example.ui.theme.VioletDeep
 import com.example.ui.theme.VioletPrimary
 
-fun requiredVideoPermissions(): Array<String> = MediaPermissions.requiredVideoPermissions()
-
-fun evaluateVideoPermissionStatus(context: Context): VideoPermissionStatus =
-    MediaPermissions.evaluateVideoStatus(context)
-
 @Composable
 fun VideoLibraryScreen(
     state: VideoLibraryUiState,
     ambientGlowEnabled: Boolean,
     bottomPadding: Dp,
     onBackClick: () -> Unit,
-    onPermissionStatusUpdated: (VideoPermissionStatus) -> Unit,
+    onOpenPermissionSettings: () -> Unit = {},
     onRefreshClick: () -> Unit,
     onSelectFilter: (VideoLibraryFilter) -> Unit,
     onSelectFolder: (String?) -> Unit,
@@ -149,19 +138,8 @@ fun VideoLibraryScreen(
     onRemoveVideoFromPlaylist: (String, String) -> Unit = { _, _ -> },
     onDeletePlaylist: (String) -> Unit = {},
 ) {
-    val context = LocalContext.current
     var showSearchBar by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        onPermissionStatusUpdated(evaluateVideoPermissionStatus(context))
-    }
-
-    LaunchedEffect(Unit) {
-        onPermissionStatusUpdated(evaluateVideoPermissionStatus(context))
-    }
 
     val activeFolder = state.folders.firstOrNull { it.id == state.selectedFolderId }
     val activePlaylist = state.activePlaylist
@@ -208,13 +186,28 @@ fun VideoLibraryScreen(
                     Text(
                         text = when {
                             activePlaylist != null -> "${activePlaylist.videoUris.size} video${if (activePlaylist.videoUris.size == 1) "" else "s"} • ${activePlaylist.description}"
-                            activeFolder != null -> "${activeFolder.videoCount} videos • ${formatFileSize(activeFolder.totalSizeBytes)}"
-                            else -> "${state.videos.size} device videos"
+                            activeFolder != null -> "${activeFolder.videoCount} video${if (activeFolder.videoCount == 1) "" else "s"} • ${formatFileSize(activeFolder.totalSizeBytes)}"
+                            state.permissionStatus == VideoPermissionStatus.DENIED -> "Video access denied"
+                            state.permissionStatus == VideoPermissionStatus.PARTIAL ->
+                                "${state.videos.size} selected video${if (state.videos.size == 1) "" else "s"} • Partial access"
+                            else -> "${state.videos.size} device video${if (state.videos.size == 1) "" else "s"}"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (state.permissionStatus == VideoPermissionStatus.PARTIAL && activePlaylist == null && activeFolder == null) {
+                        Text(
+                            text = "Update Access",
+                            style = MaterialTheme.typography.labelSmall.copy(color = LavenderAccent),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onOpenPermissionSettings)
+                                .padding(top = 2.dp, end = 6.dp, bottom = 2.dp)
+                                .testTag("video_update_access_action"),
+                        )
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -293,45 +286,6 @@ fun VideoLibraryScreen(
                         .padding(horizontal = 20.dp, vertical = 8.dp)
                         .testTag("video_search_input"),
                 )
-            }
-        }
-
-        // Permission Card if DENIED or PARTIAL
-        if (state.permissionStatus == VideoPermissionStatus.DENIED || state.permissionStatus == VideoPermissionStatus.PARTIAL) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = SurfaceCard,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .border(0.85.dp, VioletBright.copy(alpha = 0.5f), RoundedCornerShape(20.dp)),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = if (state.permissionStatus == VideoPermissionStatus.PARTIAL) {
-                                "Partial Video Access Active"
-                            } else {
-                                "Allow Device Video Access"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Grant AUVORA permission to scan your device MediaStore videos locally. Original files stay strictly on your phone.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        SonoraPrimaryPillButton(
-                            text = "Allow Access",
-                            onClick = { permissionLauncher.launch(requiredVideoPermissions()) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                                .testTag("grant_video_permission_button"),
-                        )
-                    }
-                }
             }
         }
 
@@ -444,12 +398,18 @@ fun VideoLibraryScreen(
         if (state.selectedFilter == VideoLibraryFilter.FOLDERS && activeFolder == null && activePlaylist == null) {
             if (state.folders.isEmpty()) {
                 item {
+                    val isDenied = state.permissionStatus == VideoPermissionStatus.DENIED
                     SonoraEmptyState(
                         icon = Icons.Filled.Folder,
-                        title = "No video files found.",
-                        subtitle = "Add video files to your phone and tap Refresh to scan your library.",
-                        actionLabel = "Refresh Library",
-                        onActionClick = onRefreshClick,
+                        title = if (isDenied) "Video Access Turned Off" else "No video files found.",
+                        subtitle = if (isDenied) {
+                            "Video permission is turned off. Open Android Settings to allow access to your videos."
+                        } else {
+                            "Add video files to your phone and tap Refresh to scan your library."
+                        },
+                        actionLabel = if (isDenied) "Open Settings" else "Refresh Library",
+                        onActionClick = if (isDenied) onOpenPermissionSettings else onRefreshClick,
+                        actionModifier = if (isDenied) Modifier.testTag("video_open_settings_button") else Modifier,
                     )
                 }
             } else {
@@ -575,6 +535,8 @@ fun VideoLibraryScreen(
 
             if (listVideos.isEmpty()) {
                 item {
+                    val isDenied = state.permissionStatus == VideoPermissionStatus.DENIED && activePlaylist == null
+                    val isPartialEmpty = state.permissionStatus == VideoPermissionStatus.PARTIAL && state.videos.isEmpty() && activePlaylist == null
                     SonoraEmptyState(
                         icon = when {
                             activePlaylist != null -> Icons.AutoMirrored.Rounded.PlaylistPlay
@@ -584,6 +546,7 @@ fun VideoLibraryScreen(
                         },
                         title = when {
                             activePlaylist != null -> "This Playlist Is Empty"
+                            isDenied -> "Video Access Turned Off"
                             state.searchQuery.isNotBlank() -> "No Matching Videos"
                             state.selectedFilter == VideoLibraryFilter.FAVORITES -> "No Favorite Videos Yet"
                             state.selectedFilter == VideoLibraryFilter.HISTORY -> "No Video History Yet"
@@ -591,13 +554,22 @@ fun VideoLibraryScreen(
                         },
                         subtitle = when {
                             activePlaylist != null -> "Open any local video's ••• menu and tap \"Add to Video Playlist\"."
+                            isDenied -> "Video permission is turned off. Open Android Settings to allow access to your videos."
+                            isPartialEmpty -> "No videos are currently selected under partial access. Update access in Android Settings to include more."
                             state.videos.isEmpty() -> "Add video files to your phone and tap Refresh to scan your library."
                             else -> "Try another filter or clear your search query."
                         },
-                        actionLabel = if (activePlaylist == null && state.videos.isEmpty()) "Refresh Library" else null,
-                        onActionClick = if (activePlaylist == null && state.videos.isEmpty()) {
-                            onRefreshClick
-                        } else null,
+                        actionLabel = when {
+                            isDenied -> "Open Settings"
+                            activePlaylist == null && state.videos.isEmpty() -> "Refresh Library"
+                            else -> null
+                        },
+                        onActionClick = when {
+                            isDenied -> onOpenPermissionSettings
+                            activePlaylist == null && state.videos.isEmpty() -> onRefreshClick
+                            else -> null
+                        },
+                        actionModifier = if (isDenied) Modifier.testTag("video_open_settings_button") else Modifier,
                     )
                 }
             } else {
