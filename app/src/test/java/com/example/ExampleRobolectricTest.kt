@@ -41,6 +41,7 @@ import com.example.state.VideoLibraryUiState
 import com.example.state.VideoLibraryViewModel
 import com.example.ui.SonoraApp
 import com.example.ui.screens.ArtistsScreen
+import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.VideoLibraryScreen
 import com.example.ui.theme.AuvoraTheme
@@ -639,6 +640,60 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("artist_card_art_1").assertIsDisplayed()
         composeRule.onNodeWithTag("artist_card_art_2").assertIsDisplayed()
+    }
+
+    @Test
+    fun `explore screen artist card supports follow toggle and remove confirmation dialog`() {
+        val artist = unitTestArtist(id = "art_exp_1", name = "Explore Artist")
+        var followed by mutableStateOf(false)
+        var hidden by mutableStateOf<List<HiddenArtist>>(emptyList())
+
+        composeRule.setContent {
+            AuvoraTheme {
+                val hiddenIds = hidden.map { it.id }.toSet()
+                ExploreScreen(
+                    state = SonoraUiState(
+                        artists = listOf(artist).filterNot { it.id in hiddenIds },
+                        followedArtistIds = if (followed) setOf(artist.id) else emptySet(),
+                        hiddenArtists = hidden,
+                        hiddenArtistIds = hiddenIds,
+                    ),
+                    localVideoCount = 0,
+                    bottomPadding = 0.dp,
+                    onSearchClick = {},
+                    onNotificationsClick = {},
+                    onCategoriesClick = {},
+                    onAlbumClick = {},
+                    onArtistClick = {},
+                    onArtistsDirectoryClick = {},
+                    onAlbumsCatalogClick = {},
+                    onPodcastsClick = {},
+                    onPodcastEpisodeClick = {},
+                    onPlaylistClick = {},
+                    onLocalVideosClick = {},
+                    onRefreshMedia = {},
+                    onToggleFollowArtist = { followed = !followed },
+                    onHideArtist = { target ->
+                        hidden = hidden + HiddenArtist(id = target.id, name = target.name, hiddenAtMs = 1L)
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("explore_artist_card_art_exp_1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Follow").performClick()
+        composeRule.waitForIdle()
+        assertTrue(followed)
+        composeRule.onNodeWithText("Following").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("explore_artist_remove_button_art_exp_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Remove Artist?").assertIsDisplayed()
+        composeRule.onNodeWithTag("artist_remove_confirm_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("explore_artist_card_art_exp_1").fetchSemanticsNodes().isEmpty())
+        assertEquals(listOf("art_exp_1"), hidden.map { it.id })
     }
 
     @Test

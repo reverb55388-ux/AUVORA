@@ -296,9 +296,12 @@ fun SonoraApp(
                             onPlaylistClick = { navController.navigate(SonoraRoutes.playlistDetail(it)) },
                             onLocalVideosClick = { navController.navigate(SonoraRoutes.VIDEOS) },
                             onRefreshMedia = {
+                                MediaPermissions.refresh(context)
                                 viewModel.refreshAudioLibrary()
                                 videoViewModel.refreshLibrary()
                             },
+                            onToggleFollowArtist = viewModel::toggleFollowArtist,
+                            onHideArtist = viewModel::hideArtist,
                         )
                     }
 

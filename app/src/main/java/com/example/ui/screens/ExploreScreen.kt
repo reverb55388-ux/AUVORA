@@ -22,14 +22,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,10 +45,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.model.Artist
+import com.example.model.ArtworkFallbackType
 import com.example.state.SonoraUiState
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
+import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.GlassStroke
 import com.example.ui.theme.LavenderAccent
@@ -51,6 +60,7 @@ import com.example.ui.theme.SurfaceCard
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VioletBright
 import com.example.ui.theme.VioletPrimary
 
 @Composable
@@ -70,7 +80,10 @@ fun ExploreScreen(
     onPlaylistClick: (String) -> Unit,
     onLocalVideosClick: () -> Unit,
     onRefreshMedia: () -> Unit,
+    onToggleFollowArtist: (String) -> Unit = {},
+    onHideArtist: (Artist) -> Unit = {},
 ) {
+    var artistPendingRemoval by remember { mutableStateOf<Artist?>(null) }
     val hasAnyAudioDiscovery = state.categories.isNotEmpty() ||
         state.albums.isNotEmpty() ||
         state.playlists.isNotEmpty() ||
@@ -228,6 +241,7 @@ fun ExploreScreen(
                                 artwork = album.artwork,
                                 contentDescription = album.title,
                                 cornerRadius = 18.dp,
+                                fallbackTypeOverride = ArtworkFallbackType.ALBUM,
                                 modifier = Modifier.size(152.dp),
                             )
                             Spacer(modifier = Modifier.height(8.dp))
@@ -294,38 +308,66 @@ fun ExploreScreen(
             }
 
             items(state.artists.take(3), key = { "exp_art_${it.id}" }) { artist ->
-                Row(
+                val following = artist.id in state.followedArtistIds
+                Surface(
+                    onClick = { onArtistClick(artist.id) },
+                    shape = RoundedCornerShape(16.dp),
+                    color = SurfaceCard,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 5.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(SurfaceCard)
                         .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                        .clickable { onArtistClick(artist.id) }
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .testTag("explore_artist_card_${artist.id}"),
                 ) {
-                    SonoraArtwork(
-                        artwork = artist.artwork,
-                        contentDescription = artist.name,
-                        cornerRadius = 26.dp,
-                        modifier = Modifier.size(52.dp),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(artist.name, style = MaterialTheme.typography.titleSmall)
-                        Text(artist.monthlyListeners, style = MaterialTheme.typography.bodySmall)
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, top = 12.dp, bottom = 10.dp, end = 44.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SonoraArtwork(
+                                artwork = artist.artwork,
+                                contentDescription = artist.name,
+                                cornerRadius = 26.dp,
+                                fallbackTypeOverride = ArtworkFallbackType.ARTIST,
+                                modifier = Modifier.size(52.dp),
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(artist.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(artist.monthlyListeners, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            SonoraFilterPill(
+                                label = if (following) "Following" else "Follow",
+                                selected = following,
+                                onClick = { onToggleFollowArtist(artist.id) },
+                            )
+                        }
+                        IconButton(
+                            onClick = { artistPendingRemoval = artist },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .testTag("explore_artist_remove_button_${artist.id}"),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(VioletPrimary.copy(alpha = 0.22f))
+                                    .border(0.75.dp, VioletBright.copy(alpha = 0.55f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Remove ${artist.name}",
+                                    tint = LavenderAccent,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
                     }
-                    Text(
-                        text = if (artist.id in state.followedArtistIds) "Following" else "Follow",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = if (artist.id in state.followedArtistIds) TextSecondary else LavenderAccent,
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(SurfaceElevated)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
                 }
             }
         }
@@ -376,5 +418,15 @@ fun ExploreScreen(
                 }
             }
         }
+    }
+
+    artistPendingRemoval?.let { target ->
+        RemoveArtistConfirmDialog(
+            onDismiss = { artistPendingRemoval = null },
+            onConfirmRemove = {
+                onHideArtist(target)
+                artistPendingRemoval = null
+            },
+        )
     }
 }
