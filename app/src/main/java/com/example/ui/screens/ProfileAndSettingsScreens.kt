@@ -104,7 +104,7 @@ fun ProfileScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(MaterialTheme.colorScheme.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.18f, alpha = 0.28f)
             .testTag("profile_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),

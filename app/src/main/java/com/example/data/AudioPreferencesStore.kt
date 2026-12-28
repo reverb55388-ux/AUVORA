@@ -9,8 +9,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.example.model.AccentPalette
+import com.example.model.AppearanceMode
 import com.example.model.AudioQuality
+import com.example.model.MediaViewStyle
 import com.example.model.UserSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -30,6 +34,7 @@ data class PersistedAudioPrefs(
     val podcastPositionsSec: Map<String, Int> = emptyMap(),
     val playbackSpeed: Float = 1.0f,
     val firstLaunchPermissionsPrompted: Boolean = false,
+    val hiddenAudioIds: Set<String> = emptySet(),
     val userSettings: UserSettings = UserSettings(),
 )
 
@@ -41,6 +46,7 @@ class AudioPreferencesStore(context: Context) {
         val PODCAST_POSITIONS = stringPreferencesKey("podcast_positions_sec")
         val PLAYBACK_SPEED = floatPreferencesKey("audio_playback_speed")
         val FIRST_LAUNCH_PROMPTED = booleanPreferencesKey("first_launch_permissions_prompted")
+        val HIDDEN_AUDIO_IDS = stringSetPreferencesKey("hidden_audio_ids")
         val AUDIO_QUALITY = stringPreferencesKey("setting_audio_quality")
         val CROSSFADE_SECONDS = intPreferencesKey("setting_crossfade_seconds")
         val GAPLESS = booleanPreferencesKey("setting_gapless_playback")
@@ -50,17 +56,32 @@ class AudioPreferencesStore(context: Context) {
         val AMBIENT_GLOW = booleanPreferencesKey("setting_ambient_glow")
         val RELEASE_NOTIFS = booleanPreferencesKey("setting_release_notifications")
         val LIVE_ALERTS = booleanPreferencesKey("setting_live_alerts")
+        val APPEARANCE_MODE = stringPreferencesKey("setting_appearance_mode")
+        val MEDIA_VIEW_STYLE = stringPreferencesKey("setting_media_view_style")
+        val ACCENT_PALETTE = stringPreferencesKey("setting_accent_palette")
+        val LANGUAGE_TAG = stringPreferencesKey("setting_language_tag")
     }
 
     val prefsFlow: Flow<PersistedAudioPrefs> = dataStore.data.map { prefs ->
         val quality = prefs[Keys.AUDIO_QUALITY]?.let { name ->
             AudioQuality.entries.firstOrNull { it.name == name }
         } ?: AudioQuality.HIFI_LOSSLESS
+        val appearance = prefs[Keys.APPEARANCE_MODE]?.let { name ->
+            AppearanceMode.entries.firstOrNull { it.name == name }
+        } ?: AppearanceMode.DARK
+        val viewStyle = prefs[Keys.MEDIA_VIEW_STYLE]?.let { name ->
+            MediaViewStyle.entries.firstOrNull { it.name == name }
+        } ?: MediaViewStyle.LIST
+        val accent = prefs[Keys.ACCENT_PALETTE]?.let { name ->
+            AccentPalette.entries.firstOrNull { it.name == name }
+        } ?: AccentPalette.VIOLET
+        val langTag = prefs[Keys.LANGUAGE_TAG] ?: "en"
 
         PersistedAudioPrefs(
             podcastPositionsSec = decodePositions(prefs[Keys.PODCAST_POSITIONS].orEmpty()),
             playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
             firstLaunchPermissionsPrompted = prefs[Keys.FIRST_LAUNCH_PROMPTED] ?: false,
+            hiddenAudioIds = prefs[Keys.HIDDEN_AUDIO_IDS] ?: emptySet(),
             userSettings = UserSettings(
                 audioQuality = quality,
                 crossfadeSeconds = prefs[Keys.CROSSFADE_SECONDS] ?: 4,
@@ -71,6 +92,10 @@ class AudioPreferencesStore(context: Context) {
                 ambientGlowEnabled = prefs[Keys.AMBIENT_GLOW] ?: true,
                 releaseNotifications = prefs[Keys.RELEASE_NOTIFS] ?: true,
                 liveSessionAlerts = prefs[Keys.LIVE_ALERTS] ?: true,
+                appearanceMode = appearance,
+                mediaViewStyle = viewStyle,
+                accentPalette = accent,
+                languageTag = langTag,
             ),
         )
     }
@@ -95,6 +120,28 @@ class AudioPreferencesStore(context: Context) {
         }
     }
 
+    suspend fun hideAudioIds(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_AUDIO_IDS] ?: emptySet()
+            prefs[Keys.HIDDEN_AUDIO_IDS] = current + ids
+        }
+    }
+
+    suspend fun unhideAudioIds(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_AUDIO_IDS] ?: emptySet()
+            prefs[Keys.HIDDEN_AUDIO_IDS] = current - ids.toSet()
+        }
+    }
+
+    suspend fun unhideAllAudio() {
+        dataStore.edit { prefs ->
+            prefs[Keys.HIDDEN_AUDIO_IDS] = emptySet()
+        }
+    }
+
     suspend fun saveUserSettings(settings: UserSettings) {
         dataStore.edit { prefs ->
             prefs[Keys.AUDIO_QUALITY] = settings.audioQuality.name
@@ -106,6 +153,10 @@ class AudioPreferencesStore(context: Context) {
             prefs[Keys.AMBIENT_GLOW] = settings.ambientGlowEnabled
             prefs[Keys.RELEASE_NOTIFS] = settings.releaseNotifications
             prefs[Keys.LIVE_ALERTS] = settings.liveSessionAlerts
+            prefs[Keys.APPEARANCE_MODE] = settings.appearanceMode.name
+            prefs[Keys.MEDIA_VIEW_STYLE] = settings.mediaViewStyle.name
+            prefs[Keys.ACCENT_PALETTE] = settings.accentPalette.name
+            prefs[Keys.LANGUAGE_TAG] = settings.languageTag
         }
     }
 

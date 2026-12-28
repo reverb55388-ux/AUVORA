@@ -24,6 +24,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 
+data class LocalVideoScanResult(
+    val videos: List<LocalVideo> = emptyList(),
+    val hiddenVideos: List<LocalVideo> = emptyList(),
+)
+
 class LocalVideoRepository(private val context: Context) {
 
     private val contentResolver: ContentResolver = context.contentResolver
@@ -51,13 +56,17 @@ class LocalVideoRepository(private val context: Context) {
         }
     }
 
-    suspend fun scanLocalVideos(hiddenUris: Set<String>): List<LocalVideo> = withContext(Dispatchers.IO) {
+    suspend fun scanLocalVideos(hiddenUris: Set<String>): List<LocalVideo> =
+        scanVideosWithHidden(hiddenUris).videos
+
+    suspend fun scanVideosWithHidden(hiddenUris: Set<String>): LocalVideoScanResult = withContext(Dispatchers.IO) {
         val permStatus = MediaPermissions.evaluateVideoStatus(context)
         if (permStatus != VideoPermissionStatus.GRANTED && permStatus != VideoPermissionStatus.PARTIAL) {
-            return@withContext emptyList()
+            return@withContext LocalVideoScanResult()
         }
 
         val discovered = mutableListOf<LocalVideo>()
+        val hiddenDiscovered = mutableListOf<LocalVideo>()
         val seenUris = HashSet<String>()
 
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -130,7 +139,8 @@ class LocalVideoRepository(private val context: Context) {
                             id,
                         ).toString()
 
-                        if (contentUri in hiddenUris || !seenUris.add(contentUri)) continue
+                        if (!seenUris.add(contentUri)) continue
+                        val isHidden = contentUri in hiddenUris
 
                         val displayName = if (nameCol >= 0) cursor.getString(nameCol) ?: "Video_$id" else "Video_$id"
                         val rawTitle = (if (titleCol >= 0) cursor.getString(titleCol) else null)
@@ -156,32 +166,38 @@ class LocalVideoRepository(private val context: Context) {
                         }
                         val resolution = if (width > 0 && height > 0) "${width}×${height}" else "Video"
 
-                        discovered.add(
-                            LocalVideo(
-                                id = id,
-                                uriString = contentUri,
-                                title = rawTitle,
-                                displayName = displayName,
-                                durationMs = durationMs,
-                                sizeBytes = sizeBytes,
-                                width = width,
-                                height = height,
-                                resolutionLabel = resolution,
-                                dateAddedSeconds = dateAdded,
-                                mimeType = mime,
-                                folderId = folderId,
-                                folderName = folderName,
-                                relativePath = relativePath.ifBlank { folderName },
-                                isPickedExternally = false,
-                            )
+                        val videoItem = LocalVideo(
+                            id = id,
+                            uriString = contentUri,
+                            title = rawTitle,
+                            displayName = displayName,
+                            durationMs = durationMs,
+                            sizeBytes = sizeBytes,
+                            width = width,
+                            height = height,
+                            resolutionLabel = resolution,
+                            dateAddedSeconds = dateAdded,
+                            mimeType = mime,
+                            folderId = folderId,
+                            folderName = folderName,
+                            relativePath = relativePath.ifBlank { folderName },
+                            isPickedExternally = false,
                         )
+                        if (isHidden) {
+                            hiddenDiscovered.add(videoItem)
+                        } else {
+                            discovered.add(videoItem)
+                        }
                     }
                 }
             }
-            if (discovered.isNotEmpty()) break
+            if (discovered.isNotEmpty() || hiddenDiscovered.isNotEmpty()) break
         }
 
-        discovered
+        LocalVideoScanResult(
+            videos = discovered,
+            hiddenVideos = hiddenDiscovered,
+        )
     }
 
     suspend fun loadThumbnail(video: LocalVideo): Bitmap? {

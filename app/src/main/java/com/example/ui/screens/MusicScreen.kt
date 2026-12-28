@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AudioFilterOption
 import com.example.model.AudioPermissionStatus
+import com.example.model.MediaViewStyle
 import com.example.model.Track
 import com.example.state.SonoraUiState
 import com.example.state.formatDuration
@@ -60,15 +62,7 @@ import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletPrimary
+import com.example.ui.theme.auvoraString
 
 @Composable
 fun MusicScreen(
@@ -90,13 +84,15 @@ fun MusicScreen(
     onRefreshMedia: () -> Unit,
     onOpenPermissionSettings: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val displayedTracks = state.filteredAndSortedTracks
     val audioDenied = state.audioPermissionStatus == AudioPermissionStatus.DENIED
+    val viewStyle = state.settings.mediaViewStyle
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.16f, alpha = 0.24f)
             .testTag("music_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -121,16 +117,19 @@ fun MusicScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Music",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        text = auvoraString(R.string.nav_music),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            color = cs.onBackground,
+                            fontWeight = FontWeight.Bold,
+                        ),
                     )
                     Text(
                         text = when {
                             audioDenied -> "Audio access denied"
-                            state.tracks.isEmpty() -> "No music files found"
-                            else -> "${displayedTracks.size} of ${state.tracks.size} song${if (state.tracks.size == 1) "" else "s"} • ${state.audioSortOption.label}"
+                            state.tracks.isEmpty() -> auvoraString(R.string.empty_no_music)
+                            else -> "${displayedTracks.size} of ${state.tracks.size} song${if (state.tracks.size == 1) "" else "s"} • ${state.audioSortOption.label} • ${viewStyle.label}"
                         },
-                        style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary),
+                        style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -141,20 +140,20 @@ fun MusicScreen(
                             onClick = { onShuffleAll(displayedTracks) },
                             modifier = Modifier.testTag("music_shuffle_button"),
                         ) {
-                            Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle music", tint = LavenderAccent)
+                            Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle music", tint = cs.secondary)
                         }
                     }
                     IconButton(
                         onClick = onOpenSortDialog,
                         modifier = Modifier.testTag("music_sort_button"),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort music", tint = TextPrimary)
+                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort music", tint = cs.onBackground)
                     }
                     IconButton(
                         onClick = onRefreshMedia,
                         modifier = Modifier.testTag("music_refresh_button"),
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh music library", tint = TextPrimary)
+                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh music library", tint = cs.onBackground)
                     }
                 }
             }
@@ -166,11 +165,11 @@ fun MusicScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = SurfaceElevated,
+                    color = cs.secondaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 4.dp)
-                        .border(0.8.dp, VioletBright.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .border(0.8.dp, cs.primary.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                         .testTag("music_multi_select_bar"),
                 ) {
                     Row(
@@ -183,11 +182,11 @@ fun MusicScreen(
                             onClick = onClearSelection,
                             modifier = Modifier.testTag("multi_select_close_button"),
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = "Exit multi-select", tint = TextPrimary)
+                            Icon(Icons.Filled.Close, contentDescription = "Exit multi-select", tint = cs.onSurface)
                         }
                         Text(
                             text = "${state.selectedTrackIds.size} selected",
-                            style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary),
+                            style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface),
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                         )
@@ -195,7 +194,7 @@ fun MusicScreen(
                             onClick = onSelectAllTracks,
                             modifier = Modifier.testTag("multi_select_all_button"),
                         ) {
-                            Text("All", color = LavenderAccent)
+                            Text("All", color = cs.primary)
                         }
                         IconButton(
                             onClick = onFavoriteSelected,
@@ -205,7 +204,7 @@ fun MusicScreen(
                             Icon(
                                 imageVector = Icons.Filled.Favorite,
                                 contentDescription = "Favorite selected",
-                                tint = if (state.selectedTrackIds.isNotEmpty()) VioletBright else TextSecondary,
+                                tint = if (state.selectedTrackIds.isNotEmpty()) cs.primary else cs.onSurfaceVariant,
                             )
                         }
                         IconButton(
@@ -216,7 +215,7 @@ fun MusicScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
                                 contentDescription = "Add selected to playlist",
-                                tint = if (state.selectedTrackIds.isNotEmpty()) LavenderAccent else TextSecondary,
+                                tint = if (state.selectedTrackIds.isNotEmpty()) cs.secondary else cs.onSurfaceVariant,
                             )
                         }
                     }
@@ -247,7 +246,7 @@ fun MusicScreen(
             item {
                 val emptyTitle = when {
                     audioDenied -> "Audio Access Turned Off"
-                    state.tracks.isEmpty() -> "No music files found"
+                    state.tracks.isEmpty() -> auvoraString(R.string.empty_no_music)
                     else -> "No matching tracks"
                 }
                 val emptySubtitle = when {
@@ -259,14 +258,44 @@ fun MusicScreen(
                     icon = Icons.Filled.MusicNote,
                     title = emptyTitle,
                     subtitle = emptySubtitle,
-                    actionLabel = if (audioDenied) "Open Settings" else "Refresh Library",
+                    actionLabel = if (audioDenied) "Open Settings" else auvoraString(R.string.action_refresh_library),
                     onActionClick = {
                         if (audioDenied) onOpenPermissionSettings() else onRefreshMedia()
                     },
                     actionModifier = Modifier.testTag("music_empty_action_button"),
                 )
             }
+        } else if (viewStyle == MediaViewStyle.GRID) {
+            val chunked = displayedTracks.chunked(2)
+            items(chunked, key = { pair -> "grid_${pair.first().id}" }) { rowTracks ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    rowTracks.forEach { track ->
+                        MusicTrackGridCard(
+                            track = track,
+                            isCurrent = state.currentTrack?.id == track.id,
+                            isFavorite = track.id in state.favoriteTrackIds,
+                            isMultiSelectMode = state.isMultiSelectMode,
+                            isSelected = track.id in state.selectedTrackIds,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                if (state.isMultiSelectMode) onToggleTrackSelection(track.id)
+                                else onPlayTrack(track, displayedTracks)
+                            },
+                            onMoreClick = { onTrackOptionsClick(track) },
+                        )
+                    }
+                    if (rowTracks.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         } else {
+            val compact = viewStyle == MediaViewStyle.SMALL
             items(displayedTracks, key = { "music_${it.id}" }) { track ->
                 val isCurrent = state.currentTrack?.id == track.id
                 val isSelected = track.id in state.selectedTrackIds
@@ -277,6 +306,7 @@ fun MusicScreen(
                     isFavorite = isFavorite,
                     isMultiSelectMode = state.isMultiSelectMode,
                     isSelected = isSelected,
+                    compact = compact,
                     onClick = {
                         if (state.isMultiSelectMode) onToggleTrackSelection(track.id)
                         else onPlayTrack(track, displayedTracks)
@@ -295,22 +325,24 @@ private fun MusicTrackListRow(
     isFavorite: Boolean,
     isMultiSelectMode: Boolean,
     isSelected: Boolean,
+    compact: Boolean,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (isSelected || isCurrent) SurfaceElevated else SurfaceCard)
+            .padding(horizontal = 20.dp, vertical = if (compact) 3.dp else 5.dp)
+            .clip(RoundedCornerShape(if (compact) 12.dp else 16.dp))
+            .background(if (isSelected || isCurrent) cs.secondaryContainer else cs.surfaceVariant)
             .border(
                 width = if (isSelected || isCurrent) 1.dp else 0.75.dp,
-                color = if (isSelected || isCurrent) VioletBright.copy(alpha = 0.65f) else GlassStroke.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(16.dp),
+                color = if (isSelected || isCurrent) cs.primary.copy(alpha = 0.65f) else cs.outline.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
             )
             .clickable(onClick = onClick)
-            .padding(10.dp)
+            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 6.dp else 10.dp)
             .testTag("music_track_${track.id}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -318,7 +350,7 @@ private fun MusicTrackListRow(
             Icon(
                 imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
                 contentDescription = if (isSelected) "Selected" else "Not selected",
-                tint = if (isSelected) VioletBright else TextSecondary,
+                tint = if (isSelected) cs.primary else cs.onSurfaceVariant,
                 modifier = Modifier
                     .padding(end = 10.dp)
                     .size(22.dp),
@@ -327,16 +359,17 @@ private fun MusicTrackListRow(
         SonoraArtwork(
             artwork = track.artwork,
             contentDescription = track.title,
-            cornerRadius = 12.dp,
-            modifier = Modifier.size(50.dp),
+            cornerRadius = if (compact) 8.dp else 12.dp,
+            modifier = Modifier.size(if (compact) 36.dp else 50.dp),
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        color = if (isCurrent) LavenderAccent else TextPrimary,
+                    style = (if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleSmall).copy(
+                        color = if (isCurrent) cs.primary else cs.onSurface,
+                        fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -347,14 +380,14 @@ private fun MusicTrackListRow(
                     Icon(
                         imageVector = Icons.Filled.Favorite,
                         contentDescription = null,
-                        tint = VioletBright,
+                        tint = cs.primary,
                         modifier = Modifier.size(13.dp),
                     )
                 }
             }
             Text(
                 text = "${track.artistName} • ${formatDuration(track.durationSeconds)}",
-                style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary),
+                style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -364,7 +397,7 @@ private fun MusicTrackListRow(
                 Icon(
                     imageVector = Icons.Filled.MoreHoriz,
                     contentDescription = stringResource(R.string.cd_more_options),
-                    tint = TextSecondary,
+                    tint = cs.onSurfaceVariant,
                 )
             }
         } else {
@@ -372,10 +405,100 @@ private fun MusicTrackListRow(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(if (isSelected) VioletPrimary.copy(alpha = 0.25f) else SurfaceCard),
+                    .background(if (isSelected) cs.primary.copy(alpha = 0.25f) else cs.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicTrackGridCard(
+    track: Track,
+    isCurrent: Boolean,
+    isFavorite: Boolean,
+    isMultiSelectMode: Boolean,
+    isSelected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onMoreClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (isSelected || isCurrent) cs.secondaryContainer else cs.surfaceVariant)
+            .border(
+                width = if (isSelected || isCurrent) 1.5.dp else 0.75.dp,
+                color = if (isSelected || isCurrent) cs.primary else cs.outline.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(10.dp)
+            .testTag("music_track_grid_${track.id}"),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            SonoraArtwork(
+                artwork = track.artwork,
+                contentDescription = track.title,
+                cornerRadius = 12.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+            )
+            if (isMultiSelectMode) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (isSelected) cs.primary else cs.onSurface,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .size(22.dp),
+                )
+            } else if (isFavorite) {
+                Icon(
+                    imageVector = Icons.Filled.Favorite,
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(18.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        color = if (isCurrent) cs.primary else cs.onSurface,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${track.artistName} • ${formatDuration(track.durationSeconds)}",
+                    style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!isMultiSelectMode) {
+                IconButton(onClick = onMoreClick) {
+                    Icon(
+                        imageVector = Icons.Filled.MoreHoriz,
+                        contentDescription = stringResource(R.string.cd_more_options),
+                        tint = cs.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

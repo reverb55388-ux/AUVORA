@@ -12,11 +12,18 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.AudioPreferencesStore
 import com.example.data.db.AuvoraDatabase
 import com.example.data.db.AuvoraLibraryRepository
 import com.example.media.AuvoraPlaybackService
+import com.example.model.AccentPalette
+import com.example.model.AppLanguage
+import com.example.model.AppearanceMode
 import com.example.model.Artist
 import com.example.model.ArtworkFallbackType
 import com.example.model.ArtworkPreset
@@ -24,6 +31,9 @@ import com.example.model.ArtworkRef
 import com.example.model.AudioFilterOption
 import com.example.model.AudioSortOption
 import com.example.model.HiddenArtist
+import com.example.model.HiddenAudioCategory
+import com.example.model.MediaViewStyle
+import com.example.model.hiddenAudioCategory
 import com.example.ui.components.toFallbackDrawableRes
 import com.example.model.AudioPermissionStatus
 import com.example.model.LibraryTab
@@ -45,13 +55,19 @@ import com.example.state.VideoLibraryViewModel
 import com.example.ui.SonoraApp
 import com.example.ui.screens.ArtistsScreen
 import com.example.ui.screens.ExploreScreen
+import com.example.ui.screens.HiddenFilesScreen
+import com.example.ui.screens.LanguageScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.ThemeScreen
 import com.example.ui.screens.VideoLibraryScreen
+import com.example.ui.theme.AuvoraIsDark
 import com.example.ui.theme.AuvoraTheme
 import com.example.util.MediaPermissions
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import kotlinx.coroutines.flow.first
@@ -696,9 +712,12 @@ class ExampleRobolectricTest {
         assertFalse(vm.uiState.value.isMiniPlayerHidden)
         composeRule.onNodeWithTag("mini_player").assertIsDisplayed()
 
-        // Verify all 8 Three-dot More Options menu items appear and trigger real actions
+        // Verify featured Theme, Hidden Files, Language + ALL 8 existing menu items appear
         composeRule.onNodeWithTag("topbar_more_button").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_theme").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_hidden_files").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_language").assertIsDisplayed()
         composeRule.onNodeWithTag("menu_scan_refresh").assertIsDisplayed()
         composeRule.onNodeWithTag("menu_sort_arrange").assertIsDisplayed()
         composeRule.onNodeWithTag("menu_filter_media").assertIsDisplayed()
@@ -822,6 +841,281 @@ class ExampleRobolectricTest {
         } finally {
             context.deleteDatabase(dbName)
         }
+    }
+
+    @Test
+    fun `theme screen switches appearance modes view styles and accent colors and persists`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        var mode by mutableStateOf(AppearanceMode.DARK)
+        var viewStyle by mutableStateOf(MediaViewStyle.LIST)
+        var accent by mutableStateOf(AccentPalette.VIOLET)
+        var observedIsDark = true
+        var observedPrimary = Color.Unspecified
+        var savedCalled = false
+
+        composeRule.setContent {
+            AuvoraTheme(appearanceMode = mode, accentPalette = accent, languageTag = "en") {
+                observedIsDark = AuvoraIsDark
+                observedPrimary = MaterialTheme.colorScheme.primary
+                ThemeScreen(
+                    appearanceMode = mode,
+                    mediaViewStyle = viewStyle,
+                    accentPalette = accent,
+                    ambientGlowEnabled = false,
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onSelectAppearanceMode = { mode = it },
+                    onSelectViewStyle = { viewStyle = it },
+                    onSelectAccentPalette = { accent = it },
+                    onSaveChanges = { savedCalled = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(observedIsDark)
+        assertEquals(Color(AccentPalette.VIOLET.primaryHex), observedPrimary)
+
+        // Switch to Light mode
+        composeRule.onNodeWithTag("theme_mode_light").performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppearanceMode.LIGHT, mode)
+        assertFalse(observedIsDark)
+
+        // Switch to System mode
+        composeRule.onNodeWithTag("theme_mode_system").performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppearanceMode.SYSTEM, mode)
+
+        // Switch View Style: Small -> Grid
+        composeRule.onNodeWithTag("theme_view_small").performClick()
+        composeRule.waitForIdle()
+        assertEquals(MediaViewStyle.SMALL, viewStyle)
+        composeRule.onNodeWithTag("theme_view_grid").performClick()
+        composeRule.waitForIdle()
+        assertEquals(MediaViewStyle.GRID, viewStyle)
+
+        // Switch Accent Color to Cyan
+        composeRule.onNodeWithTag("accent_swatch_cyan").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(AccentPalette.CYAN, accent)
+        assertEquals(Color(AccentPalette.CYAN.primaryHex), observedPrimary)
+
+        composeRule.onNodeWithTag("theme_save_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(savedCalled)
+
+        // Verify DataStore persistence roundtrip
+        val store = AudioPreferencesStore(app)
+        val initial = store.prefsFlow.first().userSettings
+        store.saveUserSettings(
+            initial.copy(
+                appearanceMode = AppearanceMode.LIGHT,
+                mediaViewStyle = MediaViewStyle.GRID,
+                accentPalette = AccentPalette.CYAN,
+            )
+        )
+        val persisted = store.prefsFlow.first().userSettings
+        assertEquals(AppearanceMode.LIGHT, persisted.appearanceMode)
+        assertEquals(MediaViewStyle.GRID, persisted.mediaViewStyle)
+        assertEquals(AccentPalette.CYAN, persisted.accentPalette)
+
+        // Restore defaults cleanly for subsequent tests
+        store.saveUserSettings(initial)
+    }
+
+    @Test
+    fun `hidden files hides audio and video excludes them from normal library and restores cleanly`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = SonoraViewModel(app)
+
+        val voiceTrack = unitTestTrack(id = "aud_voice", title = "Voice Note").copy(
+            displayName = "PTT-20261223-WA0055.opus",
+            relativePath = "Android/media/com.whatsapp/WhatsApp Voice Notes",
+            sizeBytes = 42_000L,
+            dateAddedSeconds = 1_700_000_200L,
+        )
+        val recordingTrack = unitTestTrack(id = "aud_rec", title = "Lecture Rec").copy(
+            displayName = "Call_Recording_01.m4a",
+            relativePath = "Recordings",
+            sizeBytes = 2_400_000L,
+            dateAddedSeconds = 1_700_000_100L,
+        )
+        val hiddenVideo = unitTestVideo(id = 77L, title = "Private Clip").copy(
+            displayName = "VID-20261227.mp4",
+            relativePath = "DCIM/Camera",
+        )
+
+        assertEquals(HiddenAudioCategory.VOICE_MESSAGES, voiceTrack.hiddenAudioCategory())
+        assertEquals(HiddenAudioCategory.RECORDINGS, recordingTrack.hiddenAudioCategory())
+
+        // Hide via ViewModel -> excluded from normal tracks/filteredAndSortedTracks, present in hiddenTracks
+        vm.hideTrack(voiceTrack)
+        vm.hideTrack(recordingTrack)
+        assertTrue(vm.uiState.value.tracks.none { it.id == voiceTrack.id || it.id == recordingTrack.id })
+        assertTrue(vm.uiState.value.filteredAndSortedTracks.none { it.id == voiceTrack.id })
+        assertEquals(2, vm.uiState.value.hiddenTracks.size)
+
+        // Render HiddenFilesScreen and verify Audio categories + Video tab + Unhide All confirmation
+        var hiddenTracks by mutableStateOf(listOf(voiceTrack, recordingTrack))
+        var hiddenVideos by mutableStateOf(listOf(hiddenVideo))
+
+        composeRule.setContent {
+            AuvoraTheme {
+                HiddenFilesScreen(
+                    hiddenTracks = hiddenTracks,
+                    hiddenVideos = hiddenVideos,
+                    ambientGlowEnabled = false,
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onUnhideTrack = { id -> hiddenTracks = hiddenTracks.filterNot { it.id == id } },
+                    onUnhideTracks = { ids -> hiddenTracks = hiddenTracks.filterNot { it.id in ids } },
+                    onUnhideAllAudio = { hiddenTracks = emptyList() },
+                    onUnhideVideo = { uri -> hiddenVideos = hiddenVideos.filterNot { it.uriString == uri } },
+                    onUnhideVideos = { uris -> hiddenVideos = hiddenVideos.filterNot { it.uriString in uris } },
+                    onUnhideAllVideos = { hiddenVideos = emptyList() },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Honest disclaimer shown; NO destructive Hide All / Delete button
+        composeRule.onNodeWithText("PTT-20261223-WA0055.opus").assertIsDisplayed()
+        composeRule.onNodeWithText("Call_Recording_01.m4a").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Hide All").fetchSemanticsNodes().isEmpty())
+
+        // Filter to Voice Messages category
+        composeRule.onNodeWithTag("hidden_cat_voice").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("PTT-20261223-WA0055.opus").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Call_Recording_01.m4a").fetchSemanticsNodes().isEmpty())
+
+        // Switch to Video tab
+        composeRule.onNodeWithTag("hidden_tab_video").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("VID-20261227.mp4").assertIsDisplayed()
+
+        // Unhide All videos with confirmation dialog
+        composeRule.onNodeWithTag("hidden_unhide_all_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("hidden_unhide_all_confirm").performClick()
+        composeRule.waitForIdle()
+        assertTrue(hiddenVideos.isEmpty())
+
+        // Unhide audio via ViewModel -> returns to normal visible tracks
+        vm.unhideTrack(voiceTrack.id)
+        assertTrue(vm.uiState.value.tracks.any { it.id == voiceTrack.id })
+        assertEquals(1, vm.uiState.value.hiddenTracks.size)
+        vm.unhideAllAudio()
+        assertTrue(vm.uiState.value.hiddenTracks.isEmpty())
+        assertTrue(vm.uiState.value.tracks.any { it.id == recordingTrack.id })
+    }
+
+    @Test
+    fun `language screen has 12 languages supports search persistence and Arabic Urdu RTL`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        assertTrue(AppLanguage.ALL.size >= 12)
+        assertTrue(AppLanguage.fromTag("ar").isRtl)
+        assertTrue(AppLanguage.fromTag("ur").isRtl)
+        assertFalse(AppLanguage.fromTag("en").isRtl)
+        assertFalse(AppLanguage.fromTag("bn").isRtl)
+
+        var selectedLang by mutableStateOf("en")
+        var observedDir = LayoutDirection.Ltr
+
+        composeRule.setContent {
+            AuvoraTheme(languageTag = selectedLang) {
+                observedDir = LocalLayoutDirection.current
+                LanguageScreen(
+                    selectedLanguageTag = selectedLang,
+                    ambientGlowEnabled = false,
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onSelectLanguage = { selectedLang = it.tag },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(LayoutDirection.Ltr, observedDir)
+
+        // Search and select Arabic -> RTL activates immediately
+        composeRule.onNodeWithTag("language_search_input").performTextInput("Arabic")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("language_option_ar").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals("ar", selectedLang)
+        assertEquals(LayoutDirection.Rtl, observedDir)
+
+        // Verify Urdu also activates RTL
+        selectedLang = "ur"
+        composeRule.waitForIdle()
+        assertEquals(LayoutDirection.Rtl, observedDir)
+
+        // Verify Bengali switches back to LTR
+        selectedLang = "bn"
+        composeRule.waitForIdle()
+        assertEquals(LayoutDirection.Ltr, observedDir)
+
+        // Verify DataStore persistence roundtrip
+        val store = AudioPreferencesStore(app)
+        val initial = store.prefsFlow.first().userSettings
+        store.saveUserSettings(initial.copy(languageTag = "bn"))
+        assertEquals("bn", store.prefsFlow.first().userSettings.languageTag)
+        store.saveUserSettings(initial.copy(languageTag = "ar"))
+        assertEquals("ar", store.prefsFlow.first().userSettings.languageTag)
+        store.saveUserSettings(initial)
+    }
+
+    @Test
+    fun `three dots navigates to Theme Hidden Files and Language screens cleanly`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_MEDIA_VIDEO,
+        )
+        MediaPermissions.refresh(app)
+        val vm = SonoraViewModel(app)
+        val videoVm = VideoLibraryViewModel(app)
+        vm.dismissSplash()
+
+        composeRule.setContent {
+            SonoraApp(viewModel = vm, videoViewModel = videoVm)
+        }
+        composeRule.waitForIdle()
+
+        // Three Dots -> Theme
+        composeRule.onNodeWithTag("topbar_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_theme").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("sub_topbar_back").performClick()
+        composeRule.waitForIdle()
+
+        // Three Dots -> Hidden Files
+        composeRule.onNodeWithTag("topbar_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_hidden_files").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("hidden_files_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("sub_topbar_back").performClick()
+        composeRule.waitForIdle()
+
+        // Three Dots -> Language
+        composeRule.onNodeWithTag("topbar_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_language").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("language_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("sub_topbar_back").performClick()
+        composeRule.waitForIdle()
+
+        // Confirm 5 bottom navigation tabs remain completely unchanged
+        composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_video").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_music").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_library").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_profile").assertIsDisplayed()
     }
 
     private fun unitTestArtist(id: String, name: String) = Artist(

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -102,6 +103,7 @@ fun TrackOptionsBottomSheet(
     onViewAlbum: () -> Unit,
     onViewArtist: () -> Unit,
     onShare: () -> Unit,
+    onHideTrack: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -177,6 +179,14 @@ fun TrackOptionsBottomSheet(
                 label = "Share Track Link",
                 onClick = { onShare(); onDismiss() },
             )
+            if (onHideTrack != null) {
+                SheetActionRow(
+                    icon = Icons.Filled.VisibilityOff,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    label = "Hide in AUVORA (keeps file)",
+                    onClick = { onHideTrack(); onDismiss() },
+                )
+            }
         }
     }
 }

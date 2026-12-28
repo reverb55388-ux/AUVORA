@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -23,11 +23,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Close
@@ -36,11 +38,13 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -49,6 +53,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -58,6 +63,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -95,37 +101,32 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.MediaKind
 import com.example.model.Track
-import com.example.ui.theme.CharcoalBase
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
+import com.example.ui.theme.AuvoraIsDark
 import com.example.ui.theme.LiveCrimson
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SpaceGroteskFamily
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.SurfacePill
-import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletDeep
-import com.example.ui.theme.VioletPrimary
+import com.example.ui.theme.auvoraString
 
 enum class MainNavTab(
     val route: String,
     val label: String,
+    @param:StringRes val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String,
 ) {
-    HOME("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-    VIDEO("video", "Video", Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, "nav_video"),
-    MUSIC("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
-    LIBRARY("library", "Library", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_library"),
-    PROFILE("profile", "Profile", Icons.Filled.Person, Icons.Outlined.Person, "nav_profile"),
+    HOME("home", "Home", R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+    VIDEO("video", "Video", R.string.nav_video, Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, "nav_video"),
+    MUSIC("music", "Music", R.string.nav_music, Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
+    LIBRARY("library", "Library", R.string.nav_library, Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_library"),
+    PROFILE("profile", "Profile", R.string.nav_profile, Icons.Filled.Person, Icons.Outlined.Person, "nav_profile"),
 }
 
 data class SonoraMoreMenuCallbacks(
+    val onTheme: () -> Unit = {},
+    val onHiddenFiles: () -> Unit = {},
+    val onLanguage: () -> Unit = {},
     val onScanRefresh: () -> Unit = {},
     val onSortAndArrange: () -> Unit = {},
     val onFilterMedia: () -> Unit = {},
@@ -141,30 +142,37 @@ fun Modifier.sonoraRadialGlow(
     enabled: Boolean = true,
     centerFractionY: Float = 0.25f,
     alpha: Float = 0.34f,
-): Modifier = if (!enabled) this else drawBehind {
-    drawRect(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                VioletPrimary.copy(alpha = alpha),
-                VioletDeep.copy(alpha = alpha * 0.45f),
-                Color.Transparent,
-            ),
-            center = Offset(size.width * 0.5f, size.height * centerFractionY),
-            radius = size.width * 0.92f,
+): Modifier {
+    val primary = MaterialTheme.colorScheme.primary
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val effectiveAlpha = if (AuvoraIsDark) alpha else alpha * 0.35f
+    return if (!enabled) this else drawBehind {
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    primary.copy(alpha = effectiveAlpha),
+                    primaryContainer.copy(alpha = effectiveAlpha * 0.45f),
+                    Color.Transparent,
+                ),
+                center = Offset(size.width * 0.5f, size.height * centerFractionY),
+                radius = size.width * 0.92f,
+            )
         )
-    )
+    }
 }
 
 @Composable
 fun AuvoraLogoMark(
     modifier: Modifier = Modifier,
 ) {
+    val primary = MaterialTheme.colorScheme.primary
+    val bright = MaterialTheme.colorScheme.secondary
+    val soft = MaterialTheme.colorScheme.onPrimaryContainer
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         val r = w * 0.24f
 
-        // Dark purple/black gradient rounded square container
         drawRoundRect(
             brush = Brush.linearGradient(
                 colors = listOf(Color(0xFF21133B), ObsidianBlack),
@@ -173,13 +181,12 @@ fun AuvoraLogoMark(
         )
         drawRoundRect(
             brush = Brush.linearGradient(
-                colors = listOf(VioletBright, VioletPrimary.copy(alpha = 0.65f)),
+                colors = listOf(bright, primary.copy(alpha = 0.65f)),
             ),
             cornerRadius = CornerRadius(r, r),
             style = Stroke(width = (w * 0.045f).coerceAtLeast(1.4f)),
         )
 
-        // Stylized letter A ribbon
         val aPath = Path().apply {
             moveTo(w * 0.24f, h * 0.72f)
             lineTo(w * 0.50f, h * 0.20f)
@@ -187,7 +194,7 @@ fun AuvoraLogoMark(
         }
         drawPath(
             path = aPath,
-            brush = Brush.linearGradient(listOf(VioletBright, VioletPrimary)),
+            brush = Brush.linearGradient(listOf(bright, primary)),
             style = Stroke(
                 width = (w * 0.11f).coerceAtLeast(2.6f),
                 cap = StrokeCap.Round,
@@ -195,7 +202,6 @@ fun AuvoraLogoMark(
             ),
         )
 
-        // Integrated Play triangle inside A
         val playPath = Path().apply {
             moveTo(w * 0.44f, h * 0.43f)
             lineTo(w * 0.61f, h * 0.53f)
@@ -207,7 +213,6 @@ fun AuvoraLogoMark(
             color = TextPrimary,
         )
 
-        // Equalizer bars underneath A
         val barHeights = floatArrayOf(0.08f, 0.14f, 0.10f)
         val barWidth = w * 0.06f
         val startX = w * 0.37f
@@ -216,7 +221,7 @@ fun AuvoraLogoMark(
             val bx = startX + idx * gap
             val barH = h * bh
             drawRoundRect(
-                color = LavenderAccent,
+                color = soft,
                 topLeft = Offset(bx, h * 0.85f - barH),
                 size = Size(barWidth, barH),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
@@ -234,6 +239,7 @@ fun SonoraBrandTopBar(
     moreMenuCallbacks: SonoraMoreMenuCallbacks? = null,
 ) {
     var moreMenuExpanded by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
 
     Row(
         modifier = modifier
@@ -256,7 +262,7 @@ fun SonoraBrandTopBar(
                     text = buildAnnotatedString {
                         withStyle(
                             SpanStyle(
-                                color = TextPrimary,
+                                color = cs.onBackground,
                                 fontFamily = SpaceGroteskFamily,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.4.sp,
@@ -266,7 +272,7 @@ fun SonoraBrandTopBar(
                         }
                         withStyle(
                             SpanStyle(
-                                color = VioletBright,
+                                color = cs.secondary,
                                 fontFamily = SpaceGroteskFamily,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.4.sp,
@@ -276,7 +282,7 @@ fun SonoraBrandTopBar(
                         }
                         withStyle(
                             SpanStyle(
-                                color = TextPrimary,
+                                color = cs.onBackground,
                                 fontFamily = SpaceGroteskFamily,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.4.sp,
@@ -285,14 +291,14 @@ fun SonoraBrandTopBar(
                             append("RA")
                         }
                     },
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleLarge.copy(color = cs.onBackground),
                     maxLines = 1,
                 )
                 Text(
-                    text = "Your Sound. Your Screen.",
+                    text = auvoraString(R.string.brand_tagline),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
-                        color = TextSecondary,
+                        color = cs.onSurfaceVariant,
                         letterSpacing = 0.4.sp,
                     ),
                     maxLines = 1,
@@ -309,7 +315,7 @@ fun SonoraBrandTopBar(
                 Icon(
                     imageVector = Icons.Filled.Search,
                     contentDescription = stringResource(R.string.cd_search),
-                    tint = TextPrimary,
+                    tint = cs.onBackground,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -321,7 +327,7 @@ fun SonoraBrandTopBar(
                     Icon(
                         imageVector = if (unreadNotifications > 0) Icons.Filled.Notifications else Icons.Outlined.Notifications,
                         contentDescription = stringResource(R.string.cd_notifications),
-                        tint = TextPrimary,
+                        tint = cs.onBackground,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -332,8 +338,8 @@ fun SonoraBrandTopBar(
                             .padding(top = 10.dp, end = 10.dp)
                             .size(9.dp)
                             .clip(CircleShape)
-                            .background(VioletBright)
-                            .border(1.5.dp, ObsidianBlack, CircleShape)
+                            .background(cs.primary)
+                            .border(1.5.dp, cs.background, CircleShape)
                     )
                 }
             }
@@ -346,21 +352,64 @@ fun SonoraBrandTopBar(
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
                             contentDescription = stringResource(R.string.cd_more_options),
-                            tint = TextPrimary,
+                            tint = cs.onBackground,
                             modifier = Modifier.size(22.dp),
                         )
                     }
                     DropdownMenu(
                         expanded = moreMenuExpanded,
                         onDismissRequest = { moreMenuExpanded = false },
-                        containerColor = SurfaceCard,
+                        containerColor = cs.surfaceVariant,
                         modifier = Modifier
-                            .border(0.75.dp, GlassStroke.copy(alpha = 0.75f), RoundedCornerShape(12.dp))
+                            .widthIn(min = 256.dp, max = 300.dp)
+                            .border(0.75.dp, cs.outline.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
                             .testTag("topbar_more_menu"),
                     ) {
+                        Text(
+                            text = auvoraString(R.string.more_options_title),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                color = cs.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                        FeaturedMoreMenuRow(
+                            icon = Icons.Filled.Palette,
+                            title = auvoraString(R.string.menu_theme),
+                            subtitle = auvoraString(R.string.menu_theme_desc),
+                            testTag = "menu_theme",
+                            onClick = {
+                                moreMenuExpanded = false
+                                moreMenuCallbacks.onTheme()
+                            },
+                        )
+                        FeaturedMoreMenuRow(
+                            icon = Icons.Filled.VisibilityOff,
+                            title = auvoraString(R.string.menu_hidden_files),
+                            subtitle = auvoraString(R.string.menu_hidden_files_desc),
+                            testTag = "menu_hidden_files",
+                            onClick = {
+                                moreMenuExpanded = false
+                                moreMenuCallbacks.onHiddenFiles()
+                            },
+                        )
+                        FeaturedMoreMenuRow(
+                            icon = Icons.Filled.Language,
+                            title = auvoraString(R.string.menu_language),
+                            subtitle = auvoraString(R.string.menu_language_desc),
+                            testTag = "menu_language",
+                            onClick = {
+                                moreMenuExpanded = false
+                                moreMenuCallbacks.onLanguage()
+                            },
+                        )
+                        HorizontalDivider(
+                            color = cs.outline.copy(alpha = 0.45f),
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 12.dp),
+                        )
                         MoreMenuRow(
                             icon = Icons.Filled.Refresh,
-                            label = "Scan / Refresh Library",
+                            label = auvoraString(R.string.menu_scan_refresh),
                             testTag = "menu_scan_refresh",
                             onClick = {
                                 moreMenuExpanded = false
@@ -369,7 +418,7 @@ fun SonoraBrandTopBar(
                         )
                         MoreMenuRow(
                             icon = Icons.AutoMirrored.Rounded.Sort,
-                            label = "Sort & Arrange",
+                            label = auvoraString(R.string.menu_sort_arrange),
                             testTag = "menu_sort_arrange",
                             onClick = {
                                 moreMenuExpanded = false
@@ -378,7 +427,7 @@ fun SonoraBrandTopBar(
                         )
                         MoreMenuRow(
                             icon = Icons.Filled.FilterList,
-                            label = "Filter Media",
+                            label = auvoraString(R.string.menu_filter_media),
                             testTag = "menu_filter_media",
                             onClick = {
                                 moreMenuExpanded = false
@@ -387,7 +436,7 @@ fun SonoraBrandTopBar(
                         )
                         MoreMenuRow(
                             icon = Icons.Filled.CheckBox,
-                            label = "Select Multiple",
+                            label = auvoraString(R.string.menu_select_multiple),
                             testTag = "menu_select_multiple",
                             onClick = {
                                 moreMenuExpanded = false
@@ -396,7 +445,7 @@ fun SonoraBrandTopBar(
                         )
                         MoreMenuRow(
                             icon = Icons.Filled.History,
-                            label = "Recently Played",
+                            label = auvoraString(R.string.menu_recently_played),
                             testTag = "menu_recently_played",
                             onClick = {
                                 moreMenuExpanded = false
@@ -405,7 +454,7 @@ fun SonoraBrandTopBar(
                         )
                         MoreMenuRow(
                             icon = Icons.Filled.Favorite,
-                            label = "Favorites",
+                            label = auvoraString(R.string.menu_favorites),
                             testTag = "menu_favorites",
                             onClick = {
                                 moreMenuExpanded = false
@@ -414,7 +463,7 @@ fun SonoraBrandTopBar(
                         )
                         MoreMenuRow(
                             icon = Icons.Filled.Settings,
-                            label = "Settings",
+                            label = auvoraString(R.string.menu_settings),
                             testTag = "menu_settings",
                             onClick = {
                                 moreMenuExpanded = false
@@ -423,7 +472,7 @@ fun SonoraBrandTopBar(
                         )
                         MoreMenuRow(
                             icon = Icons.Filled.Info,
-                            label = "About AUVORA",
+                            label = auvoraString(R.string.menu_about),
                             testTag = "menu_about",
                             onClick = {
                                 moreMenuExpanded = false
@@ -438,25 +487,87 @@ fun SonoraBrandTopBar(
 }
 
 @Composable
+private fun FeaturedMoreMenuRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    DropdownMenuItem(
+        text = {
+            Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = cs.onSurfaceVariant,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        leadingIcon = {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(cs.primary.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = cs.secondary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        },
+        trailingIcon = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = cs.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        },
+        onClick = onClick,
+        modifier = Modifier.testTag(testTag),
+    )
+}
+
+@Composable
 private fun MoreMenuRow(
     icon: ImageVector,
     label: String,
     testTag: String,
     onClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     DropdownMenuItem(
         text = {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary),
+                style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurface),
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         },
         leadingIcon = {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = LavenderAccent,
+                tint = cs.secondary,
                 modifier = Modifier.size(20.dp),
             )
         },
@@ -474,6 +585,7 @@ fun SonoraSubTopBar(
     onMoreClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -488,14 +600,14 @@ fun SonoraSubTopBar(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 contentDescription = stringResource(R.string.cd_back),
-                tint = TextPrimary,
+                tint = cs.onBackground,
                 modifier = Modifier.size(28.dp),
             )
         }
         if (title.isNotEmpty()) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -513,7 +625,7 @@ fun SonoraSubTopBar(
                 Icon(
                     imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     contentDescription = stringResource(R.string.cd_favorite),
-                    tint = if (isFavorite) VioletBright else TextPrimary,
+                    tint = if (isFavorite) cs.secondary else cs.onBackground,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -526,7 +638,7 @@ fun SonoraSubTopBar(
                 Icon(
                     imageVector = Icons.Filled.MoreHoriz,
                     contentDescription = stringResource(R.string.cd_more_options),
-                    tint = TextPrimary,
+                    tint = cs.onBackground,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -540,14 +652,15 @@ fun SonoraBottomNavBar(
     onNavigate: (MainNavTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
-        color = CharcoalBase.copy(alpha = 0.96f),
+        color = cs.surfaceContainerLow.copy(alpha = 0.97f),
         tonalElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .border(
                 width = 0.5.dp,
-                color = GlassStroke.copy(alpha = 0.5f),
+                color = cs.outline.copy(alpha = 0.5f),
             ),
     ) {
         Row(
@@ -560,6 +673,7 @@ fun SonoraBottomNavBar(
         ) {
             MainNavTab.entries.forEach { tab ->
                 val selected = currentRoute == tab.route
+                val label = auvoraString(tab.labelRes)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -571,17 +685,17 @@ fun SonoraBottomNavBar(
                 ) {
                     Icon(
                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                        contentDescription = tab.label,
-                        tint = if (selected) VioletBright else TextSecondary,
+                        contentDescription = label,
+                        tint = if (selected) cs.primary else cs.onSurfaceVariant,
                         modifier = Modifier.size(22.dp),
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = tab.label,
+                        text = label,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 11.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) VioletBright else TextSecondary,
+                            color = if (selected) cs.primary else cs.onSurfaceVariant,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -605,18 +719,19 @@ fun SonoraMiniPlayer(
     onDismissMiniPlayer: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     val progress = if (track.durationSeconds > 0) {
         (positionSeconds.toFloat() / track.durationSeconds.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard.copy(alpha = 0.96f),
+        color = cs.surfaceVariant.copy(alpha = 0.96f),
         shadowElevation = 12.dp,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.8f), RoundedCornerShape(18.dp))
+            .border(0.75.dp, cs.outline.copy(alpha = 0.8f), RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onOpenPlayer)
             .testTag("mini_player"),
@@ -657,14 +772,14 @@ fun SonoraMiniPlayer(
                         }
                         Text(
                             text = track.title,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Text(
                         text = track.artistName,
-                        style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary),
+                        style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -677,13 +792,13 @@ fun SonoraMiniPlayer(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(VioletPrimary),
+                            .background(cs.primary),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = stringResource(R.string.cd_play_pause),
-                            tint = TextPrimary,
+                            tint = cs.onPrimary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -695,7 +810,7 @@ fun SonoraMiniPlayer(
                     Icon(
                         imageVector = Icons.Filled.SkipNext,
                         contentDescription = stringResource(R.string.cd_next),
-                        tint = TextPrimary,
+                        tint = cs.onSurface,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -707,7 +822,7 @@ fun SonoraMiniPlayer(
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = stringResource(R.string.cd_close_mini_player),
-                        tint = TextSecondary,
+                        tint = cs.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -717,8 +832,8 @@ fun SonoraMiniPlayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.5.dp),
-                color = VioletBright,
-                trackColor = SurfacePill,
+                color = cs.primary,
+                trackColor = cs.outlineVariant,
             )
         }
     }
@@ -731,15 +846,16 @@ fun SonoraFilterPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = if (selected) VioletPrimary else SurfaceElevated,
+        color = if (selected) cs.primary else cs.secondaryContainer,
         modifier = modifier
             .height(38.dp)
             .border(
                 width = 0.75.dp,
-                color = if (selected) LavenderAccent.copy(alpha = 0.55f) else GlassStroke,
+                color = if (selected) cs.secondary.copy(alpha = 0.55f) else cs.outline,
                 shape = RoundedCornerShape(50),
             ),
     ) {
@@ -750,7 +866,7 @@ fun SonoraFilterPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    color = if (selected) TextPrimary else TextSecondary,
+                    color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
             )
@@ -765,6 +881,7 @@ fun SonoraPrimaryPillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
@@ -774,7 +891,7 @@ fun SonoraPrimaryPillButton(
             .clip(RoundedCornerShape(50))
             .background(
                 brush = Brush.horizontalGradient(
-                    listOf(VioletPrimary, VioletBright)
+                    listOf(cs.primary, cs.secondary)
                 )
             ),
     ) {
@@ -787,14 +904,14 @@ fun SonoraPrimaryPillButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = TextPrimary,
+                    tint = cs.onPrimary,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelLarge.copy(color = TextPrimary),
+                style = MaterialTheme.typography.labelLarge.copy(color = cs.onPrimary),
             )
         }
     }
@@ -805,6 +922,7 @@ fun SonoraStatusToast(
     message: String?,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     AnimatedVisibility(
         visible = message != null,
         enter = fadeIn() + slideInVertically { -it },
@@ -813,15 +931,15 @@ fun SonoraStatusToast(
     ) {
         Surface(
             shape = RoundedCornerShape(50),
-            color = SurfaceElevated.copy(alpha = 0.96f),
+            color = cs.surfaceContainerHighest.copy(alpha = 0.96f),
             shadowElevation = 10.dp,
             modifier = Modifier
                 .padding(horizontal = 24.dp, vertical = 8.dp)
-                .border(0.75.dp, VioletBright.copy(alpha = 0.6f), RoundedCornerShape(50)),
+                .border(0.75.dp, cs.primary.copy(alpha = 0.6f), RoundedCornerShape(50)),
         ) {
             Text(
                 text = message.orEmpty(),
-                style = MaterialTheme.typography.labelMedium.copy(color = TextPrimary),
+                style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurface),
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
             )
         }
@@ -838,6 +956,7 @@ fun SonoraEmptyState(
     onActionClick: (() -> Unit)? = null,
     actionModifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -849,26 +968,26 @@ fun SonoraEmptyState(
             modifier = Modifier
                 .size(64.dp)
                 .clip(CircleShape)
-                .background(SurfaceElevated)
-                .border(1.dp, GlassStroke, CircleShape),
+                .background(cs.secondaryContainer)
+                .border(1.dp, cs.outline, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = LavenderAccent,
+                tint = cs.secondary,
                 modifier = Modifier.size(30.dp),
             )
         }
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground),
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = subtitle,
-            style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted),
+            style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
         )
         if (actionLabel != null && onActionClick != null) {
             Spacer(modifier = Modifier.height(18.dp))

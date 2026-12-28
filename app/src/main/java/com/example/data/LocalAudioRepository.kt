@@ -29,6 +29,7 @@ import java.util.Locale
 
 data class LocalAudioScanResult(
     val tracks: List<Track> = emptyList(),
+    val hiddenTracks: List<Track> = emptyList(),
     val albums: List<Album> = emptyList(),
     val artists: List<Artist> = emptyList(),
     val podcastEpisodes: List<PodcastEpisode> = emptyList(),
@@ -58,7 +59,7 @@ class LocalAudioRepository(private val context: Context) {
         }
     }
 
-    suspend fun scanLocalAudio(): LocalAudioScanResult = withContext(Dispatchers.IO) {
+    suspend fun scanLocalAudio(hiddenAudioIds: Set<String> = emptySet()): LocalAudioScanResult = withContext(Dispatchers.IO) {
         if (MediaPermissions.evaluateAudioStatus(context) != AudioPermissionStatus.GRANTED) {
             return@withContext LocalAudioScanResult()
         }
@@ -82,6 +83,8 @@ class LocalAudioRepository(private val context: Context) {
             add(MediaStore.Audio.Media.ALBUM)
             add(MediaStore.Audio.Media.ALBUM_ID)
             add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.DATE_ADDED)
             add(MediaStore.Audio.Media.TRACK)
             add(MediaStore.Audio.Media.YEAR)
             add(MediaStore.Audio.Media.MIME_TYPE)
@@ -121,6 +124,8 @@ class LocalAudioRepository(private val context: Context) {
                     val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
                     val albumIdCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
                     val durationCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                    val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                    val dateAddedCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
                     val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
                     val yearCol = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
                     val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
@@ -158,6 +163,8 @@ class LocalAudioRepository(private val context: Context) {
                         val albumIdNum = if (albumIdCol >= 0) cursor.getLong(albumIdCol) else 0L
                         val durationMs = if (durationCol >= 0) cursor.getLong(durationCol) else 0L
                         val durationSec = (durationMs.coerceAtLeast(1000L) / 1000L).toInt()
+                        val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol).coerceAtLeast(0L) else 0L
+                        val dateAddedSeconds = if (dateAddedCol >= 0) cursor.getLong(dateAddedCol).coerceAtLeast(0L) else 0L
                         val trackNo = if (trackCol >= 0) (cursor.getInt(trackCol) % 1000).coerceAtLeast(1) else 1
                         val year = if (yearCol >= 0) cursor.getInt(yearCol).coerceAtLeast(0) else 0
                         val mime = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "audio/mpeg" else "audio/mpeg"
@@ -214,6 +221,10 @@ class LocalAudioRepository(private val context: Context) {
                                 kind = MediaKind.TRACK,
                                 mediaUriString = uriString,
                                 isLocalFile = true,
+                                displayName = displayName.ifEmpty { title },
+                                relativePath = relPath.trimEnd('/'),
+                                sizeBytes = sizeBytes,
+                                dateAddedSeconds = dateAddedSeconds,
                             )
                         }
                     }
@@ -222,7 +233,11 @@ class LocalAudioRepository(private val context: Context) {
             if (discoveredTracks.isNotEmpty() || discoveredPodcasts.isNotEmpty()) break
         }
 
-        val albums = discoveredTracks.groupBy { it.albumId }.map { (albId, trs) ->
+        val (hiddenTracks, visibleTracks) = discoveredTracks.partition { track ->
+            track.id in hiddenAudioIds || (track.mediaUriString != null && track.mediaUriString in hiddenAudioIds)
+        }
+
+        val albums = visibleTracks.groupBy { it.albumId }.map { (albId, trs) ->
             val first = trs.first()
             val realAlbumArtUri = trs.firstNotNullOfOrNull { it.artwork.artworkUriString }
             Album(
@@ -240,7 +255,7 @@ class LocalAudioRepository(private val context: Context) {
             )
         }.sortedBy { it.title.lowercase(Locale.US) }
 
-        val artists = discoveredTracks.groupBy { it.artistId }.map { (artId, trs) ->
+        val artists = visibleTracks.groupBy { it.artistId }.map { (artId, trs) ->
             val first = trs.first()
             val realArtistArtUri = trs.firstNotNullOfOrNull { it.artwork.artworkUriString }
             Artist(
@@ -254,7 +269,7 @@ class LocalAudioRepository(private val context: Context) {
             )
         }.sortedBy { it.name.lowercase(Locale.US) }
 
-        val categories = discoveredTracks.groupBy { it.genre }.entries.mapIndexed { idx, (format, trs) ->
+        val categories = visibleTracks.groupBy { it.genre }.entries.mapIndexed { idx, (format, trs) ->
             MusicCategory(
                 id = "cat_${format.lowercase(Locale.US)}",
                 title = format,
@@ -267,7 +282,8 @@ class LocalAudioRepository(private val context: Context) {
         }
 
         LocalAudioScanResult(
-            tracks = discoveredTracks,
+            tracks = visibleTracks,
+            hiddenTracks = hiddenTracks,
             albums = albums,
             artists = artists,
             podcastEpisodes = discoveredPodcasts,

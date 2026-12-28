@@ -20,7 +20,9 @@ import com.example.data.db.AuvoraLibraryRepository
 import com.example.data.db.MediaEntityType
 import com.example.data.db.PlaylistKind
 import com.example.media.AuvoraPlaybackService
+import com.example.model.AccentPalette
 import com.example.model.Album
+import com.example.model.AppearanceMode
 import com.example.model.Artist
 import com.example.model.ArtworkFallbackType
 import com.example.model.ArtworkPreset
@@ -36,6 +38,7 @@ import com.example.model.LibraryTab
 import com.example.model.ListeningHistoryEntry
 import com.example.model.LiveStation
 import com.example.model.MediaKind
+import com.example.model.MediaViewStyle
 import com.example.model.MusicCategory
 import com.example.model.NotificationItem
 import com.example.model.OutputDevice
@@ -48,6 +51,7 @@ import com.example.model.SleepTimerOption
 import com.example.model.Track
 import com.example.model.UserSettings
 import com.example.util.MediaPermissions
+import java.util.Locale
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -104,6 +108,8 @@ data class SonoraUiState(
     val followedArtistIds: Set<String> = emptySet(),
     val hiddenArtistIds: Set<String> = emptySet(),
     val hiddenArtists: List<HiddenArtist> = emptyList(),
+    val hiddenAudioIds: Set<String> = emptySet(),
+    val hiddenTracks: List<Track> = emptyList(),
     val downloadedTrackIds: Set<String> = emptySet(),
     val downloadedAlbumIds: Set<String> = emptySet(),
     val downloadedEpisodeIds: Set<String> = emptySet(),
@@ -177,6 +183,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<SonoraUiState> = _uiState.asStateFlow()
 
     private var latestPrefs = PersistedAudioPrefs()
+    private var allScannedTracks: List<Track> = emptyList()
     private var allScannedArtists: List<Artist> = emptyList()
     private var observerJob: Job? = null
     private var playbackJob: Job? = null
@@ -195,6 +202,8 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private val pendingCreatedPlaylists = mutableMapOf<String, Playlist>()
     private val pendingHiddenArtists = mutableMapOf<String, HiddenArtist?>()
     private var pendingRestoreAllHidden = false
+    private val pendingHiddenAudio = mutableMapOf<String, Boolean>()
+    private var pendingUnhideAllAudio = false
 
     private val supportedSpeeds = listOf(0.8f, 1.0f, 1.25f, 1.5f, 2.0f)
 
@@ -317,6 +326,8 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                         prefs.firstLaunchPermissionsPrompted
                     }
                 }
+                val resolvedHiddenAudioIds = resolvePendingHiddenAudio(prefs.hiddenAudioIds)
+                val hiddenAudioChanged = resolvedHiddenAudioIds != _uiState.value.hiddenAudioIds
                 _uiState.update {
                     it.copy(
                         prefsLoaded = true,
@@ -324,7 +335,11 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                         podcastPositionsSec = resolvedPositions,
                         audioPlaybackSpeed = resolvedSpeed,
                         settings = resolvedSettings,
+                        hiddenAudioIds = resolvedHiddenAudioIds,
                     )
+                }
+                if (hiddenAudioChanged) {
+                    applyHiddenAudioPartition(resolvedHiddenAudioIds)
                 }
                 mediaController?.setPlaybackSpeed(resolvedSpeed)
             }
@@ -497,9 +512,121 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun resolvePendingHiddenAudio(persisted: Set<String>): Set<String> = synchronized(pendingLock) {
+        val merged = if (pendingUnhideAllAudio) {
+            if (persisted.isEmpty()) pendingUnhideAllAudio = false
+            mutableSetOf()
+        } else {
+            persisted.toMutableSet()
+        }
+        val resolved = mutableListOf<String>()
+        pendingHiddenAudio.forEach { (id, shouldHide) ->
+            if ((id in persisted) == shouldHide) {
+                resolved.add(id)
+            } else if (shouldHide) {
+                merged.add(id)
+            } else {
+                merged.remove(id)
+            }
+        }
+        resolved.forEach { pendingHiddenAudio.remove(it) }
+        merged
+    }
+
+    private fun applyHiddenAudioPartition(hiddenIds: Set<String>) {
+        if (allScannedTracks.isEmpty()) {
+            _uiState.update { state ->
+                val combined = (state.tracks + state.hiddenTracks).distinctBy { it.id }
+                if (combined.isEmpty()) {
+                    state.copy(hiddenAudioIds = hiddenIds)
+                } else {
+                    val (hiddenList, visibleList) = combined.partition { tr ->
+                        tr.id in hiddenIds || (tr.mediaUriString != null && tr.mediaUriString in hiddenIds)
+                    }
+                    state.copy(
+                        hiddenAudioIds = hiddenIds,
+                        tracks = visibleList,
+                        localTracks = visibleList,
+                        localAudioCount = visibleList.size,
+                        hiddenTracks = hiddenList,
+                    )
+                }
+            }
+            return
+        }
+        val (hiddenList, visibleList) = allScannedTracks.partition { tr ->
+            tr.id in hiddenIds || (tr.mediaUriString != null && tr.mediaUriString in hiddenIds)
+        }
+        val albums = buildAlbumsFromTracks(visibleList)
+        val artists = buildArtistsFromTracks(visibleList)
+        allScannedArtists = artists
+        val categories = buildCategoriesFromTracks(visibleList)
+        _uiState.update { state ->
+            state.copy(
+                hiddenAudioIds = hiddenIds,
+                tracks = visibleList,
+                localTracks = visibleList,
+                localAudioCount = visibleList.size,
+                hiddenTracks = hiddenList,
+                albums = albums,
+                artists = artists.filterNot { it.id in state.hiddenArtistIds },
+                categories = categories,
+            )
+        }
+    }
+
+    private fun buildAlbumsFromTracks(tracks: List<Track>): List<Album> =
+        tracks.groupBy { it.albumId }.map { (albId, trs) ->
+            val first = trs.first()
+            val realAlbumArtUri = trs.firstNotNullOfOrNull { it.artwork.artworkUriString }
+            Album(
+                id = albId,
+                title = first.albumTitle,
+                artistId = first.artistId,
+                artistName = first.artistName,
+                year = 0,
+                genre = first.genre,
+                trackCount = trs.size,
+                totalMinutes = (trs.sumOf { it.durationSeconds } / 60).coerceAtLeast(1),
+                artwork = ArtworkRef(null, ArtworkPreset.VELVET_PETALS, 0xFF8B35FF, realAlbumArtUri, ArtworkFallbackType.ALBUM),
+                description = "${trs.size} track${if (trs.size == 1) "" else "s"} stored on your phone.",
+                isHiRes = false,
+            )
+        }.sortedBy { it.title.lowercase(Locale.US) }
+
+    private fun buildArtistsFromTracks(tracks: List<Track>): List<Artist> =
+        tracks.groupBy { it.artistId }.map { (artId, trs) ->
+            val first = trs.first()
+            val realArtistArtUri = trs.firstNotNullOfOrNull { it.artwork.artworkUriString }
+            Artist(
+                id = artId,
+                name = first.artistName,
+                genre = first.genre,
+                monthlyListeners = "${trs.size} track${if (trs.size == 1) "" else "s"}",
+                bio = "Discovered on this device.",
+                artwork = ArtworkRef(null, ArtworkPreset.GLASS_ORB, 0xFF8B35FF, realArtistArtUri, ArtworkFallbackType.ARTIST),
+                isVerified = false,
+            )
+        }.sortedBy { it.name.lowercase(Locale.US) }
+
+    private fun buildCategoriesFromTracks(tracks: List<Track>): List<MusicCategory> =
+        tracks.groupBy { it.genre }.entries.mapIndexed { idx, (format, trs) ->
+            MusicCategory(
+                id = "cat_${format.lowercase(Locale.US)}",
+                title = format,
+                subtitle = "Local $format audio files",
+                trackCountLabel = "${trs.size} track${if (trs.size == 1) "" else "s"}",
+                artwork = trs.first().artwork,
+                primaryHex = if (idx % 2 == 0) 0xFF8B35FF else 0xFF6024B8,
+                secondaryHex = 0xFF15101F,
+            )
+        }
+
     private suspend fun performAudioScan() {
         val permStatus = MediaPermissions.evaluateAudioStatus(getApplication())
         if (permStatus != AudioPermissionStatus.GRANTED) {
+            allScannedTracks = emptyList()
+            allScannedArtists = emptyList()
             _uiState.update { state ->
                 val shouldClearCurrent = state.currentTrack?.mediaUriString != null
                 state.copy(
@@ -508,6 +635,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     localAudioCount = 0,
                     localTracks = emptyList(),
                     tracks = emptyList(),
+                    hiddenTracks = emptyList(),
                     albums = emptyList(),
                     artists = emptyList(),
                     podcastEpisodes = emptyList(),
@@ -522,7 +650,9 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         _uiState.update { it.copy(audioPermissionStatus = permStatus, isScanningLocalAudio = true) }
-        val scan = audioRepository.scanLocalAudio()
+        val currentHidden = _uiState.value.hiddenAudioIds
+        val scan = audioRepository.scanLocalAudio(hiddenAudioIds = currentHidden)
+        allScannedTracks = scan.tracks + scan.hiddenTracks
         allScannedArtists = scan.artists
         val realShows = if (scan.podcastEpisodes.isNotEmpty()) {
             listOf(
@@ -545,6 +675,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             val validCurrent = state.currentTrack?.takeIf { cur ->
                 cur.mediaUriString == null ||
                     scan.tracks.any { it.id == cur.id } ||
+                    scan.hiddenTracks.any { it.id == cur.id } ||
                     scan.podcastEpisodes.any { it.id == cur.id }
             }
             state.copy(
@@ -552,6 +683,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 localAudioCount = scan.tracks.size,
                 localTracks = scan.tracks,
                 tracks = scan.tracks,
+                hiddenTracks = scan.hiddenTracks,
                 albums = scan.albums,
                 artists = scan.artists.filterNot { it.id in state.hiddenArtistIds },
                 podcastEpisodes = scan.podcastEpisodes,
@@ -1072,6 +1204,73 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         showBanner("All hidden artists restored")
     }
 
+    /**
+     * App-level hiding only: removes the track from AUVORA's visible library & search views
+     * without deleting, moving, renaming, or modifying the original audio file.
+     */
+    fun hideTrack(track: Track) {
+        val id = track.id
+        synchronized(pendingLock) { pendingHiddenAudio[id] = true }
+        val nextHiddenIds = _uiState.value.hiddenAudioIds + id
+        if (allScannedTracks.none { it.id == id }) {
+            allScannedTracks = allScannedTracks + track
+        }
+        _uiState.update { it.copy(trackForOptionsSheet = null, selectedTrackIds = it.selectedTrackIds - id) }
+        applyHiddenAudioPartition(nextHiddenIds)
+        viewModelScope.launch {
+            audioPrefsStore.hideAudioIds(listOf(id))
+        }
+        showBanner("Hidden \"${track.title}\" in AUVORA (original file kept)")
+    }
+
+    fun hideTracks(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val idSet = ids.toSet()
+        synchronized(pendingLock) { idSet.forEach { pendingHiddenAudio[it] = true } }
+        val nextHiddenIds = _uiState.value.hiddenAudioIds + idSet
+        _uiState.update { it.copy(isMultiSelectMode = false, selectedTrackIds = emptySet()) }
+        applyHiddenAudioPartition(nextHiddenIds)
+        viewModelScope.launch {
+            audioPrefsStore.hideAudioIds(idSet)
+        }
+        showBanner("Hidden ${idSet.size} track${if (idSet.size == 1) "" else "s"} in AUVORA (files kept)")
+    }
+
+    fun unhideTrack(trackId: String) {
+        val restoredTitle = _uiState.value.hiddenTracks.firstOrNull { it.id == trackId }?.title
+        synchronized(pendingLock) { pendingHiddenAudio[trackId] = false }
+        val nextHiddenIds = _uiState.value.hiddenAudioIds - trackId
+        applyHiddenAudioPartition(nextHiddenIds)
+        viewModelScope.launch {
+            audioPrefsStore.unhideAudioIds(listOf(trackId))
+        }
+        showBanner(if (restoredTitle != null) "Unhidden \"$restoredTitle\"" else "Audio file unhidden")
+    }
+
+    fun unhideTracks(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val idSet = ids.toSet()
+        synchronized(pendingLock) { idSet.forEach { pendingHiddenAudio[it] = false } }
+        val nextHiddenIds = _uiState.value.hiddenAudioIds - idSet
+        applyHiddenAudioPartition(nextHiddenIds)
+        viewModelScope.launch {
+            audioPrefsStore.unhideAudioIds(idSet)
+        }
+        showBanner("Unhidden ${idSet.size} audio file${if (idSet.size == 1) "" else "s"}")
+    }
+
+    fun unhideAllAudio() {
+        synchronized(pendingLock) {
+            pendingUnhideAllAudio = true
+            pendingHiddenAudio.clear()
+        }
+        applyHiddenAudioPartition(emptySet())
+        viewModelScope.launch {
+            audioPrefsStore.unhideAllAudio()
+        }
+        showBanner("All hidden audio files restored to library")
+    }
+
     fun toggleDownloadTrack(trackId: String) {
         _uiState.update { state ->
             val removing = trackId in state.downloadedTrackIds
@@ -1264,6 +1463,24 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             audioPrefsStore.saveUserSettings(updated)
         }
+    }
+
+    fun updateThemePreferences(
+        appearanceMode: AppearanceMode = _uiState.value.settings.appearanceMode,
+        mediaViewStyle: MediaViewStyle = _uiState.value.settings.mediaViewStyle,
+        accentPalette: AccentPalette = _uiState.value.settings.accentPalette,
+    ) {
+        updateSettings {
+            it.copy(
+                appearanceMode = appearanceMode,
+                mediaViewStyle = mediaViewStyle,
+                accentPalette = accentPalette,
+            )
+        }
+    }
+
+    fun updateLanguage(languageTag: String) {
+        updateSettings { it.copy(languageTag = languageTag) }
     }
 
     // Sheet/Dialog visibility controllers

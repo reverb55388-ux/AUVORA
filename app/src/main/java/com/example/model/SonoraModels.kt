@@ -58,6 +58,10 @@ data class Track(
     val lyricsSnippet: String = "",
     val mediaUriString: String? = null,
     val isLocalFile: Boolean = false,
+    val displayName: String = "",
+    val relativePath: String = "",
+    val sizeBytes: Long = 0L,
+    val dateAddedSeconds: Long = 0L,
 )
 
 @Immutable
@@ -274,6 +278,105 @@ enum class AudioFilterOption(val label: String) {
     RECENTLY_PLAYED("Recently Played"),
 }
 
+enum class AppearanceMode(val label: String) {
+    DARK("Dark"),
+    LIGHT("Light"),
+    SYSTEM("System"),
+}
+
+enum class MediaViewStyle(val label: String) {
+    SMALL("Small"),
+    LIST("List"),
+    GRID("Grid"),
+}
+
+enum class AccentPalette(
+    val label: String,
+    val primaryHex: Long,
+    val brightHex: Long,
+    val deepHex: Long,
+    val softAccentHex: Long,
+) {
+    VIOLET("Violet", 0xFF8B35FF, 0xFFB45CFF, 0xFF5A1CB8, 0xFFD29EFF),
+    BLUE("Blue", 0xFF2E7CF6, 0xFF60A5FA, 0xFF1D4ED8, 0xFFBFDBFE),
+    GREEN("Green", 0xFF10B981, 0xFF34D399, 0xFF047857, 0xFFA7F3D0),
+    PINK("Pink", 0xFFEC4899, 0xFFF472B6, 0xFFBE185D, 0xFFFBCFE8),
+    ORANGE("Orange", 0xFFF97316, 0xFFFB923C, 0xFFC2410C, 0xFFFED7AA),
+    RED("Red", 0xFFEF4444, 0xFFF87171, 0xFFB91C1C, 0xFFFECACA),
+    CYAN("Cyan", 0xFF06B6D4, 0xFF22D3EE, 0xFF0E7490, 0xFFA5F3FC),
+    LIME("Lime", 0xFF84CC16, 0xFFA3E635, 0xFF4D7C0F, 0xFFD9F99D),
+    INDIGO("Indigo", 0xFF6366F1, 0xFF818CF8, 0xFF4338CA, 0xFFC7D2FE),
+}
+
+@Immutable
+data class AppLanguage(
+    val tag: String,
+    val nativeName: String,
+    val englishName: String,
+    val isRtl: Boolean = false,
+    val isFullTranslation: Boolean = false,
+) {
+    companion object {
+        val ALL: List<AppLanguage> = listOf(
+            AppLanguage(tag = "ar", nativeName = "العربية", englishName = "Arabic", isRtl = true),
+            AppLanguage(tag = "in", nativeName = "Bahasa Indonesia", englishName = "Indonesian"),
+            AppLanguage(tag = "bn", nativeName = "বাংলা", englishName = "Bengali"),
+            AppLanguage(tag = "de", nativeName = "Deutsch", englishName = "German"),
+            AppLanguage(tag = "en", nativeName = "English", englishName = "English", isFullTranslation = true),
+            AppLanguage(tag = "es", nativeName = "Español", englishName = "Spanish"),
+            AppLanguage(tag = "fr", nativeName = "Français", englishName = "French"),
+            AppLanguage(tag = "hi", nativeName = "हिन्दी", englishName = "Hindi"),
+            AppLanguage(tag = "it", nativeName = "Italiano", englishName = "Italian"),
+            AppLanguage(tag = "pt", nativeName = "Português", englishName = "Portuguese"),
+            AppLanguage(tag = "tr", nativeName = "Türkçe", englishName = "Turkish"),
+            AppLanguage(tag = "ur", nativeName = "اردو", englishName = "Urdu", isRtl = true),
+        ).sortedBy { it.englishName.lowercase() }
+
+        fun fromTag(tag: String): AppLanguage {
+            val normalized = when (tag.lowercase()) {
+                "id" -> "in"
+                else -> tag.lowercase()
+            }
+            return ALL.firstOrNull { it.tag.equals(normalized, ignoreCase = true) }
+                ?: ALL.first { it.tag == "en" }
+        }
+    }
+}
+
+enum class HiddenMediaTab(val label: String) {
+    AUDIO("Audio"),
+    VIDEO("Video"),
+}
+
+enum class HiddenAudioCategory(val label: String) {
+    ALL("All"),
+    VOICE_MESSAGES("Voice Messages"),
+    RECORDINGS("Recordings"),
+    OTHERS("Others"),
+}
+
+enum class HiddenSortOption(val label: String) {
+    NAME("Name"),
+    DATE("Date"),
+    SIZE("Size"),
+}
+
+fun Track.hiddenAudioCategory(): HiddenAudioCategory {
+    val path = "$relativePath $displayName $title $albumTitle".lowercase()
+    return when {
+        path.contains("voice") ||
+            path.contains("whatsapp audio") ||
+            path.contains("ptt") ||
+            path.contains("voicenote") ||
+            path.contains("telegram") -> HiddenAudioCategory.VOICE_MESSAGES
+        path.contains("record") ||
+            path.contains("call") ||
+            path.contains("dictaphone") ||
+            path.contains("mic") -> HiddenAudioCategory.RECORDINGS
+        else -> HiddenAudioCategory.OTHERS
+    }
+}
+
 @Immutable
 data class UserSettings(
     val audioQuality: AudioQuality = AudioQuality.HIFI_LOSSLESS,
@@ -285,4 +388,8 @@ data class UserSettings(
     val ambientGlowEnabled: Boolean = true,
     val releaseNotifications: Boolean = true,
     val liveSessionAlerts: Boolean = true,
+    val appearanceMode: AppearanceMode = AppearanceMode.DARK,
+    val mediaViewStyle: MediaViewStyle = MediaViewStyle.LIST,
+    val accentPalette: AccentPalette = AccentPalette.VIOLET,
+    val languageTag: String = "en",
 )

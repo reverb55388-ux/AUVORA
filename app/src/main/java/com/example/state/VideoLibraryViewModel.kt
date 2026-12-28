@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 @Immutable
 data class VideoLibraryUiState(
     val videos: List<LocalVideo> = emptyList(),
+    val hiddenVideos: List<LocalVideo> = emptyList(),
     val videoPlaylists: List<VideoPlaylist> = emptyList(),
     val isLoading: Boolean = false,
     val permissionStatus: VideoPermissionStatus = VideoPermissionStatus.UNKNOWN,
@@ -236,16 +237,18 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                 it.copy(
                     permissionStatus = status,
                     videos = emptyList(),
+                    hiddenVideos = emptyList(),
                     isLoading = false,
                 )
             }
             return
         }
         _uiState.update { it.copy(permissionStatus = status, isLoading = true) }
-        val scanned = repository.scanLocalVideos(hiddenUris = prefs.hiddenUris)
+        val scanned = repository.scanVideosWithHidden(hiddenUris = prefs.hiddenUris)
         _uiState.update {
             it.copy(
-                videos = scanned,
+                videos = scanned.videos,
+                hiddenVideos = scanned.hiddenVideos,
                 isLoading = false,
             )
         }
@@ -399,18 +402,69 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun removeFromLibraryOnly(video: LocalVideo) {
+        val alreadyHidden = _uiState.value.hiddenUris + video.uriString
+        _uiState.update { state ->
+            state.copy(
+                hiddenUris = alreadyHidden,
+                videos = state.videos.filterNot { it.uriString == video.uriString },
+                hiddenVideos = (listOf(video) + state.hiddenVideos.filterNot { it.uriString == video.uriString }),
+                videoForOptionsSheet = null,
+            )
+        }
         viewModelScope.launch {
             prefsStore.hideFromLibrary(video.uriString)
-            _uiState.update { it.copy(videoForOptionsSheet = null) }
-            showMessage("Removed \"${video.title}\" from AUVORA (original file kept)")
         }
+        showMessage("Hidden \"${video.title}\" in AUVORA (original file kept)")
+    }
+
+    fun unhideVideo(uriString: String) {
+        val target = _uiState.value.hiddenVideos.firstOrNull { it.uriString == uriString }
+        _uiState.update { state ->
+            state.copy(
+                hiddenUris = state.hiddenUris - uriString,
+                hiddenVideos = state.hiddenVideos.filterNot { it.uriString == uriString },
+                videos = if (target != null && state.videos.none { it.uriString == uriString }) {
+                    listOf(target) + state.videos
+                } else state.videos,
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.unhideVideo(uriString)
+        }
+        showMessage(if (target != null) "Unhidden \"${target.title}\"" else "Video unhidden")
+    }
+
+    fun unhideVideos(uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        val uriSet = uris.toSet()
+        _uiState.update { state ->
+            val restored = state.hiddenVideos.filter { it.uriString in uriSet }
+            val existingUris = state.videos.map { it.uriString }.toSet()
+            state.copy(
+                hiddenUris = state.hiddenUris - uriSet,
+                hiddenVideos = state.hiddenVideos.filterNot { it.uriString in uriSet },
+                videos = restored.filterNot { it.uriString in existingUris } + state.videos,
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.unhideVideos(uriSet)
+        }
+        showMessage("Unhidden ${uriSet.size} video${if (uriSet.size == 1) "" else "s"}")
     }
 
     fun restoreHiddenVideos() {
+        _uiState.update { state ->
+            val existingUris = state.videos.map { it.uriString }.toSet()
+            state.copy(
+                hiddenUris = emptySet(),
+                videos = state.hiddenVideos.filterNot { it.uriString in existingUris } + state.videos,
+                hiddenVideos = emptyList(),
+            )
+        }
         viewModelScope.launch {
             prefsStore.restoreHiddenVideos()
-            showMessage("Restored hidden videos to library")
         }
+        showMessage("All hidden videos restored to library")
     }
 
     fun clearVideoHistory() {

@@ -163,7 +163,7 @@ fun VideoLibraryScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(MaterialTheme.colorScheme.background)
             .sonoraRadialGlow(enabled = ambientGlowEnabled, centerFractionY = 0.16f, alpha = 0.28f)
             .testTag("video_library_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 24.dp),
@@ -1015,7 +1015,7 @@ private fun VideoOptionsSheet(
             )
             VideoSheetRow(
                 icon = Icons.Filled.DeleteSweep,
-                label = "Remove from AUVORA Library (keeps file)",
+                label = "Hide in AUVORA (keeps file)",
                 onClick = onRemoveFromLibrary,
             )
         }

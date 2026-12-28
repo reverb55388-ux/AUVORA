@@ -36,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -78,8 +80,10 @@ import com.example.ui.screens.ArtistsScreen
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.FavoritesScreen
+import com.example.ui.screens.HiddenFilesScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LanguageScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LiveMusicScreen
 import com.example.ui.screens.MusicScreen
@@ -92,16 +96,12 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
+import com.example.ui.screens.ThemeScreen
 import com.example.ui.screens.VideoLibraryScreen
 import com.example.ui.screens.VideoPlayerScreen
-import com.example.ui.theme.CharcoalBase
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.SpaceGroteskFamily
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletPrimary
+import com.example.ui.theme.AuvoraIsDark
+import com.example.ui.theme.AuvoraTheme
+import com.example.ui.theme.auvoraString
 import com.example.util.MediaPermissions
 
 object SonoraRoutes {
@@ -125,6 +125,9 @@ object SonoraRoutes {
     const val HISTORY = "history"
     const val SETTINGS = "settings"
     const val ABOUT = "about"
+    const val THEME = "theme"
+    const val HIDDEN_FILES = "hidden_files"
+    const val LANGUAGE = "language"
     const val PLAYER = "player"
     const val VIDEOS = "videos"
     const val VIDEO_PLAYER = "video_player"
@@ -168,10 +171,28 @@ fun SonoraApp(
         }
     }
 
-    if (state.showSplash) {
-        SplashScreen(onFinished = viewModel::dismissSplash)
-        return
-    }
+    AuvoraTheme(
+        appearanceMode = state.settings.appearanceMode,
+        accentPalette = state.settings.accentPalette,
+        languageTag = state.settings.languageTag,
+    ) {
+        val isDark = AuvoraIsDark
+        val view = LocalView.current
+        DisposableEffect(view, isDark) {
+            val window = (context as? android.app.Activity)?.window
+            if (window != null) {
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = !isDark
+                    isAppearanceLightNavigationBars = !isDark
+                }
+            }
+            onDispose {}
+        }
+
+        if (state.showSplash) {
+            SplashScreen(onFinished = viewModel::dismissSplash)
+            return@AuvoraTheme
+        }
 
     if (state.prefsLoaded &&
         !state.firstLaunchPermissionsPrompted &&
@@ -185,7 +206,7 @@ fun SonoraApp(
                 viewModel.markFirstLaunchPermissionsPrompted()
             },
         )
-        return
+        return@AuvoraTheme
     }
 
     val openPermissionSettings: () -> Unit = { MediaPermissions.openAppPermissionSettings(context) }
@@ -215,6 +236,9 @@ fun SonoraApp(
 
     val moreMenuCallbacks = remember(currentRoute, navController) {
         SonoraMoreMenuCallbacks(
+            onTheme = { navController.navigate(SonoraRoutes.THEME) },
+            onHiddenFiles = { navController.navigate(SonoraRoutes.HIDDEN_FILES) },
+            onLanguage = { navController.navigate(SonoraRoutes.LANGUAGE) },
             onScanRefresh = {
                 refreshAllMedia()
                 viewModel.showBanner("Scanning local music & videos")
@@ -235,10 +259,11 @@ fun SonoraApp(
         )
     }
 
+    val cs = MaterialTheme.colorScheme
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack),
+            .background(cs.background),
     ) {
         val useNavigationRail = maxWidth >= 720.dp
         val contentBottomPadding = if (isPlayerScreen) 0.dp else if (useNavigationRail) 84.dp else 148.dp
@@ -246,11 +271,11 @@ fun SonoraApp(
         Row(modifier = Modifier.fillMaxSize()) {
             if (useNavigationRail && !isPlayerScreen) {
                 NavigationRail(
-                    containerColor = CharcoalBase,
-                    contentColor = TextPrimary,
+                    containerColor = cs.surfaceContainerLow,
+                    contentColor = cs.onSurface,
                     modifier = Modifier
                         .fillMaxHeight()
-                        .border(0.5.dp, GlassStroke.copy(alpha = 0.5f))
+                        .border(0.5.dp, cs.outline.copy(alpha = 0.5f))
                         .windowInsetsPadding(WindowInsets.statusBars),
                 ) {
                     Spacer(modifier = Modifier.height(16.dp))
@@ -258,22 +283,23 @@ fun SonoraApp(
                     Spacer(modifier = Modifier.height(24.dp))
                     MainNavTab.entries.forEach { tab ->
                         val selected = currentRoute == tab.route
+                        val tabLabel = auvoraString(tab.labelRes)
                         NavigationRailItem(
                             selected = selected,
                             onClick = { navigateTopTab(tab) },
                             icon = {
                                 Icon(
                                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label,
+                                    contentDescription = tabLabel,
                                 )
                             },
-                            label = { Text(tab.label) },
+                            label = { Text(tabLabel) },
                             colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = VioletBright,
-                                selectedTextColor = VioletBright,
-                                indicatorColor = VioletPrimary.copy(alpha = 0.2f),
-                                unselectedIconColor = TextSecondary,
-                                unselectedTextColor = TextSecondary,
+                                selectedIconColor = cs.primary,
+                                selectedTextColor = cs.primary,
+                                indicatorColor = cs.primary.copy(alpha = 0.2f),
+                                unselectedIconColor = cs.onSurfaceVariant,
+                                unselectedTextColor = cs.onSurfaceVariant,
                             ),
                         )
                     }
@@ -675,6 +701,59 @@ fun SonoraApp(
                         )
                     }
 
+                    composable(SonoraRoutes.THEME) {
+                        ThemeScreen(
+                            appearanceMode = state.settings.appearanceMode,
+                            mediaViewStyle = state.settings.mediaViewStyle,
+                            accentPalette = state.settings.accentPalette,
+                            ambientGlowEnabled = state.settings.ambientGlowEnabled,
+                            bottomPadding = contentBottomPadding,
+                            onBackClick = { navController.popBackStack() },
+                            onSelectAppearanceMode = { mode ->
+                                viewModel.updateThemePreferences(appearanceMode = mode)
+                            },
+                            onSelectViewStyle = { style ->
+                                viewModel.updateThemePreferences(mediaViewStyle = style)
+                            },
+                            onSelectAccentPalette = { palette ->
+                                viewModel.updateThemePreferences(accentPalette = palette)
+                            },
+                            onSaveChanges = {
+                                viewModel.showBanner("Theme saved")
+                                navController.popBackStack()
+                            },
+                        )
+                    }
+
+                    composable(SonoraRoutes.HIDDEN_FILES) {
+                        HiddenFilesScreen(
+                            hiddenTracks = state.hiddenTracks,
+                            hiddenVideos = videoState.hiddenVideos,
+                            ambientGlowEnabled = state.settings.ambientGlowEnabled,
+                            bottomPadding = contentBottomPadding,
+                            onBackClick = { navController.popBackStack() },
+                            onUnhideTrack = viewModel::unhideTrack,
+                            onUnhideTracks = viewModel::unhideTracks,
+                            onUnhideAllAudio = viewModel::unhideAllAudio,
+                            onUnhideVideo = videoViewModel::unhideVideo,
+                            onUnhideVideos = videoViewModel::unhideVideos,
+                            onUnhideAllVideos = videoViewModel::restoreHiddenVideos,
+                        )
+                    }
+
+                    composable(SonoraRoutes.LANGUAGE) {
+                        LanguageScreen(
+                            selectedLanguageTag = state.settings.languageTag,
+                            ambientGlowEnabled = state.settings.ambientGlowEnabled,
+                            bottomPadding = contentBottomPadding,
+                            onBackClick = { navController.popBackStack() },
+                            onSelectLanguage = { lang ->
+                                viewModel.updateLanguage(lang.tag)
+                                viewModel.showBanner("Language: ${lang.englishName}")
+                            },
+                        )
+                    }
+
                     composable(SonoraRoutes.PLAYER) {
                         val activeTrack = state.currentTrack
                         if (activeTrack == null) {
@@ -858,6 +937,7 @@ fun SonoraApp(
                 onViewAlbum = { navController.navigate(SonoraRoutes.albumDetail(track.albumId)) },
                 onViewArtist = { navController.navigate(SonoraRoutes.artistDetail(track.artistId)) },
                 onShare = { viewModel.showBanner("Shared \"${track.title}\" by ${track.artistName}") },
+                onHideTrack = { viewModel.hideTrack(track) },
             )
         }
 
@@ -953,5 +1033,6 @@ fun SonoraApp(
                 onDismiss = { showBatchPlaylistDialog = false },
             )
         }
+    }
     }
 }

@@ -107,7 +107,7 @@ fun LibraryScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(MaterialTheme.colorScheme.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.14f, alpha = 0.2f)
             .testTag("library_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 16.dp),

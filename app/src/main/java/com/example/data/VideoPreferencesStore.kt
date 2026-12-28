@@ -104,6 +104,21 @@ class VideoPreferencesStore(context: Context) {
         }
     }
 
+    suspend fun unhideVideo(uriString: String) {
+        dataStore.edit { prefs ->
+            val hidden = prefs[Keys.HIDDEN] ?: emptySet()
+            prefs[Keys.HIDDEN] = hidden - uriString
+        }
+    }
+
+    suspend fun unhideVideos(uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        dataStore.edit { prefs ->
+            val hidden = prefs[Keys.HIDDEN] ?: emptySet()
+            prefs[Keys.HIDDEN] = hidden - uris.toSet()
+        }
+    }
+
     suspend fun addPickedUris(uris: List<String>) {
         if (uris.isEmpty()) return
         dataStore.edit { prefs ->
