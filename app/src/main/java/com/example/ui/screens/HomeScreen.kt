@@ -59,6 +59,7 @@ import com.example.state.SonoraUiState
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
+import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.GlassStroke
 import com.example.ui.theme.LavenderAccent
@@ -94,6 +95,7 @@ fun HomeScreen(
     onTrackClick: (String) -> Unit,
     onRefreshMedia: () -> Unit,
     onOpenPermissionSettings: () -> Unit = {},
+    moreMenuCallbacks: SonoraMoreMenuCallbacks? = null,
 ) {
 
     LazyColumn(
@@ -109,6 +111,7 @@ fun HomeScreen(
                 unreadNotifications = state.unreadNotificationCount,
                 onSearchClick = onSearchClick,
                 onNotificationsClick = onNotificationsClick,
+                moreMenuCallbacks = moreMenuCallbacks,
             )
         }
 
@@ -264,12 +267,51 @@ fun HomeScreen(
                                     else "No selected videos • Partial access"
                                 localVideoCount > 0 ->
                                     "$localVideoCount video${if (localVideoCount == 1) "" else "s"} found on device"
-                                else -> "No video files found."
+                                else -> "No video files found"
                             },
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LavenderAccent)
+                }
+            }
+        }
+
+        // Recently Played section from real listening history
+        val recentTracks = state.history.mapNotNull { entry ->
+            state.tracks.firstOrNull { it.id == entry.trackId }
+        }.distinctBy { it.id }.take(5)
+        if (recentTracks.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(22.dp))
+                SectionHeader(
+                    title = "Recently Played",
+                    actionLabel = "See All",
+                    onActionClick = { moreMenuCallbacks?.onRecentlyPlayed?.invoke() ?: onMusicClick() },
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(recentTracks, key = { "home_recent_${it.id}" }) { track ->
+                        Column(
+                            modifier = Modifier
+                                .width(116.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onTrackClick(track.id) },
+                        ) {
+                            SonoraArtwork(
+                                artwork = track.artwork,
+                                contentDescription = track.title,
+                                cornerRadius = 14.dp,
+                                modifier = Modifier.size(116.dp),
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(track.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artistName, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
@@ -281,7 +323,7 @@ fun HomeScreen(
                 val audioDenied = state.audioPermissionStatus == AudioPermissionStatus.DENIED
                 SonoraEmptyState(
                     icon = Icons.Filled.MusicNote,
-                    title = if (audioDenied) "Audio Access Turned Off" else "No music files found.",
+                    title = if (audioDenied) "Audio Access Turned Off" else "No music files found",
                     subtitle = if (audioDenied) {
                         "Open Android Settings to allow audio access so AUVORA can load music stored on your phone."
                     } else {

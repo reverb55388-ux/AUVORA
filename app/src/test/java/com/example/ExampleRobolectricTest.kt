@@ -16,10 +16,13 @@ import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.db.AuvoraDatabase
 import com.example.data.db.AuvoraLibraryRepository
+import com.example.media.AuvoraPlaybackService
 import com.example.model.Artist
 import com.example.model.ArtworkFallbackType
 import com.example.model.ArtworkPreset
 import com.example.model.ArtworkRef
+import com.example.model.AudioFilterOption
+import com.example.model.AudioSortOption
 import com.example.model.HiddenArtist
 import com.example.ui.components.toFallbackDrawableRes
 import com.example.model.AudioPermissionStatus
@@ -222,7 +225,7 @@ class ExampleRobolectricTest {
         // Onboarding skipped automatically when permissions are already granted
         assertTrue(composeRule.onAllNodesWithTag("permission_onboarding_screen").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("home_permission_banner").fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithText("No music files found.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("No music files found").performScrollTo().assertIsDisplayed()
 
         // Video Library: no Allow Access, no Update Access, no Open Settings
         composeRule.onNodeWithTag("home_local_videos_card").performScrollTo().performClick()
@@ -230,8 +233,8 @@ class ExampleRobolectricTest {
         assertTrue(composeRule.onAllNodesWithTag("grant_video_permission_button").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("video_update_access_action").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("video_open_settings_button").fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithText("No video files found.").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("sub_topbar_back").performClick()
+        composeRule.onNodeWithText("No video files found").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_home").performClick()
         composeRule.waitForIdle()
 
         // Music Library tab: no Open Settings button or Allow Audio Access button
@@ -487,13 +490,21 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         assertEquals(VideoLibraryFilter.PLAYLISTS, videoVm.uiState.value.selectedFilter)
         composeRule.onNodeWithTag("new_video_playlist_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("sub_topbar_back").performClick()
+        composeRule.onNodeWithTag("nav_home").performClick()
         composeRule.waitForIdle()
 
-        // Navigate to Explore
-        composeRule.onNodeWithTag("nav_explore").performClick()
+        // Verify EXACT 5 bottom navigation tabs and NO Explore tab
+        composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_video").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_music").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_library").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_profile").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("nav_explore").fetchSemanticsNodes().isEmpty())
+
+        // Navigate to Music tab
+        composeRule.onNodeWithTag("nav_music").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("explore_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("music_screen").assertIsDisplayed()
 
         // Navigate to Library & verify Music tab uses Open Settings (NO Allow Audio Access / manual picker button)
         composeRule.onNodeWithTag("nav_library").performClick()
@@ -553,11 +564,14 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `artist remove button shows exact dialog cancels hides and restores cleanly`() {
+    fun `artist cards never show X button while follow and hidden restore still work`() {
         val artistOne = unitTestArtist(id = "art_1", name = "Local Artist One")
         val artistTwo = unitTestArtist(id = "art_2", name = "Local Artist Two")
         val allArtists = listOf(artistOne, artistTwo)
-        var hidden by mutableStateOf<List<HiddenArtist>>(emptyList())
+        var followed by mutableStateOf<Set<String>>(emptySet())
+        var hidden by mutableStateOf(
+            listOf(HiddenArtist(id = "art_hidden", name = "Previously Hidden Artist", hiddenAtMs = 1L))
+        )
 
         composeRule.setContent {
             AuvoraTheme {
@@ -565,15 +579,15 @@ class ExampleRobolectricTest {
                 ArtistsScreen(
                     state = SonoraUiState(
                         artists = allArtists.filterNot { it.id in hiddenIds },
+                        followedArtistIds = followed,
                         hiddenArtists = hidden,
                         hiddenArtistIds = hiddenIds,
                     ),
                     bottomPadding = 0.dp,
                     onBackClick = {},
                     onArtistClick = {},
-                    onToggleFollow = {},
-                    onHideArtist = { target ->
-                        hidden = hidden + HiddenArtist(id = target.id, name = target.name, hiddenAtMs = 1L)
+                    onToggleFollow = { id ->
+                        followed = if (id in followed) followed - id else followed + id
                     },
                     onRestoreArtist = { id ->
                         hidden = hidden.filterNot { it.id == id }
@@ -586,77 +600,31 @@ class ExampleRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // Every artist card displays a remove (X) icon button
+        // Strictly NO X (remove) button on any artist card
         composeRule.onNodeWithTag("artist_card_art_1").assertIsDisplayed()
-        composeRule.onNodeWithTag("artist_remove_button_art_1").assertIsDisplayed()
         composeRule.onNodeWithTag("artist_card_art_2").assertIsDisplayed()
-        composeRule.onNodeWithTag("artist_remove_button_art_2").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("artist_remove_button_art_1").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("artist_remove_button_art_2").fetchSemanticsNodes().isEmpty())
 
-        // Tapping X shows exact confirmation dialog copy
-        composeRule.onNodeWithTag("artist_remove_button_art_1").performClick()
+        // Hidden artists banner still allows restoring previously persisted hidden artists
+        composeRule.onNodeWithTag("hidden_artists_banner").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Remove Artist?").assertIsDisplayed()
-        composeRule.onNodeWithText(
-            "This artist will be hidden from your AUVORA library. Original music and video files will not be deleted."
-        ).assertIsDisplayed()
-        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
-        composeRule.onNodeWithText("Remove").assertIsDisplayed()
-
-        // Cancel keeps the artist visible
-        composeRule.onNodeWithTag("artist_remove_cancel_button").performClick()
+        composeRule.onNodeWithTag("restore_artist_art_hidden").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("artist_card_art_1").assertIsDisplayed()
         assertTrue(hidden.isEmpty())
-
-        // Remove hides the card and shows hidden artists restore banner
-        composeRule.onNodeWithTag("artist_remove_button_art_1").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("artist_remove_confirm_button").performClick()
-        composeRule.waitForIdle()
-        assertTrue(composeRule.onAllNodesWithTag("artist_card_art_1").fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithTag("artist_card_art_2").assertIsDisplayed()
-        composeRule.onNodeWithTag("hidden_artists_banner").assertIsDisplayed()
-        composeRule.onNodeWithText("1 hidden artist").assertIsDisplayed()
-
-        // Restore individual artist via Hidden Artists dialog
-        composeRule.onNodeWithTag("hidden_artists_banner").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("restore_artist_art_1").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("artist_card_art_1").assertIsDisplayed()
-        assertTrue(hidden.isEmpty())
-
-        // Hiding all artists shows empty state with Restore Hidden Artists action
-        composeRule.onNodeWithTag("artist_remove_button_art_1").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("artist_remove_confirm_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("artist_remove_button_art_2").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("artist_remove_confirm_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("All Artists Hidden").assertIsDisplayed()
-        composeRule.onNodeWithTag("restore_all_artists_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("artist_card_art_1").assertIsDisplayed()
-        composeRule.onNodeWithTag("artist_card_art_2").assertIsDisplayed()
     }
 
     @Test
-    fun `explore screen artist card supports follow toggle and remove confirmation dialog`() {
+    fun `explore screen artist card has no X button and supports follow toggle`() {
         val artist = unitTestArtist(id = "art_exp_1", name = "Explore Artist")
         var followed by mutableStateOf(false)
-        var hidden by mutableStateOf<List<HiddenArtist>>(emptyList())
 
         composeRule.setContent {
             AuvoraTheme {
-                val hiddenIds = hidden.map { it.id }.toSet()
                 ExploreScreen(
                     state = SonoraUiState(
-                        artists = listOf(artist).filterNot { it.id in hiddenIds },
+                        artists = listOf(artist),
                         followedArtistIds = if (followed) setOf(artist.id) else emptySet(),
-                        hiddenArtists = hidden,
-                        hiddenArtistIds = hiddenIds,
                     ),
                     localVideoCount = 0,
                     bottomPadding = 0.dp,
@@ -673,27 +641,113 @@ class ExampleRobolectricTest {
                     onLocalVideosClick = {},
                     onRefreshMedia = {},
                     onToggleFollowArtist = { followed = !followed },
-                    onHideArtist = { target ->
-                        hidden = hidden + HiddenArtist(id = target.id, name = target.name, hiddenAtMs = 1L)
-                    },
                 )
             }
         }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("explore_artist_card_art_exp_1").performScrollTo().assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("explore_artist_remove_button_art_exp_1").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithText("Follow").performClick()
         composeRule.waitForIdle()
         assertTrue(followed)
         composeRule.onNodeWithText("Following").assertIsDisplayed()
+    }
 
-        composeRule.onNodeWithTag("explore_artist_remove_button_art_exp_1").performClick()
+    @Test
+    fun `top bar three dot menu lists all eight functional actions and mini player X hides bar without stopping playback`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_MEDIA_VIDEO,
+        )
+        MediaPermissions.refresh(app)
+        val vm = SonoraViewModel(app)
+        val videoVm = VideoLibraryViewModel(app)
+        vm.dismissSplash()
+        val track = unitTestTrack(id = "mini_x_track", title = "Background Song")
+        vm.playTrack(track, listOf(track))
+        vm.toggleFavoriteTrack(track.id)
+        vm.createPlaylist("Keep Safe Mix", "Untouched")
+
+        composeRule.setContent {
+            AuvoraTheme {
+                SonoraApp(viewModel = vm, videoViewModel = videoVm)
+            }
+        }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Remove Artist?").assertIsDisplayed()
-        composeRule.onNodeWithTag("artist_remove_confirm_button").performClick()
+
+        // Verify Mini Player is displayed with X button at far right while playing
+        composeRule.onNodeWithTag("mini_player").assertIsDisplayed()
+        composeRule.onNodeWithTag("mini_player_close_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        assertTrue(composeRule.onAllNodesWithTag("explore_artist_card_art_exp_1").fetchSemanticsNodes().isEmpty())
-        assertEquals(listOf("art_exp_1"), hidden.map { it.id })
+
+        // Mini Player bar is hidden ONLY — playback, track, favorites & playlists stay intact!
+        assertTrue(composeRule.onAllNodesWithTag("mini_player").fetchSemanticsNodes().isEmpty())
+        assertTrue(vm.uiState.value.isMiniPlayerHidden)
+        assertTrue(vm.uiState.value.isPlaying)
+        assertEquals("mini_x_track", vm.uiState.value.currentTrack?.id)
+        assertTrue("mini_x_track" in vm.uiState.value.favoriteTrackIds)
+        assertTrue(vm.uiState.value.playlists.any { it.title == "Keep Safe Mix" })
+
+        // Starting another playback session restores Mini Player visibility
+        vm.playTrack(track, listOf(track))
+        composeRule.waitForIdle()
+        assertFalse(vm.uiState.value.isMiniPlayerHidden)
+        composeRule.onNodeWithTag("mini_player").assertIsDisplayed()
+
+        // Verify all 8 Three-dot More Options menu items appear and trigger real actions
+        composeRule.onNodeWithTag("topbar_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_scan_refresh").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_sort_arrange").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_filter_media").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_select_multiple").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_recently_played").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_favorites").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_settings").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_about").assertIsDisplayed()
+
+        // Sort & Arrange changes sort option
+        composeRule.onNodeWithTag("menu_sort_arrange").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sort_audio_title_asc").performClick()
+        composeRule.waitForIdle()
+        assertEquals(AudioSortOption.TITLE_ASC, vm.uiState.value.audioSortOption)
+
+        // Filter Media changes filter option
+        composeRule.onNodeWithTag("topbar_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_filter_media").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("filter_audio_favorites").performClick()
+        composeRule.waitForIdle()
+        assertEquals(AudioFilterOption.FAVORITES, vm.uiState.value.audioFilterOption)
+
+        // Select Multiple navigates to Music tab and activates multi-select bar
+        composeRule.onNodeWithTag("topbar_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_select_multiple").performClick()
+        composeRule.waitForIdle()
+        assertTrue(vm.uiState.value.isMultiSelectMode)
+        composeRule.onNodeWithTag("music_multi_select_bar").assertIsDisplayed()
+
+        // Recently Played, Favorites, Settings, About navigate to real screens
+        composeRule.onNodeWithTag("topbar_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_favorites").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sub_topbar_back").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("topbar_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_about").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("about_screen").assertIsDisplayed()
+
+        // Playback service exposes explicit Stop custom command action
+        assertTrue(AuvoraPlaybackService.ACTION_STOP_PLAYBACK.isNotBlank())
     }
 
     @Test

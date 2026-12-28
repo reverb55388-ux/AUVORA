@@ -64,6 +64,7 @@ import com.example.model.UserSettings
 import com.example.state.SonoraUiState
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraBrandTopBar
+import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.GlassStroke
@@ -97,6 +98,8 @@ fun ProfileScreen(
     onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenAbout: () -> Unit,
+    onToggleAmbientGlow: (Boolean) -> Unit = {},
+    moreMenuCallbacks: SonoraMoreMenuCallbacks? = null,
 ) {
     LazyColumn(
         modifier = Modifier
@@ -111,6 +114,7 @@ fun ProfileScreen(
                 unreadNotifications = state.unreadNotificationCount,
                 onSearchClick = onSearchClick,
                 onNotificationsClick = onNotificationsClick,
+                moreMenuCallbacks = moreMenuCallbacks,
             )
         }
 
@@ -241,6 +245,14 @@ fun ProfileScreen(
                     subtitle = state.sleepTimerOption.label,
                     onClick = onOpenSleepTimer,
                     modifier = Modifier.testTag("profile_sleep_timer_row"),
+                )
+                ProfileMenuRow(
+                    icon = Icons.Filled.HighQuality,
+                    iconTint = VioletBright,
+                    title = "Theme",
+                    subtitle = if (state.settings.ambientGlowEnabled) "Dark • Ambient Violet Glow" else "Pure Dark Obsidian",
+                    onClick = { onToggleAmbientGlow(!state.settings.ambientGlowEnabled) },
+                    modifier = Modifier.testTag("profile_theme_row"),
                 )
                 ProfileMenuRow(
                     icon = Icons.Filled.Settings,

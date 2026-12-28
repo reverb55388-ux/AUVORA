@@ -28,23 +28,36 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -52,6 +65,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,10 +119,22 @@ enum class MainNavTab(
     val testTag: String,
 ) {
     HOME("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-    EXPLORE("explore", "Explore", Icons.Filled.Explore, Icons.Outlined.Explore, "nav_explore"),
+    VIDEO("video", "Video", Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, "nav_video"),
+    MUSIC("music", "Music", Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
     LIBRARY("library", "Library", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_library"),
     PROFILE("profile", "Profile", Icons.Filled.Person, Icons.Outlined.Person, "nav_profile"),
 }
+
+data class SonoraMoreMenuCallbacks(
+    val onScanRefresh: () -> Unit = {},
+    val onSortAndArrange: () -> Unit = {},
+    val onFilterMedia: () -> Unit = {},
+    val onSelectMultiple: () -> Unit = {},
+    val onRecentlyPlayed: () -> Unit = {},
+    val onFavorites: () -> Unit = {},
+    val onSettings: () -> Unit = {},
+    val onAbout: () -> Unit = {},
+)
 
 @Composable
 fun Modifier.sonoraRadialGlow(
@@ -202,7 +231,10 @@ fun SonoraBrandTopBar(
     onSearchClick: () -> Unit,
     onNotificationsClick: () -> Unit,
     modifier: Modifier = Modifier,
+    moreMenuCallbacks: SonoraMoreMenuCallbacks? = null,
 ) {
+    var moreMenuExpanded by remember { mutableStateOf(false) }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -213,7 +245,9 @@ fun SonoraBrandTopBar(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.testTag("auvora_brand_logo"),
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .testTag("auvora_brand_logo"),
         ) {
             AuvoraLogoMark(modifier = Modifier.size(34.dp))
             Spacer(modifier = Modifier.width(10.dp))
@@ -252,6 +286,7 @@ fun SonoraBrandTopBar(
                         }
                     },
                     style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
                 )
                 Text(
                     text = "Your Sound. Your Screen.",
@@ -260,6 +295,8 @@ fun SonoraBrandTopBar(
                         color = TextSecondary,
                         letterSpacing = 0.4.sp,
                     ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -273,7 +310,7 @@ fun SonoraBrandTopBar(
                     imageVector = Icons.Filled.Search,
                     contentDescription = stringResource(R.string.cd_search),
                     tint = TextPrimary,
-                    modifier = Modifier.size(23.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
             Box {
@@ -285,7 +322,7 @@ fun SonoraBrandTopBar(
                         imageVector = if (unreadNotifications > 0) Icons.Filled.Notifications else Icons.Outlined.Notifications,
                         contentDescription = stringResource(R.string.cd_notifications),
                         tint = TextPrimary,
-                        modifier = Modifier.size(23.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
                 if (unreadNotifications > 0) {
@@ -300,8 +337,132 @@ fun SonoraBrandTopBar(
                     )
                 }
             }
+            if (moreMenuCallbacks != null) {
+                Box {
+                    IconButton(
+                        onClick = { moreMenuExpanded = true },
+                        modifier = Modifier.testTag("topbar_more_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = stringResource(R.string.cd_more_options),
+                            tint = TextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = moreMenuExpanded,
+                        onDismissRequest = { moreMenuExpanded = false },
+                        containerColor = SurfaceCard,
+                        modifier = Modifier
+                            .border(0.75.dp, GlassStroke.copy(alpha = 0.75f), RoundedCornerShape(12.dp))
+                            .testTag("topbar_more_menu"),
+                    ) {
+                        MoreMenuRow(
+                            icon = Icons.Filled.Refresh,
+                            label = "Scan / Refresh Library",
+                            testTag = "menu_scan_refresh",
+                            onClick = {
+                                moreMenuExpanded = false
+                                moreMenuCallbacks.onScanRefresh()
+                            },
+                        )
+                        MoreMenuRow(
+                            icon = Icons.AutoMirrored.Rounded.Sort,
+                            label = "Sort & Arrange",
+                            testTag = "menu_sort_arrange",
+                            onClick = {
+                                moreMenuExpanded = false
+                                moreMenuCallbacks.onSortAndArrange()
+                            },
+                        )
+                        MoreMenuRow(
+                            icon = Icons.Filled.FilterList,
+                            label = "Filter Media",
+                            testTag = "menu_filter_media",
+                            onClick = {
+                                moreMenuExpanded = false
+                                moreMenuCallbacks.onFilterMedia()
+                            },
+                        )
+                        MoreMenuRow(
+                            icon = Icons.Filled.CheckBox,
+                            label = "Select Multiple",
+                            testTag = "menu_select_multiple",
+                            onClick = {
+                                moreMenuExpanded = false
+                                moreMenuCallbacks.onSelectMultiple()
+                            },
+                        )
+                        MoreMenuRow(
+                            icon = Icons.Filled.History,
+                            label = "Recently Played",
+                            testTag = "menu_recently_played",
+                            onClick = {
+                                moreMenuExpanded = false
+                                moreMenuCallbacks.onRecentlyPlayed()
+                            },
+                        )
+                        MoreMenuRow(
+                            icon = Icons.Filled.Favorite,
+                            label = "Favorites",
+                            testTag = "menu_favorites",
+                            onClick = {
+                                moreMenuExpanded = false
+                                moreMenuCallbacks.onFavorites()
+                            },
+                        )
+                        MoreMenuRow(
+                            icon = Icons.Filled.Settings,
+                            label = "Settings",
+                            testTag = "menu_settings",
+                            onClick = {
+                                moreMenuExpanded = false
+                                moreMenuCallbacks.onSettings()
+                            },
+                        )
+                        MoreMenuRow(
+                            icon = Icons.Filled.Info,
+                            label = "About AUVORA",
+                            testTag = "menu_about",
+                            onClick = {
+                                moreMenuExpanded = false
+                                moreMenuCallbacks.onAbout()
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun MoreMenuRow(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary),
+                maxLines = 1,
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = LavenderAccent,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        onClick = onClick,
+        modifier = Modifier.testTag(testTag),
+    )
 }
 
 @Composable
@@ -393,17 +554,18 @@ fun SonoraBottomNavBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MainNavTab.entries.forEach { tab ->
                 val selected = currentRoute == tab.route
                 Column(
                     modifier = Modifier
+                        .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { onNavigate(tab) }
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
                         .testTag(tab.testTag),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -411,15 +573,18 @@ fun SonoraBottomNavBar(
                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                         contentDescription = tab.label,
                         tint = if (selected) VioletBright else TextSecondary,
-                        modifier = Modifier.size(23.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = tab.label,
                         style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (selected) VioletBright else TextSecondary,
                         ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -435,8 +600,9 @@ fun SonoraMiniPlayer(
     positionSeconds: Int,
     onOpenPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    onToggleFavorite: () -> Unit,
+    onToggleFavorite: () -> Unit = {},
     onNext: () -> Unit,
+    onDismissMiniPlayer: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val progress = if (track.durationSeconds > 0) {
@@ -459,7 +625,7 @@ fun SonoraMiniPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SonoraArtwork(
@@ -468,7 +634,7 @@ fun SonoraMiniPlayer(
                     cornerRadius = 11.dp,
                     modifier = Modifier.size(44.dp),
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (track.kind == MediaKind.LIVE_STREAM) {
@@ -504,17 +670,6 @@ fun SonoraMiniPlayer(
                     )
                 }
                 IconButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.testTag("mini_player_favorite"),
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = stringResource(R.string.cd_favorite),
-                        tint = if (isFavorite) VioletBright else TextSecondary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(
                     onClick = onTogglePlayPause,
                     modifier = Modifier.testTag("mini_player_play_pause"),
                 ) {
@@ -542,6 +697,18 @@ fun SonoraMiniPlayer(
                         contentDescription = stringResource(R.string.cd_next),
                         tint = TextPrimary,
                         modifier = Modifier.size(22.dp),
+                    )
+                }
+                // Close X belongs ONLY on the bottom Mini Player Bar; hides bar without stopping playback.
+                IconButton(
+                    onClick = onDismissMiniPlayer,
+                    modifier = Modifier.testTag("mini_player_close_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.cd_close_mini_player),
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }

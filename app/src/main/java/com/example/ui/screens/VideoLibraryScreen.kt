@@ -90,8 +90,10 @@ import com.example.model.formatFileSize
 import com.example.model.formatVideoDuration
 import com.example.state.VideoLibraryUiState
 import com.example.ui.components.AuvoraFallbackArtworkImage
+import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraFilterPill
+import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.GlassStroke
@@ -139,6 +141,11 @@ fun VideoLibraryScreen(
     onAddVideoToPlaylist: (String, String) -> Unit = { _, _ -> },
     onRemoveVideoFromPlaylist: (String, String) -> Unit = { _, _ -> },
     onDeletePlaylist: (String) -> Unit = {},
+    isTopLevelTab: Boolean = false,
+    unreadNotifications: Int = 0,
+    onSearchClick: () -> Unit = {},
+    onNotificationsClick: () -> Unit = {},
+    moreMenuCallbacks: SonoraMoreMenuCallbacks? = null,
 ) {
     var showSearchBar by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -163,16 +170,25 @@ fun VideoLibraryScreen(
     ) {
         // Header bar
         item {
-            SonoraSubTopBar(
-                title = activePlaylist?.title ?: activeFolder?.name ?: "Local Videos",
-                onBackClick = {
-                    when {
-                        activePlaylist != null -> onSelectPlaylist(null)
-                        activeFolder != null -> onSelectFolder(null)
-                        else -> onBackClick()
-                    }
-                },
-            )
+            if (isTopLevelTab && activePlaylist == null && activeFolder == null) {
+                SonoraBrandTopBar(
+                    unreadNotifications = unreadNotifications,
+                    onSearchClick = onSearchClick,
+                    onNotificationsClick = onNotificationsClick,
+                    moreMenuCallbacks = moreMenuCallbacks,
+                )
+            } else {
+                SonoraSubTopBar(
+                    title = activePlaylist?.title ?: activeFolder?.name ?: "Local Videos",
+                    onBackClick = {
+                        when {
+                            activePlaylist != null -> onSelectPlaylist(null)
+                            activeFolder != null -> onSelectFolder(null)
+                            else -> onBackClick()
+                        }
+                    },
+                )
+            }
         }
 
         // Toolbar Actions: Subtitle count + Search + Sort + Refresh + Import
@@ -403,7 +419,7 @@ fun VideoLibraryScreen(
                     val isDenied = state.permissionStatus == VideoPermissionStatus.DENIED
                     SonoraEmptyState(
                         icon = Icons.Filled.Folder,
-                        title = if (isDenied) "Video Access Turned Off" else "No video files found.",
+                        title = if (isDenied) "Video Access Turned Off" else "No video files found",
                         subtitle = if (isDenied) {
                             "Video permission is turned off. Open Android Settings to allow access to your videos."
                         } else {
@@ -552,7 +568,7 @@ fun VideoLibraryScreen(
                             state.searchQuery.isNotBlank() -> "No Matching Videos"
                             state.selectedFilter == VideoLibraryFilter.FAVORITES -> "No Favorite Videos Yet"
                             state.selectedFilter == VideoLibraryFilter.HISTORY -> "No Video History Yet"
-                            else -> "No video files found."
+                            else -> "No video files found"
                         },
                         subtitle = when {
                             activePlaylist != null -> "Open any local video's ••• menu and tap \"Add to Video Playlist\"."

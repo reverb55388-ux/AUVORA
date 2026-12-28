@@ -83,7 +83,6 @@ fun ExploreScreen(
     onToggleFollowArtist: (String) -> Unit = {},
     onHideArtist: (Artist) -> Unit = {},
 ) {
-    var artistPendingRemoval by remember { mutableStateOf<Artist?>(null) }
     val hasAnyAudioDiscovery = state.categories.isNotEmpty() ||
         state.albums.isNotEmpty() ||
         state.playlists.isNotEmpty() ||
@@ -319,54 +318,30 @@ fun ExploreScreen(
                         .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                         .testTag("explore_artist_card_${artist.id}"),
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 10.dp, top = 12.dp, bottom = 10.dp, end = 44.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SonoraArtwork(
-                                artwork = artist.artwork,
-                                contentDescription = artist.name,
-                                cornerRadius = 26.dp,
-                                fallbackTypeOverride = ArtworkFallbackType.ARTIST,
-                                modifier = Modifier.size(52.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(artist.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(artist.monthlyListeners, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            SonoraFilterPill(
-                                label = if (following) "Following" else "Follow",
-                                selected = following,
-                                onClick = { onToggleFollowArtist(artist.id) },
-                            )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SonoraArtwork(
+                            artwork = artist.artwork,
+                            contentDescription = artist.name,
+                            cornerRadius = 26.dp,
+                            fallbackTypeOverride = ArtworkFallbackType.ARTIST,
+                            modifier = Modifier.size(52.dp),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(artist.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(artist.monthlyListeners, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                         }
-                        IconButton(
-                            onClick = { artistPendingRemoval = artist },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .testTag("explore_artist_remove_button_${artist.id}"),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(VioletPrimary.copy(alpha = 0.22f))
-                                    .border(0.75.dp, VioletBright.copy(alpha = 0.55f), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Close,
-                                    contentDescription = "Remove ${artist.name}",
-                                    tint = LavenderAccent,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                            }
-                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        SonoraFilterPill(
+                            label = if (following) "Following" else "Follow",
+                            selected = following,
+                            onClick = { onToggleFollowArtist(artist.id) },
+                        )
                     }
                 }
             }
@@ -418,15 +393,5 @@ fun ExploreScreen(
                 }
             }
         }
-    }
-
-    artistPendingRemoval?.let { target ->
-        RemoveArtistConfirmDialog(
-            onDismiss = { artistPendingRemoval = null },
-            onConfirmRemove = {
-                onHideArtist(target)
-                artistPendingRemoval = null
-            },
-        )
     }
 }

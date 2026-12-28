@@ -579,7 +579,6 @@ fun ArtistsScreen(
     onRestoreArtist: (String) -> Unit = {},
     onRestoreAllHiddenArtists: () -> Unit = {},
 ) {
-    var artistPendingRemoval by remember { mutableStateOf<Artist?>(null) }
     var showHiddenArtistsDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -661,82 +660,46 @@ fun ArtistsScreen(
                     .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
                     .testTag("artist_card_${artist.id}"),
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp, top = 14.dp, bottom = 12.dp, end = 44.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SonoraArtwork(
-                            artwork = artist.artwork,
-                            contentDescription = artist.name,
-                            cornerRadius = 30.dp,
-                            fallbackTypeOverride = ArtworkFallbackType.ARTIST,
-                            modifier = Modifier.size(60.dp),
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = artist.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                if (artist.isVerified) {
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Icon(Icons.Filled.Verified, contentDescription = null, tint = VioletBright, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                            Text(artist.genre, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(artist.monthlyListeners, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        SonoraFilterPill(
-                            label = if (following) "Following" else "Follow",
-                            selected = following,
-                            onClick = { onToggleFollow(artist.id) },
-                        )
-                    }
-
-                    // Top-right accessible X (remove/hide) button matching AUVORA purple theme
-                    IconButton(
-                        onClick = { artistPendingRemoval = artist },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .testTag("artist_remove_button_${artist.id}"),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(VioletPrimary.copy(alpha = 0.22f))
-                                .border(0.75.dp, VioletBright.copy(alpha = 0.55f), CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "Remove ${artist.name}",
-                                tint = LavenderAccent,
-                                modifier = Modifier.size(14.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SonoraArtwork(
+                        artwork = artist.artwork,
+                        contentDescription = artist.name,
+                        cornerRadius = 30.dp,
+                        fallbackTypeOverride = ArtworkFallbackType.ARTIST,
+                        modifier = Modifier.size(60.dp),
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = artist.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
+                            if (artist.isVerified) {
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Icon(Icons.Filled.Verified, contentDescription = null, tint = VioletBright, modifier = Modifier.size(16.dp))
+                            }
                         }
+                        Text(artist.genre, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(artist.monthlyListeners, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    SonoraFilterPill(
+                        label = if (following) "Following" else "Follow",
+                        selected = following,
+                        onClick = { onToggleFollow(artist.id) },
+                    )
                 }
             }
         }
-    }
-
-    artistPendingRemoval?.let { target ->
-        RemoveArtistConfirmDialog(
-            onDismiss = { artistPendingRemoval = null },
-            onConfirmRemove = {
-                onHideArtist(target)
-                artistPendingRemoval = null
-            },
-        )
     }
 
     if (showHiddenArtistsDialog) {

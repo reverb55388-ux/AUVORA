@@ -25,8 +25,10 @@ import com.example.model.Artist
 import com.example.model.ArtworkFallbackType
 import com.example.model.ArtworkPreset
 import com.example.model.ArtworkRef
+import com.example.model.AudioFilterOption
 import com.example.model.AudioPermissionStatus
 import com.example.model.AudioQuality
+import com.example.model.AudioSortOption
 import com.example.model.EqPreset
 import com.example.model.HeroBanner
 import com.example.model.HiddenArtist
@@ -88,6 +90,7 @@ data class SonoraUiState(
     val currentTrack: Track? = null,
     val queue: List<Track> = emptyList(),
     val isPlaying: Boolean = false,
+    val isMiniPlayerHidden: Boolean = false,
     val positionSeconds: Int = 0,
     val isShuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
@@ -108,6 +111,10 @@ data class SonoraUiState(
 
     // Screen-specific filter & search state
     val selectedLibraryTab: LibraryTab = LibraryTab.MUSIC,
+    val audioSortOption: AudioSortOption = AudioSortOption.RECENT,
+    val audioFilterOption: AudioFilterOption = AudioFilterOption.ALL,
+    val isMultiSelectMode: Boolean = false,
+    val selectedTrackIds: Set<String> = emptySet(),
     val searchQuery: String = "",
     val selectedSearchFilter: SearchFilter = SearchFilter.ALL,
     val recentSearches: List<String> = emptyList(),
@@ -135,6 +142,28 @@ data class SonoraUiState(
     val unreadNotificationCount: Int get() = notifications.count { it.isUnread }
     val selectedOutputDevice: OutputDevice
         get() = outputDevices.firstOrNull { it.id == selectedOutputDeviceId } ?: outputDevices.first()
+
+    val filteredAndSortedTracks: List<Track>
+        get() {
+            val filtered = when (audioFilterOption) {
+                AudioFilterOption.ALL -> tracks
+                AudioFilterOption.WITH_ARTWORK -> tracks.filter {
+                    it.artwork.artworkUriString != null || it.artwork.drawableRes != null
+                }
+                AudioFilterOption.FAVORITES -> tracks.filter { it.id in favoriteTrackIds }
+                AudioFilterOption.RECENTLY_PLAYED -> {
+                    val historyIds = history.map { it.trackId }
+                    historyIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+                }
+            }
+            return when (audioSortOption) {
+                AudioSortOption.RECENT -> filtered
+                AudioSortOption.TITLE_ASC -> filtered.sortedBy { it.title.lowercase() }
+                AudioSortOption.ARTIST_ASC -> filtered.sortedBy { it.artistName.lowercase() }
+                AudioSortOption.ALBUM_ASC -> filtered.sortedBy { it.albumTitle.lowercase() }
+                AudioSortOption.DURATION_DESC -> filtered.sortedByDescending { it.durationSeconds }
+            }
+        }
 }
 
 class SonoraViewModel(application: Application) : AndroidViewModel(application) {
@@ -613,6 +642,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 currentTrack = track,
                 queue = updatedQueue,
                 isPlaying = true,
+                isMiniPlayerHidden = false,
                 positionSeconds = 0,
                 activeLiveStationId = null,
                 activePodcastEpisodeId = null,
@@ -668,6 +698,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 currentTrack = asTrack,
                 queue = listOf(asTrack),
                 isPlaying = true,
+                isMiniPlayerHidden = false,
                 positionSeconds = resumeSec,
                 activeLiveStationId = null,
                 activePodcastEpisodeId = episode.id,
@@ -741,6 +772,101 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             playbackJob?.cancel()
             saveActivePodcastPositionIfAny()
         }
+    }
+
+    /**
+     * Hides ONLY the in-app Mini Player Bar.
+     * Does NOT pause/stop playback, clear the active track, modify collections,
+     * close the app, or remove the Android media notification.
+     */
+    fun dismissMiniPlayer() {
+        _uiState.update { it.copy(isMiniPlayerHidden = true) }
+    }
+
+    fun restoreMiniPlayer() {
+        _uiState.update { it.copy(isMiniPlayerHidden = false) }
+    }
+
+    fun setAudioSortOption(option: AudioSortOption) {
+        _uiState.update { it.copy(audioSortOption = option) }
+        showBanner("Sorted by ${option.label}")
+    }
+
+    fun setAudioFilterOption(option: AudioFilterOption) {
+        _uiState.update { it.copy(audioFilterOption = option) }
+        showBanner("Showing ${option.label}")
+    }
+
+    fun setMultiSelectMode(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                isMultiSelectMode = enabled,
+                selectedTrackIds = if (enabled) it.selectedTrackIds else emptySet(),
+            )
+        }
+    }
+
+    fun toggleTrackSelection(trackId: String) {
+        _uiState.update { state ->
+            val updated = if (trackId in state.selectedTrackIds) {
+                state.selectedTrackIds - trackId
+            } else {
+                state.selectedTrackIds + trackId
+            }
+            state.copy(selectedTrackIds = updated, isMultiSelectMode = true)
+        }
+    }
+
+    fun selectAllFilteredTracks() {
+        _uiState.update { state ->
+            val allIds = state.filteredAndSortedTracks.map { it.id }.toSet()
+            state.copy(selectedTrackIds = allIds, isMultiSelectMode = true)
+        }
+    }
+
+    fun clearTrackSelection() {
+        _uiState.update { it.copy(selectedTrackIds = emptySet(), isMultiSelectMode = false) }
+    }
+
+    fun favoriteSelectedTracks() {
+        val selected = _uiState.value.selectedTrackIds.toList()
+        if (selected.isEmpty()) return
+        val currentlyAllFav = selected.all { it in _uiState.value.favoriteTrackIds }
+        val targetFav = !currentlyAllFav
+        synchronized(pendingLock) {
+            selected.forEach { pendingFavoriteTracks[it] = targetFav }
+        }
+        _uiState.update { state ->
+            val updatedFavs = if (targetFav) {
+                state.favoriteTrackIds + selected
+            } else {
+                state.favoriteTrackIds - selected.toSet()
+            }
+            state.copy(
+                favoriteTrackIds = updatedFavs,
+                isMultiSelectMode = false,
+                selectedTrackIds = emptySet(),
+            )
+        }
+        viewModelScope.launch {
+            selected.forEach { id ->
+                libraryRepository.setFavorite(id, MediaEntityType.TRACK, targetFav)
+            }
+        }
+        showBanner(
+            if (targetFav) "Added ${selected.size} track${if (selected.size == 1) "" else "s"} to Favorites"
+            else "Removed ${selected.size} track${if (selected.size == 1) "" else "s"} from Favorites"
+        )
+    }
+
+    fun addSelectedTracksToPlaylist(playlistId: String) {
+        val selected = _uiState.value.selectedTrackIds.toList()
+        if (selected.isEmpty()) return
+        selected.forEach { trackId ->
+            addTrackToPlaylist(trackId, playlistId)
+        }
+        _uiState.update { it.copy(isMultiSelectMode = false, selectedTrackIds = emptySet()) }
+        showBanner("Added ${selected.size} track${if (selected.size == 1) "" else "s"} to playlist")
     }
 
     fun seekTo(seconds: Int) {

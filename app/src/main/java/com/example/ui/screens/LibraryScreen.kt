@@ -65,6 +65,7 @@ import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraFilterPill
+import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.GlassStroke
 import com.example.ui.theme.LavenderAccent
@@ -99,6 +100,9 @@ fun LibraryScreen(
     loadVideoThumbnail: suspend (LocalVideo) -> Bitmap?,
     onOpenPermissionSettings: () -> Unit = {},
     onRefreshAudioLibrary: () -> Unit = {},
+    onOpenAlbums: () -> Unit = {},
+    onOpenArtists: () -> Unit = {},
+    moreMenuCallbacks: SonoraMoreMenuCallbacks? = null,
 ) {
     LazyColumn(
         modifier = Modifier
@@ -113,7 +117,58 @@ fun LibraryScreen(
                 unreadNotifications = state.unreadNotificationCount,
                 onSearchClick = onSearchClick,
                 onNotificationsClick = onNotificationsClick,
+                moreMenuCallbacks = moreMenuCallbacks,
             )
+        }
+
+        // Quick Collection Shortcuts: Albums, Artists, Playlists, Favorites, Recently Played
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 10.dp),
+            ) {
+                item {
+                    SonoraFilterPill(
+                        label = "Albums (${state.albums.size})",
+                        selected = false,
+                        onClick = onOpenAlbums,
+                        modifier = Modifier.testTag("library_shortcut_albums"),
+                    )
+                }
+                item {
+                    SonoraFilterPill(
+                        label = "Artists (${state.artists.size})",
+                        selected = false,
+                        onClick = onOpenArtists,
+                        modifier = Modifier.testTag("library_shortcut_artists"),
+                    )
+                }
+                item {
+                    SonoraFilterPill(
+                        label = "Playlists (${state.playlists.size})",
+                        selected = false,
+                        onClick = { onSelectTab(LibraryTab.PLAYLISTS) },
+                        modifier = Modifier.testTag("library_shortcut_playlists"),
+                    )
+                }
+                item {
+                    SonoraFilterPill(
+                        label = "Favorites (${state.favoriteTrackIds.size})",
+                        selected = false,
+                        onClick = onOpenFullFavorites,
+                        modifier = Modifier.testTag("library_shortcut_favorites"),
+                    )
+                }
+                item {
+                    SonoraFilterPill(
+                        label = "Recently Played",
+                        selected = false,
+                        onClick = onOpenFullHistory,
+                        modifier = Modifier.testTag("library_shortcut_history"),
+                    )
+                }
+            }
         }
 
         item {
@@ -225,7 +280,7 @@ fun LibraryScreen(
                                                 state.audioPermissionStatus == AudioPermissionStatus.GRANTED && state.localAudioCount > 0 ->
                                                     "${state.localAudioCount} audio file${if (state.localAudioCount == 1) "" else "s"} ready offline"
                                                 state.audioPermissionStatus == AudioPermissionStatus.GRANTED ->
-                                                    "No music files found."
+                                                    "No music files found"
                                                 else ->
                                                     "Audio permission is turned off"
                                             },
@@ -267,7 +322,7 @@ fun LibraryScreen(
                         val audioDenied = state.audioPermissionStatus == AudioPermissionStatus.DENIED
                         SonoraEmptyState(
                             icon = Icons.Filled.MusicNote,
-                            title = if (audioDenied) "Audio Access Turned Off" else "No music files found.",
+                            title = if (audioDenied) "Audio Access Turned Off" else "No music files found",
                             subtitle = if (audioDenied) {
                                 "Open Android Settings to allow audio access and load your music automatically."
                             } else {
@@ -399,7 +454,7 @@ fun LibraryScreen(
                         val videoDenied = videoState.permissionStatus == com.example.model.VideoPermissionStatus.DENIED
                         SonoraEmptyState(
                             icon = Icons.Filled.VideoLibrary,
-                            title = if (videoDenied) "Video Access Turned Off" else "No video files found.",
+                            title = if (videoDenied) "Video Access Turned Off" else "No video files found",
                             subtitle = if (videoDenied) {
                                 "Open Android Settings to allow video access and load videos from your phone."
                             } else {

@@ -259,6 +259,21 @@ enum class SearchFilter(val label: String) {
     PLAYLISTS("Playlists"),
 }
 
+enum class AudioSortOption(val label: String) {
+    RECENT("Recently Added"),
+    TITLE_ASC("Title A–Z"),
+    ARTIST_ASC("Artist A–Z"),
+    ALBUM_ASC("Album A–Z"),
+    DURATION_DESC("Longest Duration"),
+}
+
+enum class AudioFilterOption(val label: String) {
+    ALL("All Audio"),
+    WITH_ARTWORK("With Artwork"),
+    FAVORITES("Favorites"),
+    RECENTLY_PLAYED("Recently Played"),
+}
+
 @Immutable
 data class UserSettings(
     val audioQuality: AudioQuality = AudioQuality.HIFI_LOSSLESS,
