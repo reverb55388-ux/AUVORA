@@ -16,6 +16,7 @@ import android.util.LruCache
 import android.util.Size
 import com.example.model.LocalVideo
 import com.example.model.VideoPermissionStatus
+import com.example.util.ArtworkCache
 import com.example.util.MediaPermissions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -27,7 +28,8 @@ class LocalVideoRepository(private val context: Context) {
 
     private val contentResolver: ContentResolver = context.contentResolver
 
-    private val thumbnailCache = object : LruCache<String, Bitmap>(48) {}
+    private val thumbnailCache = object : LruCache<String, Bitmap>(64) {}
+    private val missingThumbnails = java.util.Collections.synchronizedSet(HashSet<String>())
 
     fun observeMediaStoreChanges(): Flow<Unit> = callbackFlow {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -184,7 +186,13 @@ class LocalVideoRepository(private val context: Context) {
 
     suspend fun loadThumbnail(video: LocalVideo): Bitmap? {
         thumbnailCache.get(video.uriString)?.let { return it }
+        if (video.uriString in missingThumbnails) return null
         return withContext(Dispatchers.IO) {
+            ArtworkCache.getCachedVideoThumbnail(context, video.id)?.let { cached ->
+                thumbnailCache.put(video.uriString, cached)
+                return@withContext cached
+            }
+
             val uri = Uri.parse(video.uriString)
             val bitmap = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -210,6 +218,9 @@ class LocalVideoRepository(private val context: Context) {
 
             if (bitmap != null) {
                 thumbnailCache.put(video.uriString, bitmap)
+                ArtworkCache.saveVideoThumbnail(context, video.id, bitmap)
+            } else {
+                missingThumbnails.add(video.uriString)
             }
             bitmap
         }

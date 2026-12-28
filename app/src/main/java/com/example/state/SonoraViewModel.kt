@@ -22,12 +22,14 @@ import com.example.data.db.PlaylistKind
 import com.example.media.AuvoraPlaybackService
 import com.example.model.Album
 import com.example.model.Artist
+import com.example.model.ArtworkFallbackType
 import com.example.model.ArtworkPreset
 import com.example.model.ArtworkRef
 import com.example.model.AudioPermissionStatus
 import com.example.model.AudioQuality
 import com.example.model.EqPreset
 import com.example.model.HeroBanner
+import com.example.model.HiddenArtist
 import com.example.model.LibraryTab
 import com.example.model.ListeningHistoryEntry
 import com.example.model.LiveStation
@@ -97,6 +99,8 @@ data class SonoraUiState(
     val favoriteAlbumIds: Set<String> = emptySet(),
     val favoriteEpisodeIds: Set<String> = emptySet(),
     val followedArtistIds: Set<String> = emptySet(),
+    val hiddenArtistIds: Set<String> = emptySet(),
+    val hiddenArtists: List<HiddenArtist> = emptyList(),
     val downloadedTrackIds: Set<String> = emptySet(),
     val downloadedAlbumIds: Set<String> = emptySet(),
     val downloadedEpisodeIds: Set<String> = emptySet(),
@@ -144,6 +148,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<SonoraUiState> = _uiState.asStateFlow()
 
     private var latestPrefs = PersistedAudioPrefs()
+    private var allScannedArtists: List<Artist> = emptyList()
     private var observerJob: Job? = null
     private var playbackJob: Job? = null
     private var bannerDismissJob: Job? = null
@@ -253,8 +258,8 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                             .sumOf { it.durationSeconds } / 60
                         val label = "${ids.size} track${if (ids.size == 1) "" else "s"} • $totalMins min"
                         val coverArtwork = ids.firstNotNullOfOrNull { id ->
-                            state.tracks.firstOrNull { it.id == id }?.artwork
-                        } ?: ArtworkRef(null, ArtworkPreset.AURORA_WAVE)
+                            state.tracks.firstOrNull { it.id == id && it.artwork.artworkUriString != null }?.artwork
+                        } ?: ArtworkRef(null, ArtworkPreset.AURORA_WAVE, fallbackType = ArtworkFallbackType.ALBUM)
                         Playlist(
                             id = item.playlist.id,
                             title = item.playlist.title,
@@ -304,6 +309,20 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
+
+        viewModelScope.launch {
+            libraryRepository.hiddenArtistsFlow.collect { rows ->
+                val mapped = rows.map { HiddenArtist(id = it.artistId, name = it.artistName, hiddenAtMs = it.hiddenAtMs) }
+                val hiddenIds = rows.map { it.artistId }.toSet()
+                _uiState.update { state ->
+                    state.copy(
+                        hiddenArtistIds = hiddenIds,
+                        hiddenArtists = mapped,
+                        artists = allScannedArtists.filterNot { it.id in hiddenIds },
+                    )
+                }
+            }
+        }
     }
 
     private fun connectMediaController() {
@@ -349,6 +368,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
         _uiState.update { it.copy(audioPermissionStatus = permStatus, isScanningLocalAudio = true) }
         val scan = audioRepository.scanLocalAudio()
+        allScannedArtists = scan.artists
         val realShows = if (scan.podcastEpisodes.isNotEmpty()) {
             listOf(
                 PodcastShow(
@@ -376,7 +396,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 localTracks = scan.tracks,
                 tracks = scan.tracks,
                 albums = scan.albums,
-                artists = scan.artists,
+                artists = scan.artists.filterNot { it.id in state.hiddenArtistIds },
                 podcastEpisodes = scan.podcastEpisodes,
                 podcastShows = realShows,
                 categories = scan.categories,
@@ -740,6 +760,52 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun hideArtist(artist: Artist) {
+        val nowHiddenIds = _uiState.value.hiddenArtistIds + artist.id
+        val newEntry = HiddenArtist(id = artist.id, name = artist.name, hiddenAtMs = System.currentTimeMillis())
+        _uiState.update { state ->
+            state.copy(
+                hiddenArtistIds = nowHiddenIds,
+                hiddenArtists = (listOf(newEntry) + state.hiddenArtists.filterNot { it.id == artist.id }),
+                artists = state.artists.filterNot { it.id == artist.id },
+            )
+        }
+        viewModelScope.launch {
+            libraryRepository.hideArtist(artist.id, artist.name)
+        }
+        showBanner("Removed \"${artist.name}\" from library (files kept)")
+    }
+
+    fun restoreArtist(artistId: String) {
+        val restoredName = _uiState.value.hiddenArtists.firstOrNull { it.id == artistId }?.name
+        _uiState.update { state ->
+            val updatedIds = state.hiddenArtistIds - artistId
+            state.copy(
+                hiddenArtistIds = updatedIds,
+                hiddenArtists = state.hiddenArtists.filterNot { it.id == artistId },
+                artists = allScannedArtists.filterNot { it.id in updatedIds },
+            )
+        }
+        viewModelScope.launch {
+            libraryRepository.restoreArtist(artistId)
+        }
+        showBanner(if (restoredName != null) "Restored \"$restoredName\"" else "Artist restored")
+    }
+
+    fun restoreAllHiddenArtists() {
+        _uiState.update { state ->
+            state.copy(
+                hiddenArtistIds = emptySet(),
+                hiddenArtists = emptyList(),
+                artists = allScannedArtists,
+            )
+        }
+        viewModelScope.launch {
+            libraryRepository.restoreAllHiddenArtists()
+        }
+        showBanner("All hidden artists restored")
+    }
+
     fun toggleDownloadTrack(trackId: String) {
         _uiState.update { state ->
             val removing = trackId in state.downloadedTrackIds
@@ -798,7 +864,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             description = cleanDesc,
             trackIds = emptyList(),
             totalDurationLabel = "0 tracks • 0 min",
-            artwork = ArtworkRef(null, ArtworkPreset.AURORA_WAVE),
+            artwork = ArtworkRef(null, ArtworkPreset.AURORA_WAVE, fallbackType = ArtworkFallbackType.ALBUM),
             isCurated = false,
             isUserCreated = true,
         )

@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.LocalVideo
 import com.example.model.VideoFolder
 import com.example.model.VideoLibraryFilter
@@ -88,6 +89,7 @@ import com.example.model.VideoSortOption
 import com.example.model.formatFileSize
 import com.example.model.formatVideoDuration
 import com.example.state.VideoLibraryUiState
+import com.example.ui.components.AuvoraFallbackArtworkImage
 import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.SonoraSubTopBar
@@ -653,18 +655,14 @@ fun VideoThumbnailBox(
     video: LocalVideo,
     loadThumbnail: suspend (LocalVideo) -> Bitmap?,
     modifier: Modifier = Modifier,
+    showPlayOverlayOnRealThumbnail: Boolean = false,
 ) {
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = video.uriString) {
         value = loadThumbnail(video)
     }
 
     Box(
-        modifier = modifier
-            .background(
-                Brush.linearGradient(
-                    listOf(VioletDeep.copy(alpha = 0.45f), SurfaceCard, ObsidianBlack)
-                )
-            ),
+        modifier = modifier.background(ObsidianBlack),
         contentAlignment = Alignment.Center,
     ) {
         val currentBitmap = bitmap
@@ -675,12 +673,27 @@ fun VideoThumbnailBox(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (showPlayOverlayOnRealThumbnail) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(ObsidianBlack.copy(alpha = 0.68f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = TextPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         } else {
-            Icon(
-                imageVector = Icons.Filled.Movie,
-                contentDescription = null,
-                tint = LavenderAccent.copy(alpha = 0.7f),
-                modifier = Modifier.size(30.dp),
+            AuvoraFallbackArtworkImage(
+                drawableRes = R.drawable.img_fallback_video,
+                contentDescription = video.title,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
@@ -844,18 +857,9 @@ private fun VideoListCard(
                 VideoThumbnailBox(
                     video = video,
                     loadThumbnail = loadThumbnail,
+                    showPlayOverlayOnRealThumbnail = true,
                     modifier = Modifier.fillMaxSize(),
                 )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(ObsidianBlack.copy(alpha = 0.68f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
-                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -1041,11 +1045,10 @@ private fun VideoPlaylistRowCard(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                        contentDescription = null,
-                        tint = LavenderAccent,
-                        modifier = Modifier.size(28.dp),
+                    AuvoraFallbackArtworkImage(
+                        drawableRes = R.drawable.img_fallback_video,
+                        contentDescription = playlist.title,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }

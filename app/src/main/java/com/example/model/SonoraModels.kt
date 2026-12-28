@@ -18,12 +18,20 @@ enum class ArtworkPreset {
     STUDIO_STAGE,
 }
 
+enum class ArtworkFallbackType {
+    MUSIC,
+    ALBUM,
+    ARTIST,
+    VIDEO,
+}
+
 @Immutable
 data class ArtworkRef(
     @DrawableRes val drawableRes: Int? = null,
     val preset: ArtworkPreset = ArtworkPreset.VELVET_PETALS,
     val accentHex: Long = 0xFF8B35FF,
     val artworkUriString: String? = null,
+    val fallbackType: ArtworkFallbackType = ArtworkFallbackType.MUSIC,
 )
 
 enum class MediaKind {
@@ -76,6 +84,13 @@ data class Artist(
     val bio: String,
     val artwork: ArtworkRef,
     val isVerified: Boolean = true,
+)
+
+@Immutable
+data class HiddenArtist(
+    val id: String,
+    val name: String,
+    val hiddenAtMs: Long = 0L,
 )
 
 @Immutable

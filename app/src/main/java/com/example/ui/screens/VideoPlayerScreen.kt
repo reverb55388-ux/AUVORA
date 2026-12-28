@@ -102,10 +102,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.R
 import com.example.model.LocalVideo
 import com.example.model.VideoResizeMode
 import com.example.model.VideoTrackOption
 import com.example.model.formatVideoDuration
+import com.example.ui.components.AuvoraFallbackArtworkImage
 import com.example.ui.components.SonoraFilterPill
 import com.example.ui.theme.CharcoalBase
 import com.example.ui.theme.GlassStroke
@@ -158,6 +160,7 @@ fun VideoPlayerScreen(
     var playbackSpeed by remember { mutableFloatStateOf(initialSpeed) }
 
     var isPlaying by remember { mutableStateOf(true) }
+    var hasRenderedFirstFrame by remember(video.uriString) { mutableStateOf(false) }
     var currentPositionMs by remember(video.uriString) { mutableLongStateOf(savedPositionMs) }
     var totalDurationMs by remember(video.uriString) { mutableLongStateOf(video.durationMs.coerceAtLeast(1L)) }
     var isScrubbing by remember { mutableStateOf(false) }
@@ -294,6 +297,10 @@ fun VideoPlayerScreen(
                 }
             }
 
+            override fun onRenderedFirstFrame() {
+                hasRenderedFirstFrame = true
+            }
+
             override fun onTracksChanged(tracks: Tracks) {
                 extractTrackOptions(tracks)
             }
@@ -428,6 +435,16 @@ fun VideoPlayerScreen(
             },
             modifier = Modifier.fillMaxSize(),
         )
+
+        if (!hasRenderedFirstFrame) {
+            AuvoraFallbackArtworkImage(
+                drawableRes = R.drawable.img_fallback_video,
+                contentDescription = video.title,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("video_player_fallback_artwork"),
+            )
+        }
 
         // Gesture layer: Tap to toggle HUD, Double-tap left/right to seek -10s/+10s, Vertical swipe left=Brightness, right=Volume
         Row(

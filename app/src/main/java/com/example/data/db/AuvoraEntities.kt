@@ -47,3 +47,10 @@ data class PlaybackHistoryEntity(
     val mediaType: String,
     val playedAtMs: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "hidden_artists")
+data class HiddenArtistEntity(
+    @PrimaryKey val artistId: String,
+    val artistName: String,
+    val hiddenAtMs: Long = System.currentTimeMillis(),
+)

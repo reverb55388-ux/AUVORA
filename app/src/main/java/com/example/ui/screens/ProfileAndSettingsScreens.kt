@@ -41,6 +41,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -317,9 +321,12 @@ fun SettingsScreen(
     onClearHistory: () -> Unit,
     onShowBanner: (String) -> Unit,
     onOpenAbout: () -> Unit,
+    onRestoreArtist: (String) -> Unit = {},
+    onRestoreAllHiddenArtists: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val s = state.settings
+    var showHiddenArtistsDialog by remember { mutableStateOf(false) }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -490,6 +497,31 @@ fun SettingsScreen(
                     }
                 }
                 Surface(
+                    onClick = { showHiddenArtistsDialog = true },
+                    shape = RoundedCornerShape(16.dp),
+                    color = SurfaceCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                        .testTag("settings_hidden_artists_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Hidden Artists", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = if (state.hiddenArtists.isEmpty()) "No hidden artists"
+                                else "${state.hiddenArtists.size} hidden • Tap to restore",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LavenderAccent)
+                    }
+                }
+                Surface(
                     onClick = { MediaPermissions.openAppPermissionSettings(context) },
                     shape = RoundedCornerShape(16.dp),
                     color = SurfaceCard,
@@ -538,6 +570,18 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (showHiddenArtistsDialog) {
+        HiddenArtistsDialog(
+            hiddenArtists = state.hiddenArtists,
+            onRestoreArtist = onRestoreArtist,
+            onRestoreAll = {
+                onRestoreAllHiddenArtists()
+                showHiddenArtistsDialog = false
+            },
+            onDismiss = { showHiddenArtistsDialog = false },
+        )
     }
 }
 

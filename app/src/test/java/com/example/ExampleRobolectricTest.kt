@@ -14,8 +14,14 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.db.AuvoraDatabase
+import com.example.data.db.AuvoraLibraryRepository
+import com.example.model.Artist
+import com.example.model.ArtworkFallbackType
 import com.example.model.ArtworkPreset
 import com.example.model.ArtworkRef
+import com.example.model.HiddenArtist
+import com.example.ui.components.toFallbackDrawableRes
 import com.example.model.AudioPermissionStatus
 import com.example.model.LibraryTab
 import com.example.model.LocalVideo
@@ -29,14 +35,23 @@ import com.example.model.VideoPermissionStatus
 import com.example.model.VideoSortOption
 import com.example.model.formatFileSize
 import com.example.model.formatVideoDuration
+import com.example.state.SonoraUiState
 import com.example.state.SonoraViewModel
 import com.example.state.VideoLibraryUiState
 import com.example.state.VideoLibraryViewModel
 import com.example.ui.SonoraApp
+import com.example.ui.screens.ArtistsScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.VideoLibraryScreen
 import com.example.ui.theme.AuvoraTheme
 import com.example.util.MediaPermissions
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
+import androidx.room.Room
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -280,11 +295,19 @@ class ExampleRobolectricTest {
         vm.toggleFavoriteTrack(track.id)
         assertTrue(track.id in vm.uiState.value.favoriteTrackIds)
 
-        // Playlist creation
+        assertEquals(R.drawable.img_fallback_music, ArtworkFallbackType.MUSIC.toFallbackDrawableRes())
+        assertEquals(R.drawable.img_fallback_album, ArtworkFallbackType.ALBUM.toFallbackDrawableRes())
+        assertEquals(R.drawable.img_fallback_artist, ArtworkFallbackType.ARTIST.toFallbackDrawableRes())
+        assertEquals(R.drawable.img_fallback_video, ArtworkFallbackType.VIDEO.toFallbackDrawableRes())
+
+        // Playlist creation uses ALBUM branded fallback by default
         val initialCount = vm.uiState.value.playlists.size
         vm.createPlaylist("Roadtrip Mix", "Local audio files")
         assertEquals(initialCount + 1, vm.uiState.value.playlists.size)
-        assertEquals("Roadtrip Mix", vm.uiState.value.playlists.first().title)
+        val created = vm.uiState.value.playlists.first()
+        assertEquals("Roadtrip Mix", created.title)
+        assertEquals(ArtworkFallbackType.ALBUM, created.artwork.fallbackType)
+        assertNull(created.artwork.artworkUriString)
     }
 
     @Test
@@ -527,6 +550,180 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("player_collapse_button").performClick()
         composeRule.waitForIdle()
     }
+
+    @Test
+    fun `artist remove button shows exact dialog cancels hides and restores cleanly`() {
+        val artistOne = unitTestArtist(id = "art_1", name = "Local Artist One")
+        val artistTwo = unitTestArtist(id = "art_2", name = "Local Artist Two")
+        val allArtists = listOf(artistOne, artistTwo)
+        var hidden by mutableStateOf<List<HiddenArtist>>(emptyList())
+
+        composeRule.setContent {
+            AuvoraTheme {
+                val hiddenIds = hidden.map { it.id }.toSet()
+                ArtistsScreen(
+                    state = SonoraUiState(
+                        artists = allArtists.filterNot { it.id in hiddenIds },
+                        hiddenArtists = hidden,
+                        hiddenArtistIds = hiddenIds,
+                    ),
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onArtistClick = {},
+                    onToggleFollow = {},
+                    onHideArtist = { target ->
+                        hidden = hidden + HiddenArtist(id = target.id, name = target.name, hiddenAtMs = 1L)
+                    },
+                    onRestoreArtist = { id ->
+                        hidden = hidden.filterNot { it.id == id }
+                    },
+                    onRestoreAllHiddenArtists = {
+                        hidden = emptyList()
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Every artist card displays a remove (X) icon button
+        composeRule.onNodeWithTag("artist_card_art_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("artist_remove_button_art_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("artist_card_art_2").assertIsDisplayed()
+        composeRule.onNodeWithTag("artist_remove_button_art_2").assertIsDisplayed()
+
+        // Tapping X shows exact confirmation dialog copy
+        composeRule.onNodeWithTag("artist_remove_button_art_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Remove Artist?").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "This artist will be hidden from your AUVORA library. Original music and video files will not be deleted."
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
+        composeRule.onNodeWithText("Remove").assertIsDisplayed()
+
+        // Cancel keeps the artist visible
+        composeRule.onNodeWithTag("artist_remove_cancel_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("artist_card_art_1").assertIsDisplayed()
+        assertTrue(hidden.isEmpty())
+
+        // Remove hides the card and shows hidden artists restore banner
+        composeRule.onNodeWithTag("artist_remove_button_art_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("artist_remove_confirm_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("artist_card_art_1").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("artist_card_art_2").assertIsDisplayed()
+        composeRule.onNodeWithTag("hidden_artists_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("1 hidden artist").assertIsDisplayed()
+
+        // Restore individual artist via Hidden Artists dialog
+        composeRule.onNodeWithTag("hidden_artists_banner").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("restore_artist_art_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("artist_card_art_1").assertIsDisplayed()
+        assertTrue(hidden.isEmpty())
+
+        // Hiding all artists shows empty state with Restore Hidden Artists action
+        composeRule.onNodeWithTag("artist_remove_button_art_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("artist_remove_confirm_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("artist_remove_button_art_2").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("artist_remove_confirm_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("All Artists Hidden").assertIsDisplayed()
+        composeRule.onNodeWithTag("restore_all_artists_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("artist_card_art_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("artist_card_art_2").assertIsDisplayed()
+    }
+
+    @Test
+    fun `settings hidden artists row opens restore dialog and restores entries`() {
+        var hidden by mutableStateOf(
+            listOf(HiddenArtist(id = "art_hidden_1", name = "Hidden Local Artist", hiddenAtMs = 10L))
+        )
+
+        composeRule.setContent {
+            AuvoraTheme {
+                SettingsScreen(
+                    state = SonoraUiState(
+                        hiddenArtists = hidden,
+                        hiddenArtistIds = hidden.map { it.id }.toSet(),
+                    ),
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onSelectQuality = {},
+                    onUpdateSettings = {},
+                    onClearHistory = {},
+                    onShowBanner = {},
+                    onOpenAbout = {},
+                    onRestoreArtist = { id -> hidden = hidden.filterNot { it.id == id } },
+                    onRestoreAllHiddenArtists = { hidden = emptyList() },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_hidden_artists_row").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 hidden • Tap to restore").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_hidden_artists_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Hidden Local Artist").assertIsDisplayed()
+        composeRule.onNodeWithTag("restore_artist_art_hidden_1").performClick()
+        composeRule.waitForIdle()
+        assertTrue(hidden.isEmpty())
+    }
+
+    @Test
+    fun `hidden artists persist across Room database reopen and restore cleanly`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "auvora_hidden_artists_test.db"
+        context.deleteDatabase(dbName)
+
+        try {
+            val dbFirstSession = Room.databaseBuilder(context, AuvoraDatabase::class.java, dbName)
+                .addMigrations(AuvoraDatabase.MIGRATION_1_2)
+                .allowMainThreadQueries()
+                .build()
+            val repoFirst = AuvoraLibraryRepository(dbFirstSession.auvoraDao())
+            repoFirst.hideArtist("art_persist_1", "Saved Artist One")
+            repoFirst.hideArtist("art_persist_2", "Saved Artist Two")
+            assertEquals(2, repoFirst.hiddenArtistsFlow.first().size)
+            dbFirstSession.close()
+
+            // Re-open database to simulate app restart
+            val dbRestart = Room.databaseBuilder(context, AuvoraDatabase::class.java, dbName)
+                .addMigrations(AuvoraDatabase.MIGRATION_1_2)
+                .allowMainThreadQueries()
+                .build()
+            val repoRestart = AuvoraLibraryRepository(dbRestart.auvoraDao())
+            val persisted = repoRestart.hiddenArtistsFlow.first()
+            assertEquals(setOf("art_persist_1", "art_persist_2"), persisted.map { it.artistId }.toSet())
+
+            repoRestart.restoreArtist("art_persist_1")
+            assertEquals(listOf("art_persist_2"), repoRestart.hiddenArtistsFlow.first().map { it.artistId })
+
+            repoRestart.restoreAllHiddenArtists()
+            assertTrue(repoRestart.hiddenArtistsFlow.first().isEmpty())
+            dbRestart.close()
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    private fun unitTestArtist(id: String, name: String) = Artist(
+        id = id,
+        name = name,
+        genre = "Local Audio",
+        monthlyListeners = "3 songs on device",
+        bio = "Tracks stored locally on your device.",
+        artwork = ArtworkRef(null, ArtworkPreset.AURORA_WAVE, fallbackType = ArtworkFallbackType.ARTIST),
+        isVerified = false,
+    )
 
     private fun unitTestTrack(id: String, title: String) = Track(
         id = id,

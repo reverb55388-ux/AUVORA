@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import com.example.model.Album
 import com.example.model.Artist
+import com.example.model.ArtworkFallbackType
 import com.example.model.ArtworkPreset
 import com.example.model.ArtworkRef
 import com.example.model.AudioPermissionStatus
@@ -17,6 +18,7 @@ import com.example.model.MediaKind
 import com.example.model.MusicCategory
 import com.example.model.PodcastEpisode
 import com.example.model.Track
+import com.example.util.ArtworkCache
 import com.example.util.MediaPermissions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -64,6 +66,7 @@ class LocalAudioRepository(private val context: Context) {
         val discoveredTracks = mutableListOf<Track>()
         val discoveredPodcasts = mutableListOf<PodcastEpisode>()
         val seenUris = HashSet<String>()
+        val albumArtValidityCache = HashMap<Long, Boolean>()
 
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -162,12 +165,13 @@ class LocalAudioRepository(private val context: Context) {
                         val relPath = if (relPathCol >= 0) cursor.getString(relPathCol).orEmpty() else ""
                         val isPodcastFlag = isPodcastCol >= 0 && cursor.getInt(isPodcastCol) != 0
 
-                        val artUri = if (albumIdNum > 0L) {
-                            ContentUris.withAppendedId(
-                                Uri.parse("content://media/external/audio/albumart"),
-                                albumIdNum,
-                            ).toString()
-                        } else null
+                        val artUri = ArtworkCache.resolveAudioArtworkUri(
+                            context = context,
+                            audioId = id,
+                            mediaUriString = uriString,
+                            albumIdNum = albumIdNum,
+                            albumArtCache = albumArtValidityCache,
+                        )
 
                         val artistId = "local_artist_${artistName.lowercase(Locale.US).hashCode()}"
                         val albumId = "local_album_${albumIdNum}_${albumTitle.lowercase(Locale.US).hashCode()}"
@@ -189,7 +193,7 @@ class LocalAudioRepository(private val context: Context) {
                                 durationMinutes = (durationSec / 60).coerceAtLeast(1),
                                 durationSeconds = durationSec,
                                 publishedLabel = "On Device",
-                                artwork = ArtworkRef(null, ArtworkPreset.PODCAST_ORBIT, 0xFF8B35FF, artUri),
+                                artwork = ArtworkRef(null, ArtworkPreset.PODCAST_ORBIT, 0xFF8B35FF, artUri, ArtworkFallbackType.MUSIC),
                                 chapters = emptyList(),
                                 mediaUriString = uriString,
                                 isLocalFile = true,
@@ -204,7 +208,7 @@ class LocalAudioRepository(private val context: Context) {
                                 albumTitle = albumTitle,
                                 trackNumber = trackNo,
                                 durationSeconds = durationSec,
-                                artwork = ArtworkRef(null, ArtworkPreset.VELVET_PETALS, 0xFF8B35FF, artUri),
+                                artwork = ArtworkRef(null, ArtworkPreset.VELVET_PETALS, 0xFF8B35FF, artUri, ArtworkFallbackType.MUSIC),
                                 genre = formatTag,
                                 bitrateLabel = "$formatTag • Local Device",
                                 kind = MediaKind.TRACK,
@@ -220,6 +224,7 @@ class LocalAudioRepository(private val context: Context) {
 
         val albums = discoveredTracks.groupBy { it.albumId }.map { (albId, trs) ->
             val first = trs.first()
+            val realAlbumArtUri = trs.firstNotNullOfOrNull { it.artwork.artworkUriString }
             Album(
                 id = albId,
                 title = first.albumTitle,
@@ -229,7 +234,7 @@ class LocalAudioRepository(private val context: Context) {
                 genre = first.genre,
                 trackCount = trs.size,
                 totalMinutes = (trs.sumOf { it.durationSeconds } / 60).coerceAtLeast(1),
-                artwork = first.artwork,
+                artwork = ArtworkRef(null, ArtworkPreset.VELVET_PETALS, 0xFF8B35FF, realAlbumArtUri, ArtworkFallbackType.ALBUM),
                 description = "${trs.size} track${if (trs.size == 1) "" else "s"} stored on your phone.",
                 isHiRes = false,
             )
@@ -237,13 +242,14 @@ class LocalAudioRepository(private val context: Context) {
 
         val artists = discoveredTracks.groupBy { it.artistId }.map { (artId, trs) ->
             val first = trs.first()
+            val realArtistArtUri = trs.firstNotNullOfOrNull { it.artwork.artworkUriString }
             Artist(
                 id = artId,
                 name = first.artistName,
                 genre = first.genre,
                 monthlyListeners = "${trs.size} track${if (trs.size == 1) "" else "s"}",
                 bio = "Discovered on this device.",
-                artwork = first.artwork,
+                artwork = ArtworkRef(null, ArtworkPreset.GLASS_ORB, 0xFF8B35FF, realArtistArtUri, ArtworkFallbackType.ARTIST),
                 isVerified = false,
             )
         }.sortedBy { it.name.lowercase(Locale.US) }

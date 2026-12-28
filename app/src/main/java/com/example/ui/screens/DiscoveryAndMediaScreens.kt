@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,10 +32,14 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +47,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.Artist
+import com.example.model.ArtworkFallbackType
 import com.example.model.LocalVideo
 import com.example.model.SearchFilter
 import com.example.model.Track
@@ -103,6 +111,7 @@ fun SearchScreen(
     onTrackMoreClick: (Track) -> Unit,
     localVideos: List<LocalVideo> = emptyList(),
     onVideoClick: (LocalVideo, List<LocalVideo>) -> Unit = { _, _ -> },
+    loadVideoThumbnail: suspend (LocalVideo) -> Bitmap? = { null },
 ) {
     val q = state.searchQuery.trim()
     val matchedTracks = remember(q, state.tracks) {
@@ -306,15 +315,14 @@ fun SearchScreen(
                                 .testTag("search_video_${video.id}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(
+                            VideoThumbnailBox(
+                                video = video,
+                                loadThumbnail = loadVideoThumbnail,
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(VioletPrimary.copy(alpha = 0.22f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Filled.Movie, contentDescription = null, tint = LavenderAccent)
-                            }
+                                    .width(74.dp)
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(12.dp)),
+                            )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(video.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -353,7 +361,13 @@ fun SearchScreen(
                                 .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SonoraArtwork(artist.artwork, artist.name, cornerRadius = 24.dp, modifier = Modifier.size(48.dp))
+                            SonoraArtwork(
+                                artwork = artist.artwork,
+                                contentDescription = artist.name,
+                                cornerRadius = 24.dp,
+                                fallbackTypeOverride = ArtworkFallbackType.ARTIST,
+                                modifier = Modifier.size(48.dp),
+                            )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(artist.name, style = MaterialTheme.typography.titleSmall)
@@ -558,7 +572,13 @@ fun ArtistsScreen(
     onBackClick: () -> Unit,
     onArtistClick: (String) -> Unit,
     onToggleFollow: (String) -> Unit,
+    onHideArtist: (Artist) -> Unit = {},
+    onRestoreArtist: (String) -> Unit = {},
+    onRestoreAllHiddenArtists: () -> Unit = {},
 ) {
+    var artistPendingRemoval by remember { mutableStateOf<Artist?>(null) }
+    var showHiddenArtistsDialog by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -570,15 +590,62 @@ fun ArtistsScreen(
         item {
             SonoraSubTopBar(title = "Artists", onBackClick = onBackClick)
         }
-        if (state.artists.isEmpty()) {
+
+        if (state.hiddenArtists.isNotEmpty()) {
             item {
-                SonoraEmptyState(
-                    icon = Icons.Filled.Search,
-                    title = "No music files found.",
-                    subtitle = "Add music files to your phone and tap Refresh to scan your library.",
-                )
+                Surface(
+                    onClick = { showHiddenArtistsDialog = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = SurfaceElevated,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .border(0.75.dp, GlassStroke, RoundedCornerShape(14.dp))
+                        .testTag("hidden_artists_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${state.hiddenArtists.size} hidden artist${if (state.hiddenArtists.size == 1) "" else "s"}",
+                            style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary),
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Restore, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Restore",
+                                style = MaterialTheme.typography.labelMedium.copy(color = LavenderAccent),
+                            )
+                        }
+                    }
+                }
             }
         }
+
+        if (state.artists.isEmpty()) {
+            item {
+                if (state.hiddenArtists.isNotEmpty()) {
+                    SonoraEmptyState(
+                        icon = Icons.Filled.Restore,
+                        title = "All Artists Hidden",
+                        subtitle = "Original music and video files remain safely on your phone. Restore artists anytime.",
+                        actionLabel = "Restore Hidden Artists",
+                        onActionClick = onRestoreAllHiddenArtists,
+                        actionModifier = Modifier.testTag("restore_all_artists_button"),
+                    )
+                } else {
+                    SonoraEmptyState(
+                        icon = Icons.Filled.Search,
+                        title = "No music files found.",
+                        subtitle = "Add music files to your phone and tap Refresh to scan your library.",
+                    )
+                }
+            }
+        }
+
         items(state.artists, key = { it.id }) { artist ->
             val following = artist.id in state.followedArtistIds
             Surface(
@@ -588,34 +655,198 @@ fun ArtistsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 6.dp)
-                    .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                    .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                    .testTag("artist_card_${artist.id}"),
             ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SonoraArtwork(artist.artwork, artist.name, cornerRadius = 30.dp, modifier = Modifier.size(60.dp))
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(artist.name, style = MaterialTheme.typography.titleMedium)
-                            if (artist.isVerified) {
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Icon(Icons.Filled.Verified, contentDescription = null, tint = VioletBright, modifier = Modifier.size(16.dp))
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, top = 14.dp, bottom = 12.dp, end = 44.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SonoraArtwork(
+                            artwork = artist.artwork,
+                            contentDescription = artist.name,
+                            cornerRadius = 30.dp,
+                            fallbackTypeOverride = ArtworkFallbackType.ARTIST,
+                            modifier = Modifier.size(60.dp),
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = artist.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (artist.isVerified) {
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Icon(Icons.Filled.Verified, contentDescription = null, tint = VioletBright, modifier = Modifier.size(16.dp))
+                                }
                             }
+                            Text(artist.genre, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(artist.monthlyListeners, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                         }
-                        Text(artist.genre, style = MaterialTheme.typography.bodySmall)
-                        Text(artist.monthlyListeners, style = MaterialTheme.typography.labelSmall)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        SonoraFilterPill(
+                            label = if (following) "Following" else "Follow",
+                            selected = following,
+                            onClick = { onToggleFollow(artist.id) },
+                        )
                     }
-                    SonoraFilterPill(
-                        label = if (following) "Following" else "Follow",
-                        selected = following,
-                        onClick = { onToggleFollow(artist.id) },
-                    )
+
+                    // Top-right accessible X (remove/hide) button matching AUVORA purple theme
+                    IconButton(
+                        onClick = { artistPendingRemoval = artist },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .testTag("artist_remove_button_${artist.id}"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(VioletPrimary.copy(alpha = 0.22f))
+                                .border(0.75.dp, VioletBright.copy(alpha = 0.55f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Remove ${artist.name}",
+                                tint = LavenderAccent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+
+    artistPendingRemoval?.let { target ->
+        AlertDialog(
+            onDismissRequest = { artistPendingRemoval = null },
+            containerColor = SurfaceCard,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = {
+                Text("Remove Artist?", style = MaterialTheme.typography.titleLarge)
+            },
+            text = {
+                Text(
+                    "This artist will be hidden from your AUVORA library. Original music and video files will not be deleted.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { artistPendingRemoval = null },
+                    modifier = Modifier.testTag("artist_remove_cancel_button"),
+                ) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onHideArtist(target)
+                        artistPendingRemoval = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = LavenderAccent),
+                    modifier = Modifier.testTag("artist_remove_confirm_button"),
+                ) {
+                    Text("Remove", fontWeight = FontWeight.SemiBold)
+                }
+            },
+        )
+    }
+
+    if (showHiddenArtistsDialog) {
+        HiddenArtistsDialog(
+            hiddenArtists = state.hiddenArtists,
+            onRestoreArtist = { id ->
+                onRestoreArtist(id)
+                if (state.hiddenArtists.size <= 1) showHiddenArtistsDialog = false
+            },
+            onRestoreAll = {
+                onRestoreAllHiddenArtists()
+                showHiddenArtistsDialog = false
+            },
+            onDismiss = { showHiddenArtistsDialog = false },
+        )
+    }
+}
+
+@Composable
+fun HiddenArtistsDialog(
+    hiddenArtists: List<com.example.model.HiddenArtist>,
+    onRestoreArtist: (String) -> Unit,
+    onRestoreAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceCard,
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        title = {
+            Text("Hidden Artists", style = MaterialTheme.typography.titleLarge)
+        },
+        text = {
+            if (hiddenArtists.isEmpty()) {
+                Text("No artists are currently hidden.", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Hidden artists stay on your phone. Restore any entry to show it in AUVORA again.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    HorizontalDivider(color = GlassStroke.copy(alpha = 0.5f))
+                    hiddenArtists.forEach { entry ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = entry.name,
+                                style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = { onRestoreArtist(entry.id) },
+                                modifier = Modifier.testTag("restore_artist_${entry.id}"),
+                            ) {
+                                Text("Restore", color = LavenderAccent)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (hiddenArtists.isNotEmpty()) {
+                TextButton(
+                    onClick = onRestoreAll,
+                    modifier = Modifier.testTag("dialog_restore_all_artists_button"),
+                ) {
+                    Text("Restore All", color = LavenderAccent)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = TextPrimary)
+            }
+        },
+    )
 }
 
 @Composable
@@ -673,6 +904,7 @@ fun ArtistDetailScreen(
                     artwork = artist.artwork,
                     contentDescription = artist.name,
                     cornerRadius = 70.dp,
+                    fallbackTypeOverride = ArtworkFallbackType.ARTIST,
                     modifier = Modifier.size(140.dp),
                 )
                 Spacer(modifier = Modifier.height(14.dp))

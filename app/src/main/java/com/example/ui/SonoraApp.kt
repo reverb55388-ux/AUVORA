@@ -371,6 +371,7 @@ fun SonoraApp(
                                 videoViewModel.prepareVideoPlayback(video, list)
                                 navController.navigate(SonoraRoutes.VIDEO_PLAYER)
                             },
+                            loadVideoThumbnail = videoViewModel::loadThumbnail,
                         )
                     }
 
@@ -395,6 +396,9 @@ fun SonoraApp(
                             onBackClick = { navController.popBackStack() },
                             onArtistClick = { navController.navigate(SonoraRoutes.artistDetail(it)) },
                             onToggleFollow = viewModel::toggleFollowArtist,
+                            onHideArtist = viewModel::hideArtist,
+                            onRestoreArtist = viewModel::restoreArtist,
+                            onRestoreAllHiddenArtists = viewModel::restoreAllHiddenArtists,
                         )
                     }
 
@@ -564,6 +568,8 @@ fun SonoraApp(
                             onClearHistory = viewModel::clearHistory,
                             onShowBanner = viewModel::showBanner,
                             onOpenAbout = { navController.navigate(SonoraRoutes.ABOUT) },
+                            onRestoreArtist = viewModel::restoreArtist,
+                            onRestoreAllHiddenArtists = viewModel::restoreAllHiddenArtists,
                         )
                     }
 

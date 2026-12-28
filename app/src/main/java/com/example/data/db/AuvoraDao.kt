@@ -50,4 +50,16 @@ interface AuvoraDao {
 
     @Query("DELETE FROM playback_history WHERE mediaType = :mediaType")
     suspend fun clearHistoryByType(mediaType: String)
+
+    @Query("SELECT * FROM hidden_artists ORDER BY hiddenAtMs DESC")
+    fun observeHiddenArtists(): Flow<List<HiddenArtistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertHiddenArtist(artist: HiddenArtistEntity)
+
+    @Query("DELETE FROM hidden_artists WHERE artistId = :artistId")
+    suspend fun deleteHiddenArtist(artistId: String)
+
+    @Query("DELETE FROM hidden_artists")
+    suspend fun clearHiddenArtists()
 }

@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.Album
 import com.example.model.Artist
+import com.example.model.ArtworkFallbackType
 import com.example.model.AudioPermissionStatus
 import com.example.model.PodcastEpisode
 import com.example.model.VideoPermissionStatus
@@ -535,6 +536,7 @@ fun TrendingAlbumRowCard(
                 artwork = album.artwork,
                 contentDescription = album.title,
                 cornerRadius = 13.dp,
+                fallbackTypeOverride = ArtworkFallbackType.ALBUM,
                 modifier = Modifier.size(58.dp),
             )
             Spacer(modifier = Modifier.width(14.dp))
@@ -591,6 +593,7 @@ private fun ArtistChipCard(
             artwork = artist.artwork,
             contentDescription = artist.name,
             cornerRadius = 48.dp,
+            fallbackTypeOverride = ArtworkFallbackType.ARTIST,
             modifier = Modifier.size(88.dp),
         )
         Spacer(modifier = Modifier.height(8.dp))

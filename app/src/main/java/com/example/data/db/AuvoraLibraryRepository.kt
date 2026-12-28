@@ -118,4 +118,24 @@ class AuvoraLibraryRepository(private val dao: AuvoraDao) {
     suspend fun clearHistory(mediaType: String) {
         dao.clearHistoryByType(mediaType)
     }
+
+    val hiddenArtistsFlow: Flow<List<HiddenArtistEntity>> = dao.observeHiddenArtists()
+
+    suspend fun hideArtist(artistId: String, artistName: String) {
+        dao.insertHiddenArtist(
+            HiddenArtistEntity(
+                artistId = artistId,
+                artistName = artistName,
+                hiddenAtMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun restoreArtist(artistId: String) {
+        dao.deleteHiddenArtist(artistId)
+    }
+
+    suspend fun restoreAllHiddenArtists() {
+        dao.clearHiddenArtists()
+    }
 }
