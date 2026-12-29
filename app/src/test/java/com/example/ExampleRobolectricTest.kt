@@ -24,6 +24,7 @@ import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
 import com.example.data.AudioPreferencesStore
+import com.example.data.MediaSourceDetector
 import com.example.data.MediaTagOverride
 import com.example.data.MetadataOverridesStore
 import com.example.data.db.AuvoraDatabase
@@ -65,6 +66,8 @@ import com.example.model.AudioPermissionStatus
 import com.example.model.LibraryTab
 import com.example.model.LocalVideo
 import com.example.model.MediaKind
+import com.example.model.MediaSourceFilter
+import com.example.model.MediaSourceType
 import com.example.model.PodcastEpisode
 import com.example.model.RepeatMode
 import com.example.model.Track
@@ -2124,6 +2127,228 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithText("M4A / AAC").assertIsDisplayed()
     }
 
+    @Test
+    fun `media source detector classifies android folder metadata accurately without filename guessing`() {
+        assertEquals(
+            MediaSourceType.WHATSAPP,
+            MediaSourceDetector.detect(
+                relativeDirectoryPath = "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video",
+                bucketDisplayName = "WhatsApp Video",
+            ),
+        )
+        assertEquals(
+            MediaSourceType.TELEGRAM,
+            MediaSourceDetector.detect(
+                relativeDirectoryPath = "Android/media/org.telegram.messenger/Telegram/Telegram Video",
+                bucketDisplayName = "Telegram Video",
+            ),
+        )
+        assertEquals(
+            MediaSourceType.IMO,
+            MediaSourceDetector.detect(
+                relativeDirectoryPath = "imo/imo Video",
+                bucketDisplayName = "imo Video",
+            ),
+        )
+        assertEquals(
+            MediaSourceType.SNAPCHAT,
+            MediaSourceDetector.detect(relativeDirectoryPath = "Snapchat", bucketDisplayName = "Snapchat"),
+        )
+        assertEquals(
+            MediaSourceType.MESSENGER,
+            MediaSourceDetector.detect(relativeDirectoryPath = "Movies/Messenger", bucketDisplayName = "Messenger"),
+        )
+        assertEquals(
+            MediaSourceType.INSTAGRAM,
+            MediaSourceDetector.detect(relativeDirectoryPath = "Movies/Instagram", bucketDisplayName = "Instagram"),
+        )
+        assertEquals(
+            MediaSourceType.TIKTOK,
+            MediaSourceDetector.detect(relativeDirectoryPath = "Movies/TikTok", bucketDisplayName = "TikTok"),
+        )
+        assertEquals(
+            MediaSourceType.SCREEN_RECORDING,
+            MediaSourceDetector.detect(
+                relativeDirectoryPath = "Movies/Screenrecordings",
+                bucketDisplayName = "Screenrecordings",
+            ),
+        )
+        assertEquals(
+            MediaSourceType.CAMERA,
+            MediaSourceDetector.detect(relativeDirectoryPath = "DCIM/Camera", bucketDisplayName = "Camera"),
+        )
+        assertEquals(
+            MediaSourceType.DOWNLOAD,
+            MediaSourceDetector.detect(relativeDirectoryPath = "Download", bucketDisplayName = "Download"),
+        )
+        assertEquals(
+            MediaSourceType.MOVIES,
+            MediaSourceDetector.detect(relativeDirectoryPath = "Movies", bucketDisplayName = "Movies"),
+        )
+        assertEquals(
+            MediaSourceType.INTERNAL_STORAGE,
+            MediaSourceDetector.detect(
+                legacyFilePath = "/storage/emulated/0/my_clip.mp4",
+                volumeName = "external_primary",
+            ),
+        )
+
+        // Filename traps: filename keywords MUST NOT override actual folder location
+        assertEquals(
+            MediaSourceType.DOWNLOAD,
+            MediaSourceDetector.detect(
+                legacyFilePath = "/storage/emulated/0/Download/WhatsApp_funny_video.mp4",
+                bucketDisplayName = "Download",
+            ),
+        )
+        assertEquals(
+            MediaSourceType.OTHER,
+            MediaSourceDetector.detect(
+                legacyFilePath = "/storage/emulated/0/RandomFolder/Telegram_WhatsApp_clip.mp4",
+                bucketDisplayName = "RandomFolder",
+            ),
+        )
+        // Opaque/missing metadata falls back honestly to OTHER (Unknown Source)
+        assertEquals(
+            MediaSourceType.OTHER,
+            MediaSourceDetector.detect(
+                relativeDirectoryPath = null,
+                bucketDisplayName = null,
+                volumeName = null,
+            ),
+        )
+    }
+
+    @Test
+    fun `video library uistate filters by source and searches by source and folder name`() {
+        val waVideo = unitTestVideo(
+            id = 701L,
+            title = "Family Greeting",
+            folderId = "f_wa",
+            folderName = "WhatsApp Video",
+            sourceType = MediaSourceType.WHATSAPP,
+            relativePath = "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video",
+        )
+        val camVideo = unitTestVideo(
+            id = 702L,
+            title = "Sunset Beach",
+            folderId = "f_cam",
+            folderName = "Camera",
+            sourceType = MediaSourceType.CAMERA,
+            relativePath = "DCIM/Camera",
+        )
+        val dlVideo = unitTestVideo(
+            id = 703L,
+            title = "Tutorial Clip",
+            folderId = "f_dl",
+            folderName = "Download",
+            sourceType = MediaSourceType.DOWNLOAD,
+            relativePath = "Download",
+        )
+        val unknownVideo = unitTestVideo(
+            id = 704L,
+            title = "Imported Backup",
+            folderId = "f_misc",
+            folderName = "Vault",
+            sourceType = MediaSourceType.OTHER,
+            relativePath = "Vault",
+        )
+
+        val state = VideoLibraryUiState(
+            videos = listOf(waVideo, camVideo, dlVideo, unknownVideo),
+        )
+
+        assertTrue(MediaSourceFilter.WHATSAPP in state.availableSourceFilters)
+        assertTrue(MediaSourceFilter.OTHER in state.availableSourceFilters)
+        assertEquals(listOf("Family Greeting"), state.copy(selectedSourceFilter = MediaSourceFilter.WHATSAPP).filteredVideos.map { it.title })
+        assertEquals(listOf("Sunset Beach"), state.copy(selectedSourceFilter = MediaSourceFilter.CAMERA).filteredVideos.map { it.title })
+        assertEquals(listOf("Tutorial Clip"), state.copy(selectedSourceFilter = MediaSourceFilter.DOWNLOAD).filteredVideos.map { it.title })
+        assertEquals(listOf("Imported Backup"), state.copy(selectedSourceFilter = MediaSourceFilter.OTHER).filteredVideos.map { it.title })
+
+        // Search by source label matches WhatsApp even if title does not say WhatsApp
+        assertEquals(listOf("Family Greeting"), state.copy(searchQuery = "WhatsApp Video").filteredVideos.map { it.title })
+        assertEquals(listOf("f_cam"), state.copy(searchQuery = "Camera").filteredFolders.map { it.id })
+        assertEquals(listOf("f_wa"), state.copy(searchQuery = "WhatsApp").filteredFolders.map { it.id })
+    }
+
+    @Test
+    fun `video library screen displays source badges in video list and folder source cards in folders tab`() {
+        val waVideo = unitTestVideo(
+            id = 801L,
+            title = "Morning Status",
+            folderId = "f_wa",
+            folderName = "WhatsApp Video",
+            sourceType = MediaSourceType.WHATSAPP,
+            relativePath = "WhatsApp/Media/WhatsApp Video",
+        )
+        val unknownVideo = unitTestVideo(
+            id = 802L,
+            title = "Unclassified Reel",
+            folderId = "f_misc",
+            folderName = "CustomVault",
+            sourceType = MediaSourceType.OTHER,
+            relativePath = "CustomVault",
+        )
+        var currentFilter by mutableStateOf(VideoLibraryFilter.ALL_VIDEOS)
+        var currentSourceFilter by mutableStateOf(MediaSourceFilter.ALL)
+        var clickedFolderId by mutableStateOf<String?>(null)
+
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoLibraryScreen(
+                    state = VideoLibraryUiState(
+                        videos = listOf(waVideo, unknownVideo),
+                        selectedFilter = currentFilter,
+                        selectedSourceFilter = currentSourceFilter,
+                        permissionStatus = VideoPermissionStatus.GRANTED,
+                    ),
+                    ambientGlowEnabled = false,
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onRefreshClick = {},
+                    onSelectFilter = { currentFilter = it },
+                    onSelectSourceFilter = { currentSourceFilter = it },
+                    onSelectFolder = { clickedFolderId = it },
+                    onSelectSort = {},
+                    onSearchQueryChange = {},
+                    onPlayVideo = { _, _ -> },
+                    onToggleFavorite = {},
+                    onOpenOptions = {},
+                    onDismissOptions = {},
+                    onOpenInfoDialog = {},
+                    onDismissInfoDialog = {},
+                    onOpenOriginalLocation = {},
+                    onRemoveFromLibraryOnly = {},
+                    onRestoreHidden = {},
+                    onClearHistory = {},
+                    loadThumbnail = { null },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_source_filter_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_library_screen")
+            .performScrollToNode(hasTestTag("video_item_${waVideo.uriString.hashCode()}"))
+        composeRule.onAllNodesWithText("WhatsApp Video")[0].assertIsDisplayed()
+        composeRule.onNodeWithTag("video_library_screen")
+            .performScrollToNode(hasTestTag("video_item_${unknownVideo.uriString.hashCode()}"))
+        composeRule.onAllNodesWithText("Unknown Source")[0].assertIsDisplayed()
+
+        composeRule.onNodeWithTag("video_library_screen")
+            .performScrollToNode(hasTestTag("video_source_filter_row"))
+        composeRule.onNodeWithTag("video_source_filter_whatsapp").performClick()
+        composeRule.waitForIdle()
+        assertEquals(MediaSourceFilter.WHATSAPP, currentSourceFilter)
+
+        composeRule.onNodeWithTag("video_filter_folders").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_library_screen")
+            .performScrollToNode(hasTestTag("video_folder_f_wa"))
+        composeRule.onNodeWithTag("video_folder_f_wa").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals("f_wa", clickedFolderId)
+    }
+
     private fun unitTestArtist(id: String, name: String) = Artist(
         id = id,
         name = name,
@@ -2176,6 +2401,8 @@ class ExampleRobolectricTest {
         width: Int = 1920,
         height: Int = 1080,
         dateAddedSeconds: Long = 100L,
+        sourceType: MediaSourceType = MediaSourceType.MOVIES,
+        relativePath: String = folderName,
     ) = LocalVideo(
         id = id,
         uriString = "content://media/external/video/media/$id",
@@ -2190,6 +2417,7 @@ class ExampleRobolectricTest {
         mimeType = "video/mp4",
         folderId = folderId,
         folderName = folderName,
-        relativePath = "$folderName/$title.mp4",
+        relativePath = relativePath,
+        sourceType = sourceType,
     )
 }

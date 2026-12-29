@@ -548,6 +548,7 @@ fun SonoraApp(
                                 videoViewModel.refreshLibrary()
                             },
                             onSelectFilter = videoViewModel::selectFilter,
+                            onSelectSourceFilter = videoViewModel::selectSourceFilter,
                             onSelectFolder = videoViewModel::selectFolder,
                             onSelectSort = videoViewModel::selectSortOption,
                             onSearchQueryChange = videoViewModel::updateSearchQuery,
@@ -1299,6 +1300,7 @@ fun SonoraApp(
                                 videoViewModel.refreshLibrary()
                             },
                             onSelectFilter = videoViewModel::selectFilter,
+                            onSelectSourceFilter = videoViewModel::selectSourceFilter,
                             onSelectFolder = videoViewModel::selectFolder,
                             onSelectSort = videoViewModel::selectSortOption,
                             onSearchQueryChange = videoViewModel::updateSearchQuery,

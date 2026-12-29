@@ -77,6 +77,7 @@ import com.example.model.Track
 import com.example.model.formatVideoDuration
 import com.example.state.SonoraUiState
 import com.example.state.formatDuration
+import com.example.ui.components.MediaSourcePill
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraFilterPill
@@ -118,8 +119,13 @@ fun SearchScreen(
         if (q.isEmpty()) emptyList()
         else localVideos.filter {
             it.title.contains(q, ignoreCase = true) ||
+                it.displayName.contains(q, ignoreCase = true) ||
                 it.folderName.contains(q, ignoreCase = true) ||
-                it.resolutionLabel.contains(q, ignoreCase = true)
+                it.resolutionLabel.contains(q, ignoreCase = true) ||
+                it.relativePath.contains(q, ignoreCase = true) ||
+                it.sourceType.folderLabel.contains(q, ignoreCase = true) ||
+                it.sourceType.videoBadgeLabel.contains(q, ignoreCase = true) ||
+                it.sourceType.shortLabel.contains(q, ignoreCase = true)
         }
     }
     val matchedAlbums = remember(q, state.albums) {
@@ -327,6 +333,8 @@ fun SearchScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                MediaSourcePill(sourceType = video.sourceType)
                             }
                             Icon(Icons.Filled.PlayArrow, contentDescription = "Play video", tint = cs.secondary)
                         }

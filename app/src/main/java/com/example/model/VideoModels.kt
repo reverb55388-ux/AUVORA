@@ -3,6 +3,61 @@ package com.example.model
 import androidx.compose.runtime.Immutable
 import java.util.Locale
 
+enum class MediaSourceType(
+    val folderLabel: String,
+    val videoBadgeLabel: String,
+    val shortLabel: String,
+) {
+    WHATSAPP("WhatsApp", "WhatsApp Video", "WhatsApp"),
+    TELEGRAM("Telegram", "Telegram Video", "Telegram"),
+    IMO("IMO", "IMO Video", "IMO"),
+    SNAPCHAT("Snapchat", "Snapchat Video", "Snapchat"),
+    MESSENGER("Messenger", "Messenger Video", "Messenger"),
+    INSTAGRAM("Instagram", "Instagram Video", "Instagram"),
+    TIKTOK("TikTok", "TikTok Video", "TikTok"),
+    SCREEN_RECORDING("Screen Recordings", "Screen Recording", "Screen Rec"),
+    CAMERA("DCIM / Camera", "Camera Video", "Camera"),
+    DOWNLOAD("Download", "Downloaded Video", "Downloaded"),
+    MOVIES("Movies", "Movies Video", "Movies"),
+    INTERNAL_STORAGE("Internal Storage", "Internal Storage", "Internal"),
+    OTHER("Other Folders", "Unknown Source", "Other"),
+}
+
+enum class MediaSourceFilter(
+    val label: String,
+    val sourceType: MediaSourceType?,
+) {
+    ALL("All", null),
+    WHATSAPP("WhatsApp", MediaSourceType.WHATSAPP),
+    TELEGRAM("Telegram", MediaSourceType.TELEGRAM),
+    IMO("IMO", MediaSourceType.IMO),
+    CAMERA("Camera", MediaSourceType.CAMERA),
+    DOWNLOAD("Downloaded", MediaSourceType.DOWNLOAD),
+    SCREEN_RECORDING("Screen Recordings", MediaSourceType.SCREEN_RECORDING),
+    SNAPCHAT("Snapchat", MediaSourceType.SNAPCHAT),
+    MESSENGER("Messenger", MediaSourceType.MESSENGER),
+    INSTAGRAM("Instagram", MediaSourceType.INSTAGRAM),
+    TIKTOK("TikTok", MediaSourceType.TIKTOK),
+    MOVIES("Movies", MediaSourceType.MOVIES),
+    INTERNAL_STORAGE("Internal Storage", MediaSourceType.INTERNAL_STORAGE),
+    OTHER("Other", MediaSourceType.OTHER);
+
+    fun matches(type: MediaSourceType): Boolean = sourceType == null || sourceType == type
+
+    companion object {
+        val coreFilters: List<MediaSourceFilter> = listOf(
+            ALL,
+            WHATSAPP,
+            TELEGRAM,
+            IMO,
+            CAMERA,
+            DOWNLOAD,
+            SCREEN_RECORDING,
+            OTHER,
+        )
+    }
+}
+
 @Immutable
 data class LocalVideo(
     val id: Long,
@@ -22,6 +77,8 @@ data class LocalVideo(
     val isPickedExternally: Boolean = false,
     val customThumbnailUriString: String? = null,
     val description: String = "",
+    val sourceType: MediaSourceType = MediaSourceType.OTHER,
+    val volumeName: String = "",
 ) {
     val formatBadge: String
         get() = when {
@@ -40,6 +97,8 @@ data class VideoFolder(
     val videoCount: Int,
     val totalSizeBytes: Long,
     val coverVideoUri: String,
+    val sourceType: MediaSourceType = MediaSourceType.OTHER,
+    val relativePath: String = "",
 )
 
 @Immutable

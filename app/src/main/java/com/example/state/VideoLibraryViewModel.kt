@@ -15,6 +15,8 @@ import com.example.data.db.AuvoraLibraryRepository
 import com.example.data.db.MediaEntityType
 import com.example.data.db.PlaylistKind
 import com.example.model.LocalVideo
+import com.example.model.MediaSourceFilter
+import com.example.model.MediaSourceType
 import com.example.model.VideoFolder
 import com.example.model.VideoHistoryEntry
 import com.example.model.VideoLibraryFilter
@@ -38,6 +40,7 @@ data class VideoLibraryUiState(
     val isLoading: Boolean = false,
     val permissionStatus: VideoPermissionStatus = VideoPermissionStatus.UNKNOWN,
     val selectedFilter: VideoLibraryFilter = VideoLibraryFilter.ALL_VIDEOS,
+    val selectedSourceFilter: MediaSourceFilter = MediaSourceFilter.ALL,
     val selectedFolderId: String? = null,
     val selectedPlaylistId: String? = null,
     val sortOption: VideoSortOption = VideoSortOption.DATE_ADDED_DESC,
@@ -80,17 +83,66 @@ data class VideoLibraryUiState(
     val recentlyPlayed: List<LocalVideo>
         get() = history.mapNotNull { entry -> videos.firstOrNull { it.uriString == entry.uriString } }
 
+    val availableSourceFilters: List<MediaSourceFilter>
+        get() {
+            val detected = videos.map { it.sourceType }.toSet()
+            val dynamicExtras = listOf(
+                MediaSourceFilter.SNAPCHAT,
+                MediaSourceFilter.MESSENGER,
+                MediaSourceFilter.INSTAGRAM,
+                MediaSourceFilter.TIKTOK,
+                MediaSourceFilter.MOVIES,
+                MediaSourceFilter.INTERNAL_STORAGE,
+            ).filter { it.sourceType in detected || it == selectedSourceFilter }
+
+            return buildList {
+                add(MediaSourceFilter.ALL)
+                add(MediaSourceFilter.WHATSAPP)
+                add(MediaSourceFilter.TELEGRAM)
+                add(MediaSourceFilter.IMO)
+                add(MediaSourceFilter.CAMERA)
+                add(MediaSourceFilter.DOWNLOAD)
+                add(MediaSourceFilter.SCREEN_RECORDING)
+                addAll(dynamicExtras)
+                add(MediaSourceFilter.OTHER)
+            }
+        }
+
     val folders: List<VideoFolder>
         get() = videos.groupBy { it.folderId }.map { (folderId, list) ->
             val first = list.first()
+            val primarySource = list
+                .groupingBy { it.sourceType }
+                .eachCount()
+                .maxByOrNull { it.value }
+                ?.key ?: MediaSourceType.OTHER
             VideoFolder(
                 id = folderId,
                 name = first.folderName,
                 videoCount = list.size,
                 totalSizeBytes = list.sumOf { it.sizeBytes },
                 coverVideoUri = first.uriString,
+                sourceType = primarySource,
+                relativePath = first.relativePath,
             )
         }.sortedByDescending { it.videoCount }
+
+    val filteredFolders: List<VideoFolder>
+        get() {
+            val q = searchQuery.trim()
+            val base = if (selectedSourceFilter == MediaSourceFilter.ALL) {
+                folders
+            } else {
+                folders.filter { selectedSourceFilter.matches(it.sourceType) }
+            }
+            return if (q.isEmpty()) base else base.filter { folder ->
+                folder.name.contains(q, ignoreCase = true) ||
+                    folder.relativePath.contains(q, ignoreCase = true) ||
+                    folder.sourceType.folderLabel.contains(q, ignoreCase = true) ||
+                    folder.sourceType.videoBadgeLabel.contains(q, ignoreCase = true) ||
+                    folder.sourceType.shortLabel.contains(q, ignoreCase = true)
+            }
+        }
 
     val activePlaylist: VideoPlaylist?
         get() = videoPlaylists.firstOrNull { it.id == selectedPlaylistId }
@@ -109,11 +161,22 @@ data class VideoLibraryUiState(
                 else -> videos
             }
 
+            val bySource = if (selectedFolderId == null && selectedPlaylistId == null && selectedSourceFilter != MediaSourceFilter.ALL) {
+                base.filter { selectedSourceFilter.matches(it.sourceType) }
+            } else {
+                base
+            }
+
             val q = searchQuery.trim()
-            val searched = if (q.isEmpty()) base else base.filter {
+            val searched = if (q.isEmpty()) bySource else bySource.filter {
                 it.title.contains(q, ignoreCase = true) ||
+                    it.displayName.contains(q, ignoreCase = true) ||
                     it.folderName.contains(q, ignoreCase = true) ||
-                    it.resolutionLabel.contains(q, ignoreCase = true)
+                    it.resolutionLabel.contains(q, ignoreCase = true) ||
+                    it.relativePath.contains(q, ignoreCase = true) ||
+                    it.sourceType.folderLabel.contains(q, ignoreCase = true) ||
+                    it.sourceType.videoBadgeLabel.contains(q, ignoreCase = true) ||
+                    it.sourceType.shortLabel.contains(q, ignoreCase = true)
             }
 
             return when (sortOption) {
@@ -348,6 +411,10 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                 selectedPlaylistId = if (filter != VideoLibraryFilter.PLAYLISTS) null else it.selectedPlaylistId,
             )
         }
+    }
+
+    fun selectSourceFilter(filter: MediaSourceFilter) {
+        _uiState.update { it.copy(selectedSourceFilter = filter) }
     }
 
     fun selectFolder(folderId: String?) {

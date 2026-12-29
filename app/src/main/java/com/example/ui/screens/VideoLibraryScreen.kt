@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -95,6 +96,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.LocalVideo
+import com.example.model.MediaSourceFilter
+import com.example.model.MediaSourceType
 import com.example.model.MediaViewStyle
 import com.example.model.VideoFolder
 import com.example.model.VideoLibraryFilter
@@ -108,11 +111,15 @@ import com.example.ui.components.AuvoraFallbackArtworkImage
 import com.example.ui.components.BulkActionsBar
 import com.example.ui.components.DeleteMediaConfirmDialog
 import com.example.ui.components.DeleteSingleMediaConfirmDialog
+import com.example.ui.components.MediaSourceFolderArt
+import com.example.ui.components.MediaSourceIconDot
+import com.example.ui.components.MediaSourcePill
 import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.SonoraSubTopBar
+import com.example.ui.components.mediaSourceVisual
 import com.example.ui.components.sonoraRadialGlow
 
 @Composable
@@ -168,6 +175,7 @@ fun VideoLibraryScreen(
     onTogglePinToHome: (LocalVideo) -> Unit = {},
     onDeleteVideo: (LocalVideo) -> Unit = {},
     mediaViewStyle: MediaViewStyle = MediaViewStyle.LIST,
+    onSelectSourceFilter: (MediaSourceFilter) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     var showSearchBar by remember { mutableStateOf(false) }
@@ -328,7 +336,7 @@ fun VideoLibraryScreen(
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Filter videos by title, folder, resolution...", color = cs.onSurfaceVariant) },
+                    placeholder = { Text("Filter videos by title, folder, source, resolution...", color = cs.onSurfaceVariant) },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.primary) },
                     trailingIcon = {
                         if (state.searchQuery.isNotEmpty()) {
@@ -355,7 +363,7 @@ fun VideoLibraryScreen(
             }
         }
 
-        // Filter Chips
+        // Filter Chips + Source Identification Filter Pills
         if (activeFolder == null && activePlaylist == null) {
             item {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -372,7 +380,23 @@ fun VideoLibraryScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                if (state.selectedFilter != VideoLibraryFilter.PLAYLISTS) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.testTag("video_source_filter_row"),
+                    ) {
+                        items(state.availableSourceFilters, key = { it.name }) { sourceFilter ->
+                            MediaSourceFilterChip(
+                                filter = sourceFilter,
+                                selected = state.selectedSourceFilter == sourceFilter,
+                                onClick = { onSelectSourceFilter(sourceFilter) },
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
             }
         }
 
@@ -462,28 +486,54 @@ fun VideoLibraryScreen(
 
         // Folders Tab View
         if (state.selectedFilter == VideoLibraryFilter.FOLDERS && activeFolder == null && activePlaylist == null) {
-            if (state.folders.isEmpty()) {
+            val visibleFolders = state.filteredFolders
+            if (visibleFolders.isEmpty()) {
                 item {
                     val isDenied = state.permissionStatus == VideoPermissionStatus.DENIED
                     SonoraEmptyState(
                         icon = Icons.Filled.Folder,
-                        title = if (isDenied) "Video Access Turned Off" else "No video files found",
-                        subtitle = if (isDenied) {
-                            "Video permission is turned off. Open Android Settings to allow access to your videos."
-                        } else {
-                            "Add video files to your phone and tap Refresh to scan your library."
+                        title = when {
+                            isDenied -> "Video Access Turned Off"
+                            state.folders.isNotEmpty() -> "No Matching Folders"
+                            else -> "No video files found"
                         },
-                        actionLabel = if (isDenied) "Open Settings" else "Refresh Library",
-                        onActionClick = if (isDenied) onOpenPermissionSettings else onRefreshClick,
+                        subtitle = when {
+                            isDenied -> "Video permission is turned off. Open Android Settings to allow access to your videos."
+                            state.folders.isNotEmpty() -> "Try another source filter or clear your search query."
+                            else -> "Add video files to your phone and tap Refresh to scan your library."
+                        },
+                        actionLabel = when {
+                            isDenied -> "Open Settings"
+                            state.folders.isEmpty() -> "Refresh Library"
+                            else -> null
+                        },
+                        onActionClick = when {
+                            isDenied -> onOpenPermissionSettings
+                            state.folders.isEmpty() -> onRefreshClick
+                            else -> null
+                        },
                         actionModifier = if (isDenied) Modifier.testTag("video_open_settings_button") else Modifier,
                     )
                 }
             } else {
-                items(state.folders, key = { it.id }) { folder ->
-                    VideoFolderRow(
-                        folder = folder,
-                        onClick = { onSelectFolder(folder.id) },
-                    )
+                items(visibleFolders.chunked(2), key = { pair -> "fgrid_${pair.joinToString("_") { it.id }}" }) { pair ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        pair.forEach { folder ->
+                            VideoFolderSourceCard(
+                                folder = folder,
+                                onClick = { onSelectFolder(folder.id) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         } else if (state.selectedFilter == VideoLibraryFilter.PLAYLISTS && activePlaylist == null && activeFolder == null) {
@@ -918,7 +968,9 @@ private fun VideoHighlightCard(
             }
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(video.title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(4.dp))
+                MediaSourcePill(sourceType = video.sourceType, compact = true)
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = "${video.folderName} • ${formatFileSize(video.sizeBytes)}",
                     style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
@@ -931,40 +983,144 @@ private fun VideoHighlightCard(
 }
 
 @Composable
-private fun VideoFolderRow(
-    folder: VideoFolder,
+private fun MediaSourceFilterChip(
+    filter: MediaSourceFilter,
+    selected: Boolean,
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val sourceType = filter.sourceType
+    val visual = sourceType?.let(::mediaSourceVisual)
+    val accent = visual?.accentColor ?: cs.primary
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) accent.copy(alpha = 0.24f) else cs.surfaceVariant,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .border(
+                width = if (selected) 1.dp else 0.75.dp,
+                color = if (selected) accent else cs.outline.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(50),
+            )
+            .testTag("video_source_filter_${filter.name.lowercase()}"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (sourceType != null) {
+                MediaSourceIconDot(
+                    sourceType = sourceType,
+                    containerSize = 16.dp,
+                    iconSize = 10.dp,
+                )
+            }
+            Text(
+                text = filter.label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    color = if (selected) cs.onSurface else cs.onSurfaceVariant,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoFolderSourceCard(
+    folder: VideoFolder,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val visual = mediaSourceVisual(folder.sourceType)
+    val showSourceSubLabel = folder.sourceType != MediaSourceType.OTHER &&
+        !folder.name.equals(folder.sourceType.folderLabel, ignoreCase = true)
+
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = cs.surfaceVariant,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 5.dp)
-            .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+        modifier = modifier
+            .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+            .testTag("video_folder_${folder.id}"),
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(50.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(cs.primary.copy(alpha = 0.16f))
-                    .border(0.75.dp, cs.primary.copy(alpha = 0.4f), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .height(74.dp),
             ) {
-                Icon(Icons.Filled.Folder, contentDescription = null, tint = cs.primary, modifier = Modifier.size(26.dp))
+                MediaSourceFolderArt(
+                    sourceType = folder.sourceType,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(cs.primary, visual.accentColor.copy(alpha = 0.9f))
+                            )
+                        )
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = "${folder.videoCount}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(folder.name, style = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface))
-                Text(
-                    "${folder.videoCount} video${if (folder.videoCount == 1) "" else "s"} • ${formatFileSize(folder.totalSizeBytes)}",
-                    style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = folder.name,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            color = cs.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (showSourceSubLabel) {
+                        Text(
+                            text = folder.sourceType.folderLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = visual.accentColor,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = "${folder.videoCount} Video${if (folder.videoCount == 1) "" else "s"} • ${formatFileSize(folder.totalSizeBytes)}",
+                        style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Open ${folder.name}",
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -1038,6 +1194,15 @@ private fun VideoGridCard(
                             .padding(6.dp)
                             .size(22.dp),
                     )
+                } else {
+                    MediaSourceIconDot(
+                        sourceType = video.sourceType,
+                        containerSize = 20.dp,
+                        iconSize = 11.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp),
+                    )
                 }
                 Box(
                     modifier = Modifier
@@ -1077,12 +1242,15 @@ private fun VideoGridCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "${video.folderName} • ${formatFileSize(video.sizeBytes)}",
+                        text = "${video.resolutionLabel} • ${formatFileSize(video.sizeBytes)}",
                         style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    MediaSourcePill(sourceType = video.sourceType, compact = true)
                 }
                 if (isFavorite) {
                     Icon(
@@ -1161,6 +1329,14 @@ private fun VideoListCard(
                     showPlayOverlayOnRealThumbnail = true,
                     modifier = Modifier.fillMaxSize(),
                 )
+                MediaSourceIconDot(
+                    sourceType = video.sourceType,
+                    containerSize = if (compact) 18.dp else 20.dp,
+                    iconSize = if (compact) 10.dp else 11.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp),
+                )
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -1202,16 +1378,20 @@ private fun VideoListCard(
                     style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                     maxLines = 1,
                 )
-                if (!compact) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (savedPositionMs > 1500L) "Resume ${formatVideoDuration(savedPositionMs)} • ${video.folderName}" else video.folderName,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = if (savedPositionMs > 1500L) cs.primary else cs.onSurfaceVariant,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    MediaSourcePill(sourceType = video.sourceType, compact = true)
+                    if (!compact && savedPositionMs > 1500L) {
+                        Text(
+                            text = "Resume ${formatVideoDuration(savedPositionMs)}",
+                            style = MaterialTheme.typography.labelSmall.copy(color = cs.primary),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
@@ -1679,6 +1859,7 @@ private fun VideoInfoDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoPair("File Name", video.displayName)
+                InfoPair("Detected Source", video.sourceType.videoBadgeLabel)
                 InfoPair("Location", video.relativePath)
                 InfoPair("Resolution", video.resolutionLabel)
                 InfoPair("Duration", formatVideoDuration(video.durationMs))

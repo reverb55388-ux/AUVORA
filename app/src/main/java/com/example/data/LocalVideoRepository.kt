@@ -89,12 +89,14 @@ class LocalVideoRepository(private val context: Context) {
             add(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Video.Media.RELATIVE_PATH)
+                add(MediaStore.Video.Media.VOLUME_NAME)
             } else {
                 @Suppress("DEPRECATION")
                 add(MediaStore.Video.Media.DATA)
             }
         }.toTypedArray()
 
+        val folderSourceCache = HashMap<String, com.example.model.MediaSourceType>()
         val sortOrder = "${MediaStore.Video.Media.DATE_ADDED} DESC"
         val queryCollections = buildList {
             add(collection)
@@ -126,8 +128,18 @@ class LocalVideoRepository(private val context: Context) {
                     val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
                     } else {
-                        @Suppress("DEPRECATION")
+                        -1
+                    }
+                    val volumeCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.Video.Media.VOLUME_NAME)
+                    } else {
+                        -1
+                    }
+                    @Suppress("DEPRECATION")
+                    val legacyDataCol = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                         cursor.getColumnIndex(MediaStore.Video.Media.DATA)
+                    } else {
+                        -1
                     }
 
                     if (idCol < 0) return@use
@@ -153,16 +165,32 @@ class LocalVideoRepository(private val context: Context) {
                         val dateAdded = if (dateCol >= 0) cursor.getLong(dateCol).coerceAtLeast(0L) else 0L
                         val mime = (if (mimeCol >= 0) cursor.getString(mimeCol) else null) ?: "video/mp4"
                         val folderId = if (bucketIdCol >= 0) cursor.getString(bucketIdCol) ?: "root" else "root"
-                        val folderName = if (bucketNameCol >= 0) {
-                            cursor.getString(bucketNameCol)?.takeIf { it.isNotBlank() } ?: "Device Storage"
+                        val rawBucketName = if (bucketNameCol >= 0) {
+                            cursor.getString(bucketNameCol)?.takeIf { it.isNotBlank() }
                         } else {
-                            "Device Storage"
+                            null
                         }
-                        val rawPath = if (relPathCol >= 0) cursor.getString(relPathCol) ?: "" else ""
-                        val relativePath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            rawPath.trimEnd('/')
-                        } else {
-                            rawPath.substringBeforeLast('/', "")
+                        val volumeName = if (volumeCol >= 0) cursor.getString(volumeCol).orEmpty() else ""
+                        val rawRelPath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
+                        val rawLegacyPath = if (legacyDataCol >= 0) cursor.getString(legacyDataCol) else null
+                        val normalizedDir = MediaSourceDetector.normalizeDirectoryPath(rawRelPath)
+                            .ifEmpty { MediaSourceDetector.sanitizeLegacyFilePathToDirectory(rawLegacyPath) }
+
+                        val cacheKey = "$folderId|$normalizedDir|${rawBucketName.orEmpty()}|$volumeName"
+                        val sourceType = folderSourceCache.getOrPut(cacheKey) {
+                            MediaSourceDetector.detect(
+                                relativeDirectoryPath = normalizedDir,
+                                bucketDisplayName = rawBucketName,
+                                volumeName = volumeName,
+                                legacyFilePath = rawLegacyPath,
+                            )
+                        }
+
+                        val folderName = when {
+                            rawBucketName != null && rawBucketName != "0" -> rawBucketName
+                            sourceType == com.example.model.MediaSourceType.INTERNAL_STORAGE -> "Internal Storage"
+                            normalizedDir.isNotEmpty() -> normalizedDir.substringAfterLast('/')
+                            else -> "Unknown Folder"
                         }
                         val resolution = if (width > 0 && height > 0) "${width}×${height}" else "Video"
 
@@ -180,8 +208,10 @@ class LocalVideoRepository(private val context: Context) {
                             mimeType = mime,
                             folderId = folderId,
                             folderName = folderName,
-                            relativePath = relativePath.ifBlank { folderName },
+                            relativePath = normalizedDir.ifBlank { folderName },
                             isPickedExternally = false,
+                            sourceType = sourceType,
+                            volumeName = volumeName,
                         )
                         if (isHidden) {
                             hiddenDiscovered.add(videoItem)
