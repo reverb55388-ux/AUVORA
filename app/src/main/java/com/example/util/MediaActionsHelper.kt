@@ -114,6 +114,37 @@ object MediaActionsHelper {
     }
 
     /**
+     * Checks whether a MediaStore URI still resolves to an existing entry on the device.
+     */
+    fun uriExists(context: Context, uriString: String): Boolean {
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return false
+        return runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns._ID),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                cursor.moveToFirst()
+            } ?: false
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Verifies post-consent deletion against ContentResolver so only actually deleted URIs
+     * are removed from UI state.
+     */
+    fun verifyDeletedUris(context: Context, candidateUris: List<String>): DeleteBatchResult {
+        val deleted = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        candidateUris.forEach { raw ->
+            if (!uriExists(context, raw)) deleted.add(raw) else failed.add(raw)
+        }
+        return DeleteBatchResult(deleted, failed)
+    }
+
+    /**
      * Attempts deletion on API < 30 (or after consent) and reports per-URI success/failure honestly.
      */
     fun deleteUrisDirect(context: Context, uriStrings: List<String>): DeleteBatchResult {
@@ -130,7 +161,7 @@ object MediaActionsHelper {
     }
 
     /**
-     * Attempts to write audio TITLE/ARTIST/ALBUM back into MediaStore.
+     * Attempts to write audio TITLE/ARTIST/ALBUM back into MediaStore and MP3 ID3v2 tags when writable.
      * Falls back cleanly to [TagWriteResult.SavedAppSideOnly] when Android scoped storage denies direct edits.
      */
     fun attemptAudioTagUpdate(
@@ -139,6 +170,7 @@ object MediaActionsHelper {
         title: String,
         artist: String,
         album: String,
+        coverUriString: String? = null,
     ): TagWriteResult {
         if (uriString.isNullOrBlank()) {
             return TagWriteResult.SavedAppSideOnly("No MediaStore URI — saved inside AUVORA")
@@ -154,7 +186,20 @@ object MediaActionsHelper {
 
         return try {
             val updated = context.contentResolver.update(uri, values, null, null)
-            if (updated > 0) {
+            val id3Written = runCatching {
+                Id3v2TagWriter.attemptWriteToUri(
+                    context = context,
+                    uri = uri,
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    coverUriString = coverUriString,
+                )
+            }.getOrElse { err ->
+                if (err is SecurityException) throw err
+                false
+            }
+            if (updated > 0 || id3Written) {
                 TagWriteResult.UpdatedInMediaStore
             } else {
                 TagWriteResult.SavedAppSideOnly("Device declined direct tag write — saved inside AUVORA")

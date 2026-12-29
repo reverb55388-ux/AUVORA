@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -103,6 +104,10 @@ fun MusicScreen(
     val viewStyle = state.settings.mediaViewStyle
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val allSelected = displayedTracks.isNotEmpty() && displayedTracks.all { it.id in state.selectedTrackIds }
+
+    BackHandler(enabled = state.isMultiSelectMode) {
+        onClearSelection()
+    }
 
     LazyColumn(
         modifier = Modifier

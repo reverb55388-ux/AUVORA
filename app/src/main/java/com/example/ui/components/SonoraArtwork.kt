@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -22,8 +23,6 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.model.ArtworkFallbackType
 import com.example.model.ArtworkRef
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.SurfaceCard
 
 @DrawableRes
 fun ArtworkFallbackType.toFallbackDrawableRes(): Int = when (this) {
@@ -48,13 +47,14 @@ fun SonoraArtwork(
     fallbackTypeOverride: ArtworkFallbackType? = null,
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
     val resolvedFallback = (fallbackTypeOverride ?: artwork.fallbackType).toFallbackDrawableRes()
     val shape = RoundedCornerShape(cornerRadius)
     val baseModifier = modifier
         .clip(shape)
-        .background(SurfaceCard)
+        .background(cs.surfaceVariant)
         .then(
-            if (showBorder) Modifier.border(0.75.dp, GlassStroke.copy(alpha = 0.65f), shape)
+            if (showBorder) Modifier.border(0.75.dp, cs.outline.copy(alpha = 0.65f), shape)
             else Modifier
         )
 

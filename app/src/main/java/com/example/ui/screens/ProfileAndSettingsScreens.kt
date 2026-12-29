@@ -71,19 +71,8 @@ import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SuccessMint
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.SurfacePill
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletDeep
-import com.example.ui.theme.VioletPrimary
+import com.example.ui.theme.auvoraString
 
 import androidx.compose.material.icons.filled.VideoLibrary
 
@@ -104,11 +93,13 @@ fun ProfileScreen(
     onOpenAbout: () -> Unit,
     onToggleAmbientGlow: (Boolean) -> Unit = {},
     moreMenuCallbacks: SonoraMoreMenuCallbacks? = null,
+    onOpenTheme: (() -> Unit)? = null,
 ) {
+    val cs = MaterialTheme.colorScheme
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.18f, alpha = 0.28f)
             .testTag("profile_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -126,18 +117,18 @@ fun ProfileScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = SurfaceCard,
+                color = cs.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(0.75.dp, GlassStroke, RoundedCornerShape(24.dp)),
+                    .border(0.75.dp, cs.outline, RoundedCornerShape(24.dp)),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
                             Brush.linearGradient(
-                                listOf(VioletDeep.copy(alpha = 0.38f), SurfaceCard)
+                                listOf(cs.primary.copy(alpha = 0.18f), cs.surfaceVariant)
                             )
                         )
                         .padding(20.dp),
@@ -153,16 +144,16 @@ fun ProfileScreen(
                             Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Your Device Library", style = MaterialTheme.typography.titleLarge)
+                                    Text("Your Device Library", style = MaterialTheme.typography.titleLarge.copy(color = cs.onSurface))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(Icons.Filled.Verified, contentDescription = "Offline Local Media", tint = VioletBright, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Filled.Verified, contentDescription = "Offline Local Media", tint = cs.primary, modifier = Modifier.size(18.dp))
                                 }
                                 Spacer(modifier = Modifier.height(3.dp))
-                                Text("Offline Local Media", style = MaterialTheme.typography.bodyMedium.copy(color = LavenderAccent))
+                                Text("Offline Local Media", style = MaterialTheme.typography.bodyMedium.copy(color = cs.primary))
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "Your Sound. Your Screen. • ${state.settings.audioQuality.badge}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(color = cs.onSurfaceVariant),
                                 )
                             }
                         }
@@ -190,19 +181,19 @@ fun ProfileScreen(
                 modifier = Modifier.padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Your Activity", style = MaterialTheme.typography.titleMedium)
+                Text(auvoraString(R.string.profile_your_activity), style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground))
                 ProfileMenuRow(
                     icon = Icons.Filled.Favorite,
-                    iconTint = VioletBright,
-                    title = "Favorites",
+                    iconTint = cs.primary,
+                    title = auvoraString(R.string.profile_favorites),
                     subtitle = "${state.favoriteTrackIds.size} tracks • ${state.favoriteAlbumIds.size} albums",
                     onClick = onOpenFavorites,
                     modifier = Modifier.testTag("profile_favorites_row"),
                 )
                 ProfileMenuRow(
                     icon = Icons.Filled.History,
-                    iconTint = LavenderAccent,
-                    title = "Listening History",
+                    iconTint = cs.secondary,
+                    title = auvoraString(R.string.profile_history),
                     subtitle = "${state.history.size} recent tracks & sessions",
                     onClick = onOpenHistory,
                     modifier = Modifier.testTag("profile_history_row"),
@@ -210,15 +201,15 @@ fun ProfileScreen(
                 ProfileMenuRow(
                     icon = Icons.Filled.DownloadDone,
                     iconTint = SuccessMint,
-                    title = "Downloads",
+                    title = auvoraString(R.string.profile_downloads),
                     subtitle = "${state.downloadedTrackIds.size} tracks • ${state.downloadedEpisodeIds.size} episodes offline",
                     onClick = onOpenDownloads,
                     modifier = Modifier.testTag("profile_downloads_row"),
                 )
                 ProfileMenuRow(
                     icon = Icons.Filled.VideoLibrary,
-                    iconTint = VioletBright,
-                    title = "Local Videos",
+                    iconTint = cs.primary,
+                    title = auvoraString(R.string.profile_local_videos),
                     subtitle = "$localVideoCount device videos • folders & resume history",
                     onClick = onOpenLocalVideos,
                     modifier = Modifier.testTag("profile_videos_row"),
@@ -233,44 +224,47 @@ fun ProfileScreen(
                 modifier = Modifier.padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Sound & Preferences", style = MaterialTheme.typography.titleMedium)
+                Text(auvoraString(R.string.profile_sound_preferences), style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground))
                 ProfileMenuRow(
                     icon = Icons.Filled.GraphicEq,
-                    iconTint = LavenderAccent,
-                    title = "Equalizer & Sound Stage",
+                    iconTint = cs.secondary,
+                    title = auvoraString(R.string.profile_equalizer),
                     subtitle = state.selectedEqPreset.label,
                     onClick = onOpenEqualizer,
                     modifier = Modifier.testTag("profile_eq_row"),
                 )
                 ProfileMenuRow(
                     icon = Icons.Filled.Nightlight,
-                    iconTint = LavenderAccent,
-                    title = "Sleep Timer",
+                    iconTint = cs.secondary,
+                    title = auvoraString(R.string.profile_sleep_timer),
                     subtitle = state.sleepTimerOption.label,
                     onClick = onOpenSleepTimer,
                     modifier = Modifier.testTag("profile_sleep_timer_row"),
                 )
                 ProfileMenuRow(
-                    icon = Icons.Filled.HighQuality,
-                    iconTint = VioletBright,
-                    title = "Theme",
-                    subtitle = if (state.settings.ambientGlowEnabled) "Dark • Ambient Violet Glow" else "Pure Dark Obsidian",
-                    onClick = { onToggleAmbientGlow(!state.settings.ambientGlowEnabled) },
+                    icon = Icons.Filled.Palette,
+                    iconTint = cs.primary,
+                    title = auvoraString(R.string.menu_theme),
+                    subtitle = "${state.settings.appearanceMode.label} • ${state.settings.mediaViewStyle.label} • ${state.settings.accentPalette.label}",
+                    onClick = {
+                        if (onOpenTheme != null) onOpenTheme()
+                        else onToggleAmbientGlow(!state.settings.ambientGlowEnabled)
+                    },
                     modifier = Modifier.testTag("profile_theme_row"),
                 )
                 ProfileMenuRow(
                     icon = Icons.Filled.Settings,
-                    iconTint = TextPrimary,
-                    title = "Settings",
+                    iconTint = cs.onSurface,
+                    title = auvoraString(R.string.menu_settings),
                     subtitle = "Audio quality, crossfade, downloads & glow",
                     onClick = onOpenSettings,
                     modifier = Modifier.testTag("profile_settings_row"),
                 )
                 ProfileMenuRow(
                     icon = Icons.Filled.Info,
-                    iconTint = LavenderAccent,
-                    title = "About AUVORA",
-                    subtitle = "Your Sound. Your Screen. • v2.4.0",
+                    iconTint = cs.secondary,
+                    title = auvoraString(R.string.menu_about),
+                    subtitle = "${auvoraString(R.string.brand_tagline)} • v2.4.0",
                     onClick = onOpenAbout,
                     modifier = Modifier.testTag("profile_about_row"),
                 )
@@ -281,9 +275,10 @@ fun ProfileScreen(
 
 @Composable
 private fun ProfileStatPill(value: String, label: String) {
+    val cs = MaterialTheme.colorScheme
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-        Text(label, style = MaterialTheme.typography.bodySmall)
+        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, color = cs.onSurface))
+        Text(label, style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
     }
 }
 
@@ -296,13 +291,14 @@ private fun ProfileMenuRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
+        color = cs.surfaceVariant,
         modifier = modifier
             .fillMaxWidth()
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+            .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -312,17 +308,17 @@ private fun ProfileMenuRow(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(SurfaceElevated),
+                    .background(cs.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall)
+                Text(title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = TextSecondary)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant)
         }
     }
 }
@@ -357,7 +353,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(bottom = bottomPadding + 24.dp),
     ) {
         item {
-            SonoraSubTopBar(title = "Settings", onBackClick = onBackClick)
+            SonoraSubTopBar(title = auvoraString(R.string.menu_settings), onBackClick = onBackClick)
         }
 
         // Secret Feature & Personalization Quick Links
@@ -384,9 +380,9 @@ fun SettingsScreen(
                         Icon(Icons.Filled.Headphones, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Dual Earbud Player", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(auvoraString(R.string.settings_dual_earbud), style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                             Text(
-                                "Play different audio in left and right earbuds.",
+                                auvoraString(R.string.settings_dual_earbud_desc),
                                 style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                             )
                         }
@@ -410,7 +406,7 @@ fun SettingsScreen(
                         Icon(Icons.Filled.Palette, contentDescription = null, tint = cs.secondary, modifier = Modifier.size(21.dp))
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Theme & Appearance", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(auvoraString(R.string.settings_theme_title), style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                             Text(
                                 "${s.appearanceMode.label} • ${s.mediaViewStyle.label} • ${s.accentPalette.label}",
                                 style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
@@ -436,9 +432,9 @@ fun SettingsScreen(
                         Icon(Icons.Filled.Language, contentDescription = null, tint = cs.secondary, modifier = Modifier.size(21.dp))
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Language", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(auvoraString(R.string.menu_language), style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                             Text(
-                                "Change app display language",
+                                auvoraString(R.string.menu_language_desc),
                                 style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                             )
                         }
@@ -462,9 +458,9 @@ fun SettingsScreen(
                         Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = cs.secondary, modifier = Modifier.size(21.dp))
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Hidden Files", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(auvoraString(R.string.menu_hidden_files), style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                             Text(
-                                "View or unhide hidden audio & video",
+                                auvoraString(R.string.menu_hidden_files_desc),
                                 style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                             )
                         }
@@ -482,9 +478,9 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.HighQuality, contentDescription = null, tint = VioletBright, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.HighQuality, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Audio Quality", style = MaterialTheme.typography.titleMedium)
+                    Text(auvoraString(R.string.settings_audio_quality), style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground))
                 }
                 AudioQuality.entries.forEach { q ->
                     val selected = s.audioQuality == q
@@ -492,22 +488,22 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (selected) VioletPrimary.copy(alpha = 0.22f) else SurfaceCard)
-                            .border(0.75.dp, if (selected) VioletBright else GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                            .background(if (selected) cs.primary.copy(alpha = 0.16f) else cs.surfaceVariant)
+                            .border(0.75.dp, if (selected) cs.primary else cs.outline.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                             .clickable { onSelectQuality(q) }
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(q.label, style = MaterialTheme.typography.titleSmall)
-                            Text(q.detail, style = MaterialTheme.typography.bodySmall)
+                            Text(q.label, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(q.detail, style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                         }
                         Box(
                             modifier = Modifier
                                 .size(18.dp)
                                 .clip(CircleShape)
-                                .background(if (selected) VioletBright else SurfacePill)
-                                .border(2.dp, if (selected) LavenderAccent else GlassStroke, CircleShape)
+                                .background(if (selected) cs.primary else cs.outlineVariant)
+                                .border(2.dp, if (selected) cs.primary else cs.outline, CircleShape)
                         )
                     }
                 }
@@ -521,47 +517,47 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Playback", style = MaterialTheme.typography.titleMedium)
+                Text("Playback", style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground))
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = SurfaceCard,
+                    color = cs.surfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                        .border(0.75.dp, cs.outline.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Crossfade", style = MaterialTheme.typography.titleSmall)
-                            Text("${s.crossfadeSeconds}s", style = MaterialTheme.typography.labelLarge.copy(color = LavenderAccent))
+                            Text("Crossfade", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text("${s.crossfadeSeconds}s", style = MaterialTheme.typography.labelLarge.copy(color = cs.primary))
                         }
                         Slider(
                             value = s.crossfadeSeconds.toFloat(),
                             onValueChange = { val sec = it.toInt(); onUpdateSettings { prev -> prev.copy(crossfadeSeconds = sec) } },
                             valueRange = 0f..12f,
                             colors = SliderDefaults.colors(
-                                thumbColor = TextPrimary,
-                                activeTrackColor = VioletBright,
-                                inactiveTrackColor = SurfacePill,
+                                thumbColor = cs.primary,
+                                activeTrackColor = cs.primary,
+                                inactiveTrackColor = cs.outlineVariant,
                             ),
                         )
-                        HorizontalDivider(color = GlassStroke.copy(alpha = 0.4f))
+                        HorizontalDivider(color = cs.outline.copy(alpha = 0.4f))
                         SettingsToggleRow(
                             title = "Gapless Playback",
                             subtitle = "Seamless transitions across concept albums",
                             checked = s.gaplessPlayback,
                             onCheckedChange = { onUpdateSettings { prev -> prev.copy(gaplessPlayback = it) } },
                         )
-                        HorizontalDivider(color = GlassStroke.copy(alpha = 0.4f))
+                        HorizontalDivider(color = cs.outline.copy(alpha = 0.4f))
                         SettingsToggleRow(
                             title = "Spatial Audio Stage",
                             subtitle = "Widen stereo image for headphones",
                             checked = s.spatialAudio,
                             onCheckedChange = { onUpdateSettings { prev -> prev.copy(spatialAudio = it) } },
                         )
-                        HorizontalDivider(color = GlassStroke.copy(alpha = 0.4f))
+                        HorizontalDivider(color = cs.outline.copy(alpha = 0.4f))
                         SettingsToggleRow(
                             title = "Normalize Volume",
                             subtitle = "Consistent loudness across tracks",
@@ -580,13 +576,13 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Experience & Storage", style = MaterialTheme.typography.titleMedium)
+                Text("Experience & Storage", style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground))
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = SurfaceCard,
+                    color = cs.surfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                        .border(0.75.dp, cs.outline.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                         SettingsToggleRow(
@@ -595,14 +591,14 @@ fun SettingsScreen(
                             checked = s.ambientGlowEnabled,
                             onCheckedChange = { onUpdateSettings { prev -> prev.copy(ambientGlowEnabled = it) } },
                         )
-                        HorizontalDivider(color = GlassStroke.copy(alpha = 0.4f))
+                        HorizontalDivider(color = cs.outline.copy(alpha = 0.4f))
                         SettingsToggleRow(
                             title = "Download Over Wi-Fi Only",
                             subtitle = "Save cellular data for lossless albums",
                             checked = s.wifiOnlyDownloads,
                             onCheckedChange = { onUpdateSettings { prev -> prev.copy(wifiOnlyDownloads = it) } },
                         )
-                        HorizontalDivider(color = GlassStroke.copy(alpha = 0.4f))
+                        HorizontalDivider(color = cs.outline.copy(alpha = 0.4f))
                         SettingsToggleRow(
                             title = "New Release Alerts",
                             subtitle = "Notify when followed artists drop music",
@@ -633,7 +629,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Clear Listening History", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                    Text(auvoraString(R.string.settings_clear_history), style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                     Text("Reset", style = MaterialTheme.typography.labelMedium.copy(color = cs.primary))
                 }
             }
@@ -657,7 +653,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Hidden Artists", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                        Text(auvoraString(R.string.settings_hidden_artists), style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                         Text(
                             text = if (state.hiddenArtists.isEmpty()) "No hidden artists"
                             else "${state.hiddenArtists.size} hidden • Tap to restore",
@@ -687,7 +683,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Media Permissions", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                        Text(auvoraString(R.string.settings_media_permissions), style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                         Text("Manage Android audio & video access", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                     }
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.primary)
@@ -713,8 +709,8 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column {
-                            Text("About AUVORA", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
-                            Text("Your Sound. Your Screen.", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
+                            Text(auvoraString(R.string.menu_about), style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(auvoraString(R.string.brand_tagline), style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                         }
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.primary)
                     }
@@ -747,10 +743,11 @@ fun AboutAuvoraScreen(
     bottomPadding: Dp,
     onBackClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = ambientGlowEnabled, centerFractionY = 0.22f, alpha = 0.34f)
             .testTag("about_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 24.dp),
@@ -769,7 +766,7 @@ fun AboutAuvoraScreen(
                     modifier = Modifier
                         .size(108.dp)
                         .clip(RoundedCornerShape(28.dp))
-                        .border(1.4.dp, VioletBright.copy(alpha = 0.7f), RoundedCornerShape(28.dp)),
+                        .border(1.4.dp, cs.primary.copy(alpha = 0.7f), RoundedCornerShape(28.dp)),
                 ) {
                     SonoraArtwork(
                         artwork = ArtworkRef(R.drawable.img_auvora_logo, ArtworkPreset.VELVET_PETALS),
@@ -780,16 +777,16 @@ fun AboutAuvoraScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(16.dp))
-                Text("AUVORA", style = MaterialTheme.typography.displayLarge)
+                Text("AUVORA", style = MaterialTheme.typography.displayLarge.copy(color = cs.onBackground))
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     "Your Sound. Your Screen.",
-                    style = MaterialTheme.typography.titleMedium.copy(color = LavenderAccent),
+                    style = MaterialTheme.typography.titleMedium.copy(color = cs.primary),
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     "Version 2.4.0 • Spatial Audio & Local Video Edition",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                 )
             }
         }
@@ -824,17 +821,18 @@ private fun AboutFeatureCard(
     title: String,
     description: String,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
+        color = cs.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+            .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
     ) {
         Row(
             modifier = Modifier
                 .background(
-                    Brush.linearGradient(listOf(VioletDeep.copy(alpha = 0.28f), SurfaceCard))
+                    Brush.linearGradient(listOf(cs.primary.copy(alpha = 0.14f), cs.surfaceVariant))
                 )
                 .padding(16.dp),
             verticalAlignment = Alignment.Top,
@@ -843,16 +841,16 @@ private fun AboutFeatureCard(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(VioletPrimary.copy(alpha = 0.22f)),
+                    .background(cs.primary.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(description, style = MaterialTheme.typography.bodyMedium)
+                Text(description, style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant))
             }
         }
     }
@@ -865,6 +863,7 @@ private fun SettingsToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -872,18 +871,18 @@ private fun SettingsToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+            Text(title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
         }
         Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = TextPrimary,
-                checkedTrackColor = VioletPrimary,
-                uncheckedThumbColor = TextSecondary,
-                uncheckedTrackColor = SurfacePill,
+                checkedThumbColor = cs.onPrimary,
+                checkedTrackColor = cs.primary,
+                uncheckedThumbColor = cs.onSurfaceVariant,
+                uncheckedTrackColor = cs.outlineVariant,
             ),
         )
     }

@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.ui.theme.auvoraString
 
 /**
  * Contextual Bulk Actions panel matching the approved AUVORA design:
@@ -101,7 +103,11 @@ fun BulkActionsBar(
                         modifier = Modifier.testTag("${testTagPrefix}_select_all_toggle"),
                     ) {
                         Text(
-                            text = if (allSelected) "Deselect All" else "Select All",
+                            text = if (allSelected) {
+                                auvoraString(R.string.bulk_deselect_all)
+                            } else {
+                                auvoraString(R.string.bulk_select_all)
+                            },
                             color = cs.primary,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -127,7 +133,7 @@ fun BulkActionsBar(
             ) {
                 BulkActionTile(
                     icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    label = "Add to\nPlaylist",
+                    label = auvoraString(R.string.bulk_add_to_playlist),
                     accent = orangeAccent,
                     enabled = enabled,
                     onClick = onAddToPlaylist,
@@ -136,7 +142,7 @@ fun BulkActionsBar(
                 if (showPlayNext && onPlayNext != null) {
                     BulkActionTile(
                         icon = Icons.Filled.PlayArrow,
-                        label = "Play Next",
+                        label = auvoraString(R.string.bulk_play_next),
                         accent = cs.primary,
                         enabled = enabled,
                         onClick = onPlayNext,
@@ -145,7 +151,7 @@ fun BulkActionsBar(
                 }
                 BulkActionTile(
                     icon = Icons.Filled.Share,
-                    label = "Share",
+                    label = auvoraString(R.string.bulk_share),
                     accent = blueAccent,
                     enabled = enabled,
                     onClick = onShare,
@@ -161,7 +167,7 @@ fun BulkActionsBar(
             ) {
                 BulkActionTile(
                     icon = Icons.Filled.VisibilityOff,
-                    label = "Hide",
+                    label = auvoraString(R.string.bulk_hide),
                     accent = cs.secondary,
                     enabled = enabled,
                     onClick = onHide,
@@ -169,7 +175,7 @@ fun BulkActionsBar(
                 )
                 BulkActionTile(
                     icon = Icons.Filled.DeleteOutline,
-                    label = "Delete",
+                    label = auvoraString(R.string.bulk_delete),
                     accent = dangerRed,
                     enabled = enabled,
                     onClick = onDelete,
@@ -191,7 +197,7 @@ fun BulkActionsBar(
                         modifier = Modifier.padding(4.dp),
                     ) {
                         Text(
-                            text = "Cancel",
+                            text = auvoraString(R.string.action_cancel),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 color = cs.onSurface,
                                 fontWeight = FontWeight.SemiBold,
@@ -285,7 +291,7 @@ fun DeleteMediaConfirmDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("delete_confirm_cancel"),
             ) {
-                Text("Cancel", color = cs.onSurfaceVariant)
+                Text(auvoraString(R.string.action_cancel), color = cs.onSurfaceVariant)
             }
         },
         confirmButton = {
@@ -298,7 +304,7 @@ fun DeleteMediaConfirmDialog(
                 modifier = Modifier.testTag("delete_confirm_button"),
             ) {
                 Spacer(modifier = Modifier.width(2.dp))
-                Text("Delete")
+                Text(auvoraString(R.string.bulk_delete))
             }
         },
     )

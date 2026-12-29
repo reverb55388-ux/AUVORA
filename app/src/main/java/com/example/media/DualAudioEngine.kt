@@ -12,6 +12,7 @@ import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
 import android.os.Process
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.atomic.AtomicBoolean
@@ -47,8 +48,13 @@ class DualAudioEngine(
     @Volatile private var rightPlaying = false
     @Volatile private var leftVolume = 0.85f
     @Volatile private var rightVolume = 0.85f
+    @Volatile private var duckMultiplier = 1.0f
     @Volatile private var leftEndedNotified = false
     @Volatile private var rightEndedNotified = false
+
+    @get:VisibleForTesting
+    internal val currentDuckMultiplier: Float
+        get() = duckMultiplier
 
     private val mixerRunning = AtomicBoolean(false)
     private var mixerThread: Thread? = null
@@ -70,14 +76,30 @@ class DualAudioEngine(
     }
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (!dualActive) return@OnAudioFocusChangeListener
+        handleAudioFocusChange(change)
+    }
+
+    @VisibleForTesting
+    internal fun onAudioFocusChangeForTest(change: Int) {
+        handleAudioFocusChange(change)
+    }
+
+    private fun handleAudioFocusChange(change: Int) {
+        if (!dualActive) return
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
             -> {
                 leftPlaying = false
                 rightPlaying = false
+                duckMultiplier = 1.0f
                 onForcePauseBoth("Audio focus lost — Dual playback paused")
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                duckMultiplier = 0.25f
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                duckMultiplier = 1.0f
             }
         }
     }
@@ -95,6 +117,7 @@ class DualAudioEngine(
     fun activateDualMode() {
         if (dualActive) return
         dualActive = true
+        duckMultiplier = 1.0f
         routeMonitor.start()
         registerNoisyReceiver()
         requestAudioFocus()
@@ -105,6 +128,7 @@ class DualAudioEngine(
         dualActive = false
         leftPlaying = false
         rightPlaying = false
+        duckMultiplier = 1.0f
         stopMixer()
         abandonAudioFocus()
         unregisterNoisyReceiver()
@@ -174,25 +198,7 @@ class DualAudioEngine(
             AudioFormat.ENCODING_PCM_16BIT,
         ).coerceAtLeast(4096 * 4)
 
-        val track = runCatching {
-            AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                        .build()
-                )
-                .setBufferSizeInBytes(minBufBytes * 2)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-        }.getOrNull()
+        val track = buildStereoAudioTrack(sampleRate, minBufBytes * 2)
 
         audioTrack = track
         runCatching { track?.play() }
@@ -236,11 +242,12 @@ class DualAudioEngine(
                     rightMono.fill(0)
                 }
 
+                val duck = duckMultiplier
                 val interleaved = StereoPcmMixer.mixStereoPcm(
                     left = leftMono,
                     right = rightMono,
-                    leftGain = leftVolume,
-                    rightGain = rightVolume,
+                    leftGain = leftVolume * duck,
+                    rightGain = rightVolume * duck,
                     leftPlaying = playL,
                     rightPlaying = playR,
                     frameCount = framesPerChunk,
@@ -252,6 +259,35 @@ class DualAudioEngine(
                 }
             }
         }, "AuvoraDualMixer").apply { start() }
+    }
+
+    private fun buildStereoAudioTrack(sampleRate: Int, bufferBytes: Int): AudioTrack? {
+        fun create(lowLatency: Boolean): AudioTrack = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                    .build()
+            )
+            .setBufferSizeInBytes(bufferBytes)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .apply {
+                if (lowLatency && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                }
+            }
+            .build()
+
+        return runCatching { create(lowLatency = true) }
+            .recoverCatching { create(lowLatency = false) }
+            .getOrNull()
     }
 
     private fun stopMixer() {

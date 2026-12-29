@@ -47,14 +47,6 @@ import com.example.model.VideoPermissionStatus
 import com.example.ui.components.AuvoraLogoMark
 import com.example.ui.components.SonoraPrimaryPillButton
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletPrimary
 import com.example.util.MediaPermissions
 
 /**
@@ -67,6 +59,7 @@ fun PermissionOnboardingScreen(
     onPermissionsResolved: () -> Unit,
     onContinueWithoutPermission: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val systemPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -78,7 +71,7 @@ fun PermissionOnboardingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = true, centerFractionY = 0.24f, alpha = 0.36f)
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
@@ -99,12 +92,13 @@ fun PermissionOnboardingScreen(
             Text(
                 text = "Access Your Device Media",
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                color = cs.onBackground,
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "AUVORA plays only the real audio and video files stored on your phone. Grant media access in the official Android permission prompt to load your library automatically.",
-                style = MaterialTheme.typography.bodyMedium.copy(color = TextSecondary),
+                style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(26.dp))
@@ -145,7 +139,7 @@ fun PermissionOnboardingScreen(
             ) {
                 Text(
                     text = "Not Now",
-                    style = MaterialTheme.typography.labelLarge.copy(color = TextSecondary),
+                    style = MaterialTheme.typography.labelLarge.copy(color = cs.onSurfaceVariant),
                 )
             }
         }
@@ -158,12 +152,13 @@ private fun PermissionReasonCard(
     title: String,
     description: String,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
+        color = cs.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+            .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -173,22 +168,22 @@ private fun PermissionReasonCard(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(VioletPrimary.copy(alpha = 0.22f))
-                    .border(0.75.dp, VioletBright.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                    .background(cs.primary.copy(alpha = 0.22f))
+                    .border(0.75.dp, cs.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = LavenderAccent,
+                    tint = cs.secondary,
                     modifier = Modifier.size(22.dp),
                 )
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary))
+                Text(title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                 Spacer(modifier = Modifier.height(3.dp))
-                Text(description, style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary))
+                Text(description, style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
             }
         }
     }

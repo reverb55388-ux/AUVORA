@@ -61,16 +61,7 @@ import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.SonoraPrimaryPillButton
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SuccessMint
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
 
 @Composable
 fun PodcastDetailScreen(
@@ -85,13 +76,14 @@ fun PodcastDetailScreen(
     onShareEpisode: (PodcastEpisode) -> Unit,
     onSelectPlaybackSpeed: (Float) -> Unit = {},
 ) {
+    val cs = MaterialTheme.colorScheme
     val episode = state.podcastEpisodes.firstOrNull { it.id == episodeId }
     val show = episode?.let { ep -> state.podcastShows.firstOrNull { it.id == ep.showId } }
     if (episode == null || show == null) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ObsidianBlack)
+                .background(cs.background)
                 .testTag("podcast_detail_screen"),
         ) {
             SonoraSubTopBar(title = "Podcasts", onBackClick = onBackClick)
@@ -115,7 +107,7 @@ fun PodcastDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.24f, alpha = 0.34f)
             .testTag("podcast_detail_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -143,7 +135,7 @@ fun PodcastDetailScreen(
                         .padding(horizontal = 28.dp, vertical = 6.dp)
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(24.dp))
-                        .border(0.75.dp, GlassStroke, RoundedCornerShape(24.dp)),
+                        .border(0.75.dp, cs.outline, RoundedCornerShape(24.dp)),
                 ) {
                     SonoraArtwork(
                         artwork = episode.artwork,
@@ -157,7 +149,7 @@ fun PodcastDetailScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.horizontalGradient(
-                                    0.0f to ObsidianBlack.copy(alpha = 0.78f),
+                                    0.0f to Color.Black.copy(alpha = 0.78f),
                                     0.58f to Color.Transparent,
                                 )
                             )
@@ -173,12 +165,13 @@ fun PodcastDetailScreen(
                                 fontSize = 23.sp,
                                 lineHeight = 26.sp,
                                 fontWeight = FontWeight.Bold,
+                                color = Color.White,
                             ),
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = show.subtitle,
-                            style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary),
+                            style = MaterialTheme.typography.bodySmall.copy(color = Color.White.copy(alpha = 0.85f)),
                         )
                     }
                 }
@@ -186,17 +179,17 @@ fun PodcastDetailScreen(
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = episode.title,
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineMedium.copy(color = cs.onBackground),
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "${episode.showTitle} • ${episode.durationMinutes} min",
-                    style = MaterialTheme.typography.bodyMedium.copy(color = TextSecondary),
+                    style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = episode.description,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))
@@ -219,17 +212,17 @@ fun PodcastDetailScreen(
                         Surface(
                             onClick = { onPlayEpisode(episode, 0) },
                             shape = CircleShape,
-                            color = SurfaceElevated,
+                            color = cs.surfaceContainerHighest,
                             modifier = Modifier
                                 .size(48.dp)
-                                .border(0.75.dp, GlassStroke, CircleShape)
+                                .border(0.75.dp, cs.outline, CircleShape)
                                 .testTag("podcast_restart_button"),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Filled.Replay,
                                     contentDescription = "Restart episode",
-                                    tint = TextPrimary,
+                                    tint = cs.onSurface,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -238,12 +231,12 @@ fun PodcastDetailScreen(
                     Surface(
                         onClick = onToggleDownloadEpisode,
                         shape = CircleShape,
-                        color = SurfaceElevated,
+                        color = cs.surfaceContainerHighest,
                         modifier = Modifier
                             .size(48.dp)
                             .border(
                                 0.75.dp,
-                                if (isDownloaded) SuccessMint.copy(alpha = 0.6f) else GlassStroke,
+                                if (isDownloaded) SuccessMint.copy(alpha = 0.6f) else cs.outline,
                                 CircleShape,
                             )
                             .testTag("podcast_download_button"),
@@ -252,7 +245,7 @@ fun PodcastDetailScreen(
                             Icon(
                                 imageVector = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
                                 contentDescription = stringResource(R.string.cd_download),
-                                tint = if (isDownloaded) SuccessMint else TextPrimary,
+                                tint = if (isDownloaded) SuccessMint else cs.onSurface,
                                 modifier = Modifier.size(21.dp),
                             )
                         }
@@ -269,13 +262,13 @@ fun PodcastDetailScreen(
                     Icon(
                         imageVector = Icons.Filled.Speed,
                         contentDescription = null,
-                        tint = LavenderAccent,
+                        tint = cs.primary,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Speed",
-                        style = MaterialTheme.typography.labelLarge.copy(color = TextSecondary),
+                        style = MaterialTheme.typography.labelLarge.copy(color = cs.onSurfaceVariant),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     LazyRow(
@@ -313,7 +306,7 @@ fun PodcastDetailScreen(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    color = if (selected) TextPrimary else TextMuted,
+                                    color = if (selected) cs.onBackground else cs.onSurfaceVariant,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 ),
                             )
@@ -323,12 +316,12 @@ fun PodcastDetailScreen(
                                     .width(if (selected) 36.dp else 0.dp)
                                     .height(2.5.dp)
                                     .clip(RoundedCornerShape(50))
-                                    .background(VioletBright)
+                                    .background(cs.primary)
                             )
                         }
                     }
                 }
-                HorizontalDivider(color = GlassStroke.copy(alpha = 0.45f))
+                HorizontalDivider(color = cs.outline.copy(alpha = 0.45f))
                 Spacer(modifier = Modifier.height(14.dp))
             }
         }
@@ -345,10 +338,10 @@ fun PodcastDetailScreen(
                         Surface(
                             onClick = { selectedTab = 2 },
                             shape = RoundedCornerShape(18.dp),
-                            color = SurfaceCard,
+                            color = cs.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+                                .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
@@ -362,28 +355,28 @@ fun PodcastDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(show.title, style = MaterialTheme.typography.titleSmall)
-                                    Text("${show.episodeCount} episodes", style = MaterialTheme.typography.bodySmall)
+                                    Text(show.title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                                    Text("${show.episodeCount} episodes", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                                 }
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                     contentDescription = null,
-                                    tint = TextSecondary,
+                                    tint = cs.onSurfaceVariant,
                                 )
                             }
                         }
 
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = SurfaceCard,
+                            color = cs.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(18.dp)),
+                                .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(18.dp)),
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Text("Hosted by ${show.host}", style = MaterialTheme.typography.titleSmall.copy(color = LavenderAccent))
+                                Text("Hosted by ${show.host}", style = MaterialTheme.typography.titleSmall.copy(color = cs.primary))
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text(show.description, style = MaterialTheme.typography.bodyMedium)
+                                Text(show.description, style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant))
                             }
                         }
                     }
@@ -397,23 +390,23 @@ fun PodcastDetailScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 5.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(SurfaceCard)
-                            .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                            .background(cs.surfaceVariant)
+                            .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                             .clickable { onPlayEpisode(episode, chapter.startSeconds) }
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = chapter.durationLabel,
-                            style = MaterialTheme.typography.labelLarge.copy(color = LavenderAccent),
+                            style = MaterialTheme.typography.labelLarge.copy(color = cs.primary),
                             modifier = Modifier.width(56.dp),
                         )
                         Text(
                             text = chapter.title,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface),
                             modifier = Modifier.weight(1f),
                         )
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play chapter", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play chapter", tint = cs.onSurface, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -425,8 +418,8 @@ fun PodcastDetailScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 5.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(SurfaceCard)
-                            .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                            .background(cs.surfaceVariant)
+                            .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                             .clickable { onSelectOtherEpisode(other.id) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -439,10 +432,10 @@ fun PodcastDetailScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(other.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${other.showTitle} • ${other.durationMinutes} min", style = MaterialTheme.typography.bodySmall)
+                            Text(other.title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${other.showTitle} • ${other.durationMinutes} min", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                         }
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = TextSecondary)
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant)
                     }
                 }
             }
@@ -458,10 +451,11 @@ fun PodcastsScreen(
     onEpisodeClick: (String) -> Unit,
     onPlayEpisode: (PodcastEpisode) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.16f, alpha = 0.25f)
             .testTag("podcasts_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -481,7 +475,7 @@ fun PodcastsScreen(
         } else {
             item {
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    Text("Top Shows", style = MaterialTheme.typography.titleLarge)
+                    Text("Top Shows", style = MaterialTheme.typography.titleLarge.copy(color = cs.onBackground))
                     Spacer(modifier = Modifier.height(12.dp))
                     state.podcastShows.forEach { show ->
                         Surface(
@@ -490,11 +484,11 @@ fun PodcastsScreen(
                                 if (ep != null) onEpisodeClick(ep.id)
                             },
                             shape = RoundedCornerShape(18.dp),
-                            color = SurfaceCard,
+                            color = cs.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 5.dp)
-                                .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                                .border(0.75.dp, cs.outline.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
@@ -508,15 +502,15 @@ fun PodcastsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(show.title, style = MaterialTheme.typography.titleMedium)
-                                    Text("${show.host} • ${show.episodeCount} episodes", style = MaterialTheme.typography.bodySmall)
+                                    Text(show.title, style = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface))
+                                    Text("${show.host} • ${show.episodeCount} episodes", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                                 }
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = TextSecondary)
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant)
                             }
                         }
                     }
                     Spacer(modifier = Modifier.height(22.dp))
-                    Text("Latest Episodes", style = MaterialTheme.typography.titleLarge)
+                    Text("Latest Episodes", style = MaterialTheme.typography.titleLarge.copy(color = cs.onBackground))
                     Spacer(modifier = Modifier.height(10.dp))
                 }
             }
@@ -528,8 +522,8 @@ fun PodcastsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 5.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceCard)
-                    .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .background(cs.surfaceVariant)
+                    .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                     .clickable { onEpisodeClick(ep.id) }
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -542,18 +536,18 @@ fun PodcastsScreen(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${ep.showTitle} • ${ep.durationMinutes} min • ${ep.publishedLabel}", style = MaterialTheme.typography.bodySmall)
+                    Text(ep.title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${ep.showTitle} • ${ep.durationMinutes} min • ${ep.publishedLabel}", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                 }
                 Box(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(SurfaceElevated)
+                        .background(cs.surfaceContainerHighest)
                         .clickable { onPlayEpisode(ep) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = cs.onSurface, modifier = Modifier.size(20.dp))
                 }
             }
         }

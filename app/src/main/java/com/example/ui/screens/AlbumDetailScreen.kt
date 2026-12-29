@@ -54,16 +54,7 @@ import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraPrimaryPillButton
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SuccessMint
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
 
 @Composable
 fun AlbumDetailScreen(
@@ -79,12 +70,13 @@ fun AlbumDetailScreen(
     onTrackClick: (Track) -> Unit,
     onTrackMoreClick: (Track) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val album = state.albums.firstOrNull { it.id == albumId }
     if (album == null) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ObsidianBlack)
+                .background(cs.background)
                 .testTag("album_detail_screen"),
         ) {
             SonoraSubTopBar(title = "Album", onBackClick = onBackClick)
@@ -103,7 +95,7 @@ fun AlbumDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.24f, alpha = 0.36f)
             .testTag("album_detail_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -117,7 +109,7 @@ fun AlbumDetailScreen(
             )
         }
 
-        // Centered Glowing Square Artwork matching Screen 2
+        // Centered Glowing Square Artwork
         item {
             Column(
                 modifier = Modifier
@@ -144,12 +136,12 @@ fun AlbumDetailScreen(
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = album.title,
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.headlineLarge.copy(color = cs.onBackground),
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = album.artistName,
-                    style = MaterialTheme.typography.titleMedium.copy(color = TextSecondary),
+                    style = MaterialTheme.typography.titleMedium.copy(color = cs.onSurfaceVariant),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onArtistClick(album.artistId) }
@@ -158,12 +150,12 @@ fun AlbumDetailScreen(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "Album • ${album.trackCount} tracks • ${album.totalMinutes} min",
-                    style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted),
+                    style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Action Row: ▶ Play (wide purple pill) + Shuffle circle + Download circle
+                // Action Row: Play + Shuffle + Download
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -180,17 +172,17 @@ fun AlbumDetailScreen(
                     Surface(
                         onClick = onShuffleAlbum,
                         shape = CircleShape,
-                        color = SurfaceElevated,
+                        color = cs.surfaceContainerHighest,
                         modifier = Modifier
                             .size(48.dp)
-                            .border(0.75.dp, GlassStroke, CircleShape)
+                            .border(0.75.dp, cs.outline, CircleShape)
                             .testTag("album_shuffle_button"),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Filled.Shuffle,
                                 contentDescription = stringResource(R.string.cd_shuffle),
-                                tint = TextPrimary,
+                                tint = cs.onSurface,
                                 modifier = Modifier.size(21.dp),
                             )
                         }
@@ -198,12 +190,12 @@ fun AlbumDetailScreen(
                     Surface(
                         onClick = onToggleDownloadAlbum,
                         shape = CircleShape,
-                        color = SurfaceElevated,
+                        color = cs.surfaceContainerHighest,
                         modifier = Modifier
                             .size(48.dp)
                             .border(
                                 0.75.dp,
-                                if (isDownloaded) SuccessMint.copy(alpha = 0.6f) else GlassStroke,
+                                if (isDownloaded) SuccessMint.copy(alpha = 0.6f) else cs.outline,
                                 CircleShape,
                             )
                             .testTag("album_download_button"),
@@ -212,7 +204,7 @@ fun AlbumDetailScreen(
                             Icon(
                                 imageVector = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
                                 contentDescription = stringResource(R.string.cd_download),
-                                tint = if (isDownloaded) SuccessMint else TextPrimary,
+                                tint = if (isDownloaded) SuccessMint else cs.onSurface,
                                 modifier = Modifier.size(21.dp),
                             )
                         }
@@ -223,7 +215,7 @@ fun AlbumDetailScreen(
             }
         }
 
-        // Numbered Tracklist matching Screen 2
+        // Numbered Tracklist
         items(albumTracks, key = { it.id }) { track ->
             val isCurrent = state.currentTrack?.id == track.id
             Row(
@@ -231,7 +223,7 @@ fun AlbumDetailScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 2.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (isCurrent) SurfaceCard.copy(alpha = 0.85f) else ObsidianBlack.copy(alpha = 0f))
+                    .background(if (isCurrent) cs.primary.copy(alpha = 0.14f) else cs.background.copy(alpha = 0f))
                     .clickable { onTrackClick(track) }
                     .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
                     .testTag("album_track_${track.id}"),
@@ -245,14 +237,14 @@ fun AlbumDetailScreen(
                         Icon(
                             imageVector = Icons.Filled.GraphicEq,
                             contentDescription = "Playing",
-                            tint = VioletBright,
+                            tint = cs.primary,
                             modifier = Modifier.size(18.dp),
                         )
                     } else {
                         Text(
                             text = track.trackNumber.toString(),
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                color = if (isCurrent) LavenderAccent else TextMuted,
+                                color = if (isCurrent) cs.primary else cs.onSurfaceVariant,
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                             ),
                         )
@@ -262,7 +254,7 @@ fun AlbumDetailScreen(
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.titleSmall.copy(
-                        color = if (isCurrent) LavenderAccent else TextPrimary,
+                        color = if (isCurrent) cs.primary else cs.onSurface,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -271,13 +263,13 @@ fun AlbumDetailScreen(
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = formatDuration(track.durationSeconds),
-                    style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted),
+                    style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
                 )
                 IconButton(onClick = { onTrackMoreClick(track) }) {
                     Icon(
                         imageVector = Icons.Filled.MoreHoriz,
                         contentDescription = stringResource(R.string.cd_more_options),
-                        tint = TextSecondary,
+                        tint = cs.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -293,10 +285,11 @@ fun AlbumsCatalogScreen(
     onBackClick: () -> Unit,
     onAlbumClick: (String) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.14f, alpha = 0.24f)
             .testTag("albums_catalog_screen"),
     ) {
@@ -329,8 +322,8 @@ fun AlbumsCatalogScreen(
                             .aspectRatio(1f),
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(album.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${album.artistName} • ${album.year}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(album.title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onBackground), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${album.artistName} • ${album.year}", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

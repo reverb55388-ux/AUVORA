@@ -33,7 +33,6 @@ val SonoraTypography = Typography(
         fontSize = 32.sp,
         lineHeight = 38.sp,
         letterSpacing = (-0.5).sp,
-        color = TextPrimary,
     ),
     headlineLarge = TextStyle(
         fontFamily = PlusJakartaFamily,
@@ -41,7 +40,6 @@ val SonoraTypography = Typography(
         fontSize = 26.sp,
         lineHeight = 32.sp,
         letterSpacing = (-0.3).sp,
-        color = TextPrimary,
     ),
     headlineMedium = TextStyle(
         fontFamily = PlusJakartaFamily,
@@ -49,49 +47,42 @@ val SonoraTypography = Typography(
         fontSize = 22.sp,
         lineHeight = 28.sp,
         letterSpacing = (-0.2).sp,
-        color = TextPrimary,
     ),
     titleLarge = TextStyle(
         fontFamily = PlusJakartaFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 19.sp,
         lineHeight = 24.sp,
-        color = TextPrimary,
     ),
     titleMedium = TextStyle(
         fontFamily = PlusJakartaFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        color = TextPrimary,
     ),
     titleSmall = TextStyle(
         fontFamily = PlusJakartaFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        color = TextPrimary,
     ),
     bodyLarge = TextStyle(
         fontFamily = InterFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 22.sp,
-        color = TextPrimary,
     ),
     bodyMedium = TextStyle(
         fontFamily = InterFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        color = TextSecondary,
     ),
     bodySmall = TextStyle(
         fontFamily = InterFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        color = TextMuted,
     ),
     labelLarge = TextStyle(
         fontFamily = SpaceGroteskFamily,
@@ -99,14 +90,12 @@ val SonoraTypography = Typography(
         fontSize = 14.sp,
         lineHeight = 18.sp,
         letterSpacing = 0.2.sp,
-        color = TextPrimary,
     ),
     labelMedium = TextStyle(
         fontFamily = InterFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        color = TextSecondary,
     ),
     labelSmall = TextStyle(
         fontFamily = SpaceGroteskFamily,
@@ -114,6 +103,5 @@ val SonoraTypography = Typography(
         fontSize = 11.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.3.sp,
-        color = TextSecondary,
     ),
 )

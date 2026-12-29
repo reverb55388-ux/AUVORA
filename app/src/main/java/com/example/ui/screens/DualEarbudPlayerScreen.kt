@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.media.AudioOutputType
 import com.example.media.DualSide
 import com.example.model.Playlist
@@ -71,6 +73,7 @@ import com.example.state.DualSideState
 import com.example.state.formatDuration
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraSubTopBar
+import com.example.ui.theme.auvoraString
 
 private val LeftAccent = Color(0xFF3B82F6)
 private val LeftGradTop = Color(0xFF0A1D3D)
@@ -116,7 +119,7 @@ fun DualEarbudPlayerScreen(
     ) {
         item {
             SonoraSubTopBar(
-                title = "Dual Earbud Player",
+                title = auvoraString(R.string.dual_earbud_title),
                 onBackClick = onBackClick,
             )
         }
@@ -222,7 +225,7 @@ fun DualEarbudPlayerScreen(
         // LEFT PLAYER (Blue Theme)
         item {
             DualSidePlayerCard(
-                label = "LEFT PLAYER",
+                label = auvoraString(R.string.dual_left_player),
                 earbudHint = "Left Earbud (L Channel)",
                 sideState = state.left,
                 accentColor = LeftAccent,
@@ -247,7 +250,7 @@ fun DualEarbudPlayerScreen(
         // RIGHT PLAYER (Orange/Yellow Theme)
         item {
             DualSidePlayerCard(
-                label = "RIGHT PLAYER",
+                label = auvoraString(R.string.dual_right_player),
                 earbudHint = "Right Earbud (R Channel)",
                 sideState = state.right,
                 accentColor = RightAccent,
@@ -302,18 +305,36 @@ fun DualEarbudPlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         ModeOptionButton(
-                            label = "Single Mode",
+                            label = auvoraString(R.string.dual_single_mode),
                             selected = !state.isDualModeEnabled,
                             accent = cs.primary,
                             onClick = { onSetDualMode(false) },
                             modifier = Modifier.weight(1f).testTag("dual_mode_single_button"),
                         )
                         ModeOptionButton(
-                            label = "Dual Mode",
+                            label = auvoraString(R.string.dual_dual_mode),
                             selected = state.isDualModeEnabled,
                             accent = cs.primary,
                             onClick = { onSetDualMode(true) },
                             modifier = Modifier.weight(1f).testTag("dual_mode_dual_button"),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            onSetDualMode(false)
+                            onBackClick()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("dual_exit_mode_button"),
+                    ) {
+                        Text(
+                            text = auvoraString(R.string.dual_exit_mode),
+                            color = cs.primary,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
@@ -570,7 +591,7 @@ private fun DualSidePlayerCard(
                     Icon(Icons.Filled.MusicNote, contentDescription = null, tint = accentColor, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Select Audio",
+                        text = auvoraString(R.string.dual_select_audio),
                         style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
                     )
                 }
@@ -771,7 +792,7 @@ private fun DualSidePlayerCard(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("UP NEXT", style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.Bold))
+                    Text(auvoraString(R.string.dual_up_next), style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.Bold))
                 }
             }
             Surface(
@@ -790,7 +811,7 @@ private fun DualSidePlayerCard(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Playlist", style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
+                    Text(auvoraString(R.string.dual_playlist), style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
                 }
             }
         }

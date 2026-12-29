@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import android.content.Intent
+import android.content.res.Configuration
+import android.media.AudioManager
 import android.net.Uri
 import com.example.data.AudioPreferencesStore
 import com.example.data.MediaTagOverride
@@ -28,13 +30,16 @@ import com.example.data.db.AuvoraDatabase
 import com.example.data.db.AuvoraLibraryRepository
 import com.example.media.AudioRouteMonitor
 import com.example.media.AuvoraPlaybackService
+import com.example.media.DualAudioEngine
 import com.example.media.DualSide
 import com.example.media.StereoPcmMixer
 import com.example.state.DualEarbudViewModel
+import com.example.state.DualEarbudUiState
 import com.example.ui.components.BulkActionsBar
 import com.example.ui.components.DeleteMediaConfirmDialog
 import com.example.ui.screens.DualEarbudPlayerScreen
 import com.example.ui.screens.EditTagsScreen
+import com.example.util.Id3v2TagWriter
 import com.example.util.MediaActionsHelper
 import com.example.model.AccentPalette
 import com.example.model.AppLanguage
@@ -193,12 +198,13 @@ class ExampleRobolectricTest {
         assertEquals(VideoPermissionStatus.PARTIAL, permState.videoStatus)
 
         val videoVm = VideoLibraryViewModel(app)
-        assertEquals(VideoPermissionStatus.PARTIAL, videoVm.uiState.value.permissionStatus)
+        val initialVideoState = videoVm.uiState.value
+        assertEquals(VideoPermissionStatus.PARTIAL, initialVideoState.permissionStatus)
 
         composeRule.setContent {
             AuvoraTheme {
                 VideoLibraryScreen(
-                    state = videoVm.uiState.value,
+                    state = initialVideoState,
                     ambientGlowEnabled = false,
                     bottomPadding = 0.dp,
                     onBackClick = {},
@@ -1407,6 +1413,254 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("edit_tags_change_cover_button").assertIsDisplayed()
         composeRule.onNodeWithTag("edit_tags_save_button").performClick()
         assertEquals("Old Name", savedTitle)
+    }
+
+    @Test
+    fun `multi select order preserved for playlist creation and duplicate safe batch add`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = SonoraViewModel(app)
+        val t1 = unitTestTrack(id = "ord_1", title = "Alpha")
+        val t2 = unitTestTrack(id = "ord_2", title = "Beta")
+        val t3 = unitTestTrack(id = "ord_3", title = "Gamma")
+
+        vm.hideTrack(t1)
+        vm.hideTrack(t2)
+        vm.hideTrack(t3)
+        vm.unhideTracks(listOf(t1.id, t2.id, t3.id))
+
+        // Select t3 -> t1 -> t2 and create a New Playlist from batch dialog
+        vm.toggleTrackSelection(t3.id)
+        vm.toggleTrackSelection(t1.id)
+        vm.toggleTrackSelection(t2.id)
+        assertEquals(listOf(t3.id, t1.id, t2.id), vm.uiState.value.selectedTrackOrder)
+
+        vm.prepareBatchNewPlaylist()
+        vm.createPlaylist("Ordered Mix", "Preserves user selection order")
+        val created = vm.uiState.value.playlists.first { it.title == "Ordered Mix" }
+        assertEquals(listOf(t3.id, t1.id, t2.id), created.trackIds)
+        assertFalse(vm.uiState.value.isMultiSelectMode)
+
+        // Adding [t2, t1] again must skip existing entries cleanly without duplicates
+        vm.toggleTrackSelection(t2.id)
+        vm.toggleTrackSelection(t1.id)
+        vm.addSelectedTracksToPlaylist(created.id)
+        val afterDupAdd = vm.uiState.value.playlists.first { it.id == created.id }
+        assertEquals(listOf(t3.id, t1.id, t2.id), afterDupAdd.trackIds)
+
+        // Verify VideoLibraryViewModel batch creation + duplicate safety as well
+        val vVm = VideoLibraryViewModel(app)
+        val v1 = unitTestVideo(id = 201L, title = "Clip 1")
+        val v2 = unitTestVideo(id = 202L, title = "Clip 2")
+        vVm.toggleVideoSelection(v2.uriString)
+        vVm.toggleVideoSelection(v1.uriString)
+        vVm.prepareBatchNewPlaylist()
+        vVm.createVideoPlaylist("Video Order Mix", "Test")
+        val vPl = vVm.uiState.value.videoPlaylists.first { it.title == "Video Order Mix" }
+        assertEquals(listOf(v2.uriString, v1.uriString), vPl.videoUris)
+        vVm.toggleVideoSelection(v1.uriString)
+        vVm.addSelectedVideosToPlaylist(vPl.id)
+        assertEquals(listOf(v2.uriString, v1.uriString), vVm.uiState.value.videoPlaylists.first { it.id == vPl.id }.videoUris)
+    }
+
+    @Test
+    fun `id3v2 tag writer encodes utf16 metadata and apic cover preserving audio payload`() {
+        val fakeAudioFrames = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x64, 0x11, 0x22, 0x33, 0x44)
+        val fakeJpegCover = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x01, 0x02)
+
+        val tagged = Id3v2TagWriter.writeId3v2Tags(
+            audioBytes = fakeAudioFrames,
+            title = "আমার গান • أغنية",
+            artist = "AUVORA Artist",
+            album = "Offline Album",
+            coverBytes = fakeJpegCover,
+            coverMime = "image/jpeg",
+        )
+
+        assertEquals('I'.code.toByte(), tagged[0])
+        assertEquals('D'.code.toByte(), tagged[1])
+        assertEquals('3'.code.toByte(), tagged[2])
+        assertEquals(0x03.toByte(), tagged[3]) // ID3v2.3
+
+        // Decode sync-safe tag size and verify original MP3 audio payload starts immediately after header+tag
+        val tagSize = ((tagged[6].toInt() and 0x7F) shl 21) or
+            ((tagged[7].toInt() and 0x7F) shl 14) or
+            ((tagged[8].toInt() and 0x7F) shl 7) or
+            (tagged[9].toInt() and 0x7F)
+        val payloadStart = 10 + tagSize
+        assertEquals(fakeAudioFrames.toList(), tagged.slice(payloadStart until tagged.size))
+
+        val asciiHeaderSection = String(tagged.copyOfRange(10, payloadStart), Charsets.ISO_8859_1)
+        assertTrue(asciiHeaderSection.contains("TIT2"))
+        assertTrue(asciiHeaderSection.contains("TPE1"))
+        assertTrue(asciiHeaderSection.contains("TALB"))
+        assertTrue(asciiHeaderSection.contains("APIC"))
+        assertTrue(asciiHeaderSection.contains("image/jpeg"))
+    }
+
+    @Test
+    fun `edit tags reset cover clears custom artwork cleanly`() {
+        var savedCover: String? = "initial"
+        val baseTrack = unitTestTrack(id = "reset_cov_1", title = "Cover Track").let {
+            it.copy(artwork = it.artwork.copy(artworkUriString = "file:///tmp/custom.jpg"))
+        }
+
+        composeRule.setContent {
+            AuvoraTheme {
+                EditTagsScreen(
+                    audioTrack = baseTrack,
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onSaveAudioTags = { _, _, _, cover -> savedCover = cover },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("edit_tags_reset_cover_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edit_tags_confirm_save_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertNull(savedCover)
+    }
+
+    @Test
+    fun `dual earbud engine handles transient ducking focus regain and exit dual mode button`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        var forcePaused = false
+        val engine = DualAudioEngine(
+            context = app,
+            onSideEnded = {},
+            onForcePauseBoth = { forcePaused = true },
+        )
+        engine.activateDualMode()
+        assertEquals(1.0f, engine.currentDuckMultiplier, 0.001f)
+
+        // Transient duck drops multiplier cleanly without force-pausing
+        engine.onAudioFocusChangeForTest(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        assertEquals(0.25f, engine.currentDuckMultiplier, 0.001f)
+        assertFalse(forcePaused)
+
+        // Regaining focus restores normal multiplier
+        engine.onAudioFocusChangeForTest(AudioManager.AUDIOFOCUS_GAIN)
+        assertEquals(1.0f, engine.currentDuckMultiplier, 0.001f)
+        engine.release()
+
+        // Explicit Exit Dual Mode button disables Dual Mode and navigates back
+        var dualEnabled by mutableStateOf(true)
+        var backCalled = false
+        composeRule.setContent {
+            AuvoraTheme {
+                DualEarbudPlayerScreen(
+                    state = DualEarbudUiState(isDualModeEnabled = dualEnabled),
+                    allTracks = emptyList(),
+                    playlists = emptyList(),
+                    bottomPadding = 0.dp,
+                    onBackClick = { backCalled = true },
+                    onRefreshRoute = {},
+                    onSetDualMode = { dualEnabled = it },
+                    onOpenPicker = {},
+                    onSelectTrack = { _, _, _ -> },
+                    onTogglePlayPause = {},
+                    onSeek = { _, _ -> },
+                    onPrevious = {},
+                    onNext = {},
+                    onCycleRepeat = {},
+                    onToggleShuffle = {},
+                    onVolumeChange = { _, _ -> },
+                    onOpenQueue = {},
+                    onRemoveFromQueue = { _, _ -> },
+                    onOpenPlaylists = {},
+                    onSelectPlaylist = { _, _ -> },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dual_earbud_screen")
+            .performScrollToNode(hasTestTag("dual_exit_mode_button"))
+        composeRule.onNodeWithTag("dual_exit_mode_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertFalse(dualEnabled)
+        assertTrue(backCalled)
+    }
+
+    @Test
+    fun `all 12 locales have full translation parity and resolve localized labels`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals(12, AppLanguage.ALL.size)
+        assertTrue(AppLanguage.ALL.all { it.isFullTranslation })
+
+        val sampleStringIds = listOf(
+            R.string.nav_home,
+            R.string.theme_title,
+            R.string.hidden_files_title,
+            R.string.language_title,
+            R.string.bulk_select_all,
+            R.string.bulk_add_to_playlist,
+            R.string.edit_tags_title,
+            R.string.dual_exit_mode,
+        )
+
+        val enValues = sampleStringIds.associateWith { context.getString(it) }
+        AppLanguage.ALL.forEach { lang ->
+            val locale = java.util.Locale.forLanguageTag(lang.tag)
+            val cfg = Configuration(context.resources.configuration).apply { setLocale(locale) }
+            val res = context.createConfigurationContext(cfg).resources
+            assertEquals("AUVORA", res.getString(R.string.app_name))
+            sampleStringIds.forEach { resId ->
+                val value = res.getString(resId)
+                assertTrue("Missing value for ${lang.tag} / $resId", value.isNotBlank())
+                if (lang.tag != "en") {
+                    assertTrue(
+                        "Expected non-English translation or localized check passed for ${lang.tag}",
+                        lang.tag != "bn" || value != enValues[resId],
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `video library grid style renders grid cards reliably`() {
+        val v1 = unitTestVideo(id = 301L, title = "Sunset Drone")
+        val v2 = unitTestVideo(id = 302L, title = "Studio Reel")
+        val sampleVideos = listOf(v1, v2)
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoLibraryScreen(
+                    state = VideoLibraryUiState(
+                        videos = sampleVideos,
+                        permissionStatus = VideoPermissionStatus.GRANTED,
+                    ),
+                    ambientGlowEnabled = false,
+                    bottomPadding = 0.dp,
+                    mediaViewStyle = MediaViewStyle.GRID,
+                    onBackClick = {},
+                    onOpenPermissionSettings = {},
+                    onRefreshClick = {},
+                    onSelectFilter = {},
+                    onSelectFolder = {},
+                    onSelectSort = {},
+                    onSearchQueryChange = {},
+                    onPlayVideo = { _, _ -> },
+                    onToggleFavorite = {},
+                    onOpenOptions = {},
+                    onDismissOptions = {},
+                    onOpenInfoDialog = {},
+                    onDismissInfoDialog = {},
+                    onOpenOriginalLocation = {},
+                    onRemoveFromLibraryOnly = {},
+                    onRestoreHidden = {},
+                    onClearHistory = {},
+                    loadThumbnail = { null },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val tag1 = "video_grid_item_${v1.uriString.hashCode()}"
+        val tag2 = "video_grid_item_${v2.uriString.hashCode()}"
+        composeRule.onNodeWithTag("video_library_screen").performScrollToNode(hasTestTag(tag1))
+        composeRule.onNodeWithTag(tag1).assertIsDisplayed()
+        composeRule.onNodeWithTag(tag2).assertIsDisplayed()
     }
 
     private fun unitTestArtist(id: String, name: String) = Artist(

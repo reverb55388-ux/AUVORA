@@ -54,6 +54,7 @@ data class VideoLibraryUiState(
     val showNewPlaylistDialog: Boolean = false,
     val isMultiSelectMode: Boolean = false,
     val selectedVideoUris: Set<String> = emptySet(),
+    val selectedVideoOrder: List<String> = emptyList(),
     val statusMessage: String? = null,
 ) {
     val recentlyAdded: List<LocalVideo>
@@ -125,6 +126,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     private var latestVideoOverrides: Map<String, MediaTagOverride> = emptyMap()
     private val refreshTrigger = MutableStateFlow(0)
     private var observerJob: Job? = null
+    private var pendingBatchAddToNewPlaylist = false
 
     init {
         val initialStatus = MediaPermissions.refresh(application).videoStatus
@@ -263,6 +265,19 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         }
         _uiState.update { it.copy(permissionStatus = status, isLoading = true) }
         val scanned = repository.scanVideosWithHidden(hiddenUris = prefs.hiddenUris)
+        // Prune hidden URIs that no longer exist in MediaStore ONLY on full GRANTED scan with real scan context.
+        if (status == VideoPermissionStatus.GRANTED &&
+            prefs.hiddenUris.isNotEmpty() &&
+            (scanned.videos.isNotEmpty() || scanned.hiddenVideos.isNotEmpty())
+        ) {
+            val presentUris = (scanned.videos + scanned.hiddenVideos).mapTo(HashSet()) { it.uriString }
+            val staleUris = prefs.hiddenUris.filter { uri ->
+                uri !in presentUris && !com.example.util.MediaActionsHelper.uriExists(getApplication(), uri)
+            }
+            if (staleUris.isNotEmpty()) {
+                prefsStore.unhideVideos(staleUris)
+            }
+        }
         _uiState.update {
             it.copy(
                 videos = scanned.videos.map(::applyOverrideToVideo),
@@ -307,7 +322,13 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun setNewPlaylistDialogVisible(visible: Boolean) {
+        if (!visible) pendingBatchAddToNewPlaylist = false
         _uiState.update { it.copy(showNewPlaylistDialog = visible) }
+    }
+
+    fun prepareBatchNewPlaylist() {
+        pendingBatchAddToNewPlaylist = true
+        setNewPlaylistDialogVisible(true)
     }
 
     fun openAddToPlaylist(video: LocalVideo?) {
@@ -317,19 +338,30 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     fun createVideoPlaylist(title: String, description: String) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
+        val state = _uiState.value
+        val batchUris = if (pendingBatchAddToNewPlaylist) {
+            state.selectedVideoOrder.filter { it in state.selectedVideoUris }
+                .ifEmpty { state.selectedVideoUris.toList() }
+        } else {
+            emptyList()
+        }
+        pendingBatchAddToNewPlaylist = false
         val id = "vpl_${System.currentTimeMillis()}"
         val cleanDesc = description.trim().ifEmpty { "Offline video playlist" }
         val newPl = VideoPlaylist(
             id = id,
             title = cleanTitle,
             description = cleanDesc,
-            videoUris = emptyList(),
+            videoUris = batchUris,
             createdAtMs = System.currentTimeMillis(),
         )
         _uiState.update {
             it.copy(
                 videoPlaylists = listOf(newPl) + it.videoPlaylists,
                 showNewPlaylistDialog = false,
+                isMultiSelectMode = if (batchUris.isNotEmpty()) false else it.isMultiSelectMode,
+                selectedVideoUris = if (batchUris.isNotEmpty()) emptySet() else it.selectedVideoUris,
+                selectedVideoOrder = if (batchUris.isNotEmpty()) emptyList() else it.selectedVideoOrder,
             )
         }
         viewModelScope.launch {
@@ -339,8 +371,14 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                 description = cleanDesc,
                 kind = PlaylistKind.VIDEO,
             )
+            batchUris.forEach { uri ->
+                libraryRepository.addMediaToPlaylist(id, uri)
+            }
         }
-        showMessage("Created video playlist \"$cleanTitle\"")
+        showMessage(
+            if (batchUris.isNotEmpty()) "Created \"$cleanTitle\" with ${batchUris.size} video${if (batchUris.size == 1) "" else "s"}"
+            else "Created video playlist \"$cleanTitle\""
+        )
     }
 
     fun addVideoToPlaylist(videoUri: String, playlistId: String) {
@@ -521,42 +559,88 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
             it.copy(
                 isMultiSelectMode = enabled,
                 selectedVideoUris = if (enabled) it.selectedVideoUris else emptySet(),
+                selectedVideoOrder = if (enabled) it.selectedVideoOrder else emptyList(),
             )
         }
     }
 
     fun toggleVideoSelection(uriString: String) {
         _uiState.update { state ->
-            val updated = if (uriString in state.selectedVideoUris) {
-                state.selectedVideoUris - uriString
+            val removing = uriString in state.selectedVideoUris
+            val updated = if (removing) state.selectedVideoUris - uriString else state.selectedVideoUris + uriString
+            val updatedOrder = if (removing) {
+                state.selectedVideoOrder.filterNot { it == uriString }
             } else {
-                state.selectedVideoUris + uriString
+                state.selectedVideoOrder.filterNot { it == uriString } + uriString
             }
-            state.copy(selectedVideoUris = updated, isMultiSelectMode = true)
+            state.copy(
+                selectedVideoUris = updated,
+                selectedVideoOrder = updatedOrder,
+                isMultiSelectMode = true,
+            )
         }
     }
 
     fun selectAllFilteredVideos() {
         _uiState.update { state ->
-            val all = state.filteredVideos.map { it.uriString }.toSet()
-            state.copy(selectedVideoUris = all, isMultiSelectMode = true)
+            val ordered = state.filteredVideos.map { it.uriString }
+            state.copy(
+                selectedVideoUris = ordered.toSet(),
+                selectedVideoOrder = ordered,
+                isMultiSelectMode = true,
+            )
         }
     }
 
     fun deselectAllVideos() {
-        _uiState.update { it.copy(selectedVideoUris = emptySet()) }
+        _uiState.update { it.copy(selectedVideoUris = emptySet(), selectedVideoOrder = emptyList()) }
     }
 
     fun clearVideoSelection() {
-        _uiState.update { it.copy(selectedVideoUris = emptySet(), isMultiSelectMode = false) }
+        _uiState.update {
+            it.copy(
+                selectedVideoUris = emptySet(),
+                selectedVideoOrder = emptyList(),
+                isMultiSelectMode = false,
+            )
+        }
     }
 
     fun addSelectedVideosToPlaylist(playlistId: String) {
-        val uris = _uiState.value.selectedVideoUris.toList()
-        if (uris.isEmpty()) return
-        uris.forEach { uri -> addVideoToPlaylist(uri, playlistId) }
-        _uiState.update { it.copy(isMultiSelectMode = false, selectedVideoUris = emptySet()) }
-        showMessage("Added ${uris.size} video${if (uris.size == 1) "" else "s"} to playlist")
+        val state = _uiState.value
+        val orderedUris = state.selectedVideoOrder.filter { it in state.selectedVideoUris }
+            .ifEmpty { state.selectedVideoUris.toList() }
+        if (orderedUris.isEmpty()) return
+        val existing = state.videoPlaylists.firstOrNull { it.id == playlistId }?.videoUris?.toSet().orEmpty()
+        val toAdd = orderedUris.filterNot { it in existing }
+        val skipped = orderedUris.size - toAdd.size
+
+        if (toAdd.isNotEmpty()) {
+            _uiState.update { cur ->
+                cur.copy(
+                    videoPlaylists = cur.videoPlaylists.map { pl ->
+                        if (pl.id == playlistId) pl.copy(videoUris = pl.videoUris + toAdd) else pl
+                    },
+                    isMultiSelectMode = false,
+                    selectedVideoUris = emptySet(),
+                    selectedVideoOrder = emptyList(),
+                )
+            }
+            viewModelScope.launch {
+                toAdd.forEach { uri -> libraryRepository.addMediaToPlaylist(playlistId, uri) }
+            }
+        } else {
+            _uiState.update {
+                it.copy(isMultiSelectMode = false, selectedVideoUris = emptySet(), selectedVideoOrder = emptyList())
+            }
+        }
+
+        val msg = when {
+            toAdd.isEmpty() -> "All ${orderedUris.size} selected video${if (orderedUris.size == 1) "" else "s"} already in playlist"
+            skipped > 0 -> "Added ${toAdd.size} video${if (toAdd.size == 1) "" else "s"} ($skipped already in playlist)"
+            else -> "Added ${toAdd.size} video${if (toAdd.size == 1) "" else "s"} to playlist"
+        }
+        showMessage(msg)
     }
 
     fun hideSelectedVideos() {
@@ -569,6 +653,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                 videos = state.videos.filterNot { it.uriString in uris },
                 hiddenVideos = toHide + state.hiddenVideos.filterNot { it.uriString in uris },
                 selectedVideoUris = emptySet(),
+                selectedVideoOrder = emptyList(),
                 isMultiSelectMode = false,
             )
         }
@@ -584,9 +669,14 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
             state.copy(
                 videos = state.videos.filterNot { it.uriString in deletedUris },
                 hiddenVideos = state.hiddenVideos.filterNot { it.uriString in deletedUris },
+                hiddenUris = state.hiddenUris - deletedUris,
                 selectedVideoUris = emptySet(),
+                selectedVideoOrder = emptyList(),
                 isMultiSelectMode = false,
             )
+        }
+        viewModelScope.launch {
+            prefsStore.unhideVideos(deletedUris)
         }
     }
 

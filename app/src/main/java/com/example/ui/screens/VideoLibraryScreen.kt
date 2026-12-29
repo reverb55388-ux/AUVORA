@@ -77,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -87,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.LocalVideo
+import com.example.model.MediaViewStyle
 import com.example.model.VideoFolder
 import com.example.model.VideoLibraryFilter
 import com.example.model.VideoPermissionStatus
@@ -104,18 +106,6 @@ import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.SurfacePill
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletDeep
-import com.example.ui.theme.VioletPrimary
 
 @Composable
 fun VideoLibraryScreen(
@@ -164,7 +154,9 @@ fun VideoLibraryScreen(
     onDeleteSelectedVideos: () -> Unit = {},
     onShareVideo: (LocalVideo) -> Unit = {},
     onEditVideoTags: (LocalVideo) -> Unit = {},
+    mediaViewStyle: MediaViewStyle = MediaViewStyle.LIST,
 ) {
+    val cs = MaterialTheme.colorScheme
     var showSearchBar by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -239,7 +231,7 @@ fun VideoLibraryScreen(
                     if (state.permissionStatus == VideoPermissionStatus.PARTIAL && activePlaylist == null && activeFolder == null) {
                         Text(
                             text = "Update Access",
-                            style = MaterialTheme.typography.labelSmall.copy(color = LavenderAccent),
+                            style = MaterialTheme.typography.labelSmall.copy(color = cs.primary),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(6.dp))
@@ -255,26 +247,26 @@ fun VideoLibraryScreen(
                         onClick = { showSearchBar = !showSearchBar },
                         modifier = Modifier.testTag("video_search_toggle"),
                     ) {
-                        Icon(Icons.Filled.Search, contentDescription = "Search videos", tint = if (showSearchBar) VioletBright else TextPrimary)
+                        Icon(Icons.Filled.Search, contentDescription = "Search videos", tint = if (showSearchBar) cs.primary else cs.onBackground)
                     }
                     Box {
                         IconButton(
                             onClick = { showSortMenu = true },
                             modifier = Modifier.testTag("video_sort_button"),
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort videos", tint = TextPrimary)
+                            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort videos", tint = cs.onBackground)
                         }
                         DropdownMenu(
                             expanded = showSortMenu,
                             onDismissRequest = { showSortMenu = false },
-                            containerColor = SurfaceCard,
+                            containerColor = cs.surfaceContainerHigh,
                         ) {
                             VideoSortOption.entries.forEach { option ->
                                 DropdownMenuItem(
                                     text = {
                                         Text(
                                             text = option.label,
-                                            color = if (option == state.sortOption) VioletBright else TextPrimary,
+                                            color = if (option == state.sortOption) cs.primary else cs.onSurface,
                                             fontWeight = if (option == state.sortOption) FontWeight.Bold else FontWeight.Normal,
                                         )
                                     },
@@ -290,7 +282,7 @@ fun VideoLibraryScreen(
                         onClick = onRefreshClick,
                         modifier = Modifier.testTag("video_refresh_button"),
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh library", tint = TextPrimary)
+                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh library", tint = cs.onBackground)
                     }
                 }
             }
@@ -323,24 +315,24 @@ fun VideoLibraryScreen(
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Filter videos by title, folder, resolution...", color = TextMuted) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = LavenderAccent) },
+                    placeholder = { Text("Filter videos by title, folder, resolution...", color = cs.onSurfaceVariant) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.primary) },
                     trailingIcon = {
                         if (state.searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear", tint = TextSecondary)
+                                Icon(Icons.Filled.Close, contentDescription = "Clear", tint = cs.onSurfaceVariant)
                             }
                         }
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = SurfaceCard,
-                        unfocusedContainerColor = SurfaceCard,
-                        focusedBorderColor = VioletBright,
-                        unfocusedBorderColor = GlassStroke,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
+                        focusedContainerColor = cs.surfaceVariant,
+                        unfocusedContainerColor = cs.surfaceVariant,
+                        focusedBorderColor = cs.primary,
+                        unfocusedBorderColor = cs.outline,
+                        focusedTextColor = cs.onSurface,
+                        unfocusedTextColor = cs.onSurface,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -430,11 +422,11 @@ fun VideoLibraryScreen(
                 Surface(
                     onClick = onRestoreHidden,
                     shape = RoundedCornerShape(14.dp),
-                    color = SurfaceElevated,
+                    color = cs.surfaceContainerHighest,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 6.dp)
-                        .border(0.75.dp, GlassStroke, RoundedCornerShape(14.dp)),
+                        .border(0.75.dp, cs.outline.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -443,12 +435,12 @@ fun VideoLibraryScreen(
                     ) {
                         Text(
                             "${state.hiddenUris.size} hidden video(s) excluded from library",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Restore, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Restore, contentDescription = null, tint = cs.primary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Restore", style = MaterialTheme.typography.labelMedium.copy(color = LavenderAccent))
+                            Text("Restore", style = MaterialTheme.typography.labelMedium.copy(color = cs.primary))
                         }
                     }
                 }
@@ -497,18 +489,18 @@ fun VideoLibraryScreen(
                     Surface(
                         onClick = onNewPlaylistClick,
                         shape = RoundedCornerShape(50),
-                        color = VioletPrimary.copy(alpha = 0.22f),
+                        color = cs.primary.copy(alpha = 0.22f),
                         modifier = Modifier
-                            .border(0.85.dp, VioletBright.copy(alpha = 0.7f), RoundedCornerShape(50))
+                            .border(0.85.dp, cs.primary.copy(alpha = 0.7f), RoundedCornerShape(50))
                             .testTag("new_video_playlist_button"),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("New Playlist", style = MaterialTheme.typography.labelLarge.copy(color = TextPrimary))
+                            Text("New Playlist", style = MaterialTheme.typography.labelLarge.copy(color = cs.onSurface))
                         }
                     }
                 }
@@ -572,22 +564,22 @@ fun VideoLibraryScreen(
                             Surface(
                                 onClick = { onPlayVideo(listVideos.first(), listVideos) },
                                 shape = RoundedCornerShape(50),
-                                color = VioletPrimary,
+                                color = cs.primary,
                                 modifier = Modifier.testTag("play_video_playlist_button"),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Play All", style = MaterialTheme.typography.labelMedium.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold))
+                                    Text("Play All", style = MaterialTheme.typography.labelMedium.copy(color = cs.onPrimary, fontWeight = FontWeight.SemiBold))
                                 }
                             }
                         }
                         state.selectedFilter == VideoLibraryFilter.HISTORY && state.history.isNotEmpty() -> {
                             TextButton(onClick = onClearHistory) {
-                                Text("Clear", color = LavenderAccent)
+                                Text("Clear", color = cs.primary)
                             }
                         }
                     }
@@ -633,7 +625,38 @@ fun VideoLibraryScreen(
                         actionModifier = if (isDenied) Modifier.testTag("video_open_settings_button") else Modifier,
                     )
                 }
+            } else if (mediaViewStyle == MediaViewStyle.GRID) {
+                items(listVideos.chunked(2), key = { pair -> "vgrid_${pair.joinToString("_") { it.uriString }}" }) { pair ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        pair.forEach { video ->
+                            VideoGridCard(
+                                video = video,
+                                isFavorite = video.uriString in state.favoriteUris,
+                                savedPositionMs = state.playbackPositionsMs[video.uriString] ?: 0L,
+                                isMultiSelectMode = state.isMultiSelectMode,
+                                isSelected = video.uriString in state.selectedVideoUris,
+                                loadThumbnail = loadThumbnail,
+                                onClick = {
+                                    if (state.isMultiSelectMode) onToggleVideoSelection(video.uriString)
+                                    else onPlayVideo(video, listVideos)
+                                },
+                                onLongClick = { onToggleVideoSelection(video.uriString) },
+                                onMoreClick = { onOpenOptions(video) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
             } else {
+                val isCompact = mediaViewStyle == MediaViewStyle.SMALL
                 items(listVideos, key = { it.uriString }) { video ->
                     VideoListCard(
                         video = video,
@@ -641,6 +664,7 @@ fun VideoLibraryScreen(
                         savedPositionMs = state.playbackPositionsMs[video.uriString] ?: 0L,
                         isMultiSelectMode = state.isMultiSelectMode,
                         isSelected = video.uriString in state.selectedVideoUris,
+                        compact = isCompact,
                         loadThumbnail = loadThumbnail,
                         onClick = {
                             if (state.isMultiSelectMode) onToggleVideoSelection(video.uriString)
@@ -742,12 +766,13 @@ fun VideoThumbnailBox(
     modifier: Modifier = Modifier,
     showPlayOverlayOnRealThumbnail: Boolean = false,
 ) {
+    val cs = MaterialTheme.colorScheme
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = video.uriString) {
         value = loadThumbnail(video)
     }
 
     Box(
-        modifier = modifier.background(ObsidianBlack),
+        modifier = modifier.background(cs.surfaceContainerLowest),
         contentAlignment = Alignment.Center,
     ) {
         val currentBitmap = bitmap
@@ -763,13 +788,13 @@ fun VideoThumbnailBox(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(ObsidianBlack.copy(alpha = 0.68f)),
+                        .background(Color.Black.copy(alpha = 0.68f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
                         contentDescription = null,
-                        tint = TextPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -791,6 +816,7 @@ private fun VideoHighlightCard(
     loadThumbnail: suspend (LocalVideo) -> Bitmap?,
     onClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val progress = if (video.durationMs > 0L && savedPositionMs > 0L) {
         (savedPositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -798,10 +824,10 @@ private fun VideoHighlightCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
+        color = cs.surfaceVariant,
         modifier = Modifier
             .width(214.dp)
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+            .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
     ) {
         Column {
             Box(
@@ -820,12 +846,12 @@ private fun VideoHighlightCard(
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(ObsidianBlack.copy(alpha = 0.78f))
+                        .background(Color.Black.copy(alpha = 0.78f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = video.formatBadge,
-                        style = MaterialTheme.typography.labelSmall.copy(color = LavenderAccent, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.Bold),
                     )
                 }
                 Box(
@@ -833,12 +859,12 @@ private fun VideoHighlightCard(
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(ObsidianBlack.copy(alpha = 0.8f))
+                        .background(Color.Black.copy(alpha = 0.8f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = formatVideoDuration(video.durationMs),
-                        style = MaterialTheme.typography.labelSmall.copy(color = TextPrimary),
+                        style = MaterialTheme.typography.labelSmall.copy(color = Color.White),
                     )
                 }
             }
@@ -848,16 +874,16 @@ private fun VideoHighlightCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp),
-                    color = VioletBright,
-                    trackColor = SurfacePill,
+                    color = cs.primary,
+                    trackColor = cs.outlineVariant,
                 )
             }
             Column(modifier = Modifier.padding(12.dp)) {
-                Text(video.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(video.title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "${video.folderName} • ${formatFileSize(video.sizeBytes)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -871,14 +897,15 @@ private fun VideoFolderRow(
     folder: VideoFolder,
     onClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
+        color = cs.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 5.dp)
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+            .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -888,19 +915,148 @@ private fun VideoFolderRow(
                 modifier = Modifier
                     .size(50.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(VioletPrimary.copy(alpha = 0.2f))
-                    .border(0.75.dp, LavenderAccent.copy(alpha = 0.4f), RoundedCornerShape(14.dp)),
+                    .background(cs.primary.copy(alpha = 0.16f))
+                    .border(0.75.dp, cs.primary.copy(alpha = 0.4f), RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Folder, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(26.dp))
+                Icon(Icons.Filled.Folder, contentDescription = null, tint = cs.primary, modifier = Modifier.size(26.dp))
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(folder.name, style = MaterialTheme.typography.titleMedium)
+                Text(folder.name, style = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface))
                 Text(
                     "${folder.videoCount} video${if (folder.videoCount == 1) "" else "s"} • ${formatFileSize(folder.totalSizeBytes)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun VideoGridCard(
+    video: LocalVideo,
+    isFavorite: Boolean,
+    savedPositionMs: Long,
+    isMultiSelectMode: Boolean = false,
+    isSelected: Boolean = false,
+    loadThumbnail: suspend (LocalVideo) -> Bitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val progress = if (video.durationMs > 0L && savedPositionMs > 0L) {
+        (savedPositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (isSelected) cs.primary.copy(alpha = 0.18f) else cs.surfaceVariant,
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .border(
+                width = if (isSelected) 1.25.dp else 0.75.dp,
+                color = if (isSelected) cs.primary else cs.outline.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(18.dp),
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .testTag("video_grid_item_${video.uriString.hashCode()}"),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 10f),
+            ) {
+                VideoThumbnailBox(
+                    video = video,
+                    loadThumbnail = loadThumbnail,
+                    showPlayOverlayOnRealThumbnail = !isMultiSelectMode,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = video.formatBadge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold),
+                    )
+                }
+                if (isMultiSelectMode) {
+                    Icon(
+                        imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                        contentDescription = if (isSelected) "Selected" else "Not selected",
+                        tint = if (isSelected) cs.primary else Color.White,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(22.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.82f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = formatVideoDuration(video.durationMs),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, color = Color.White),
+                    )
+                }
+                if (progress > 0f) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(2.5.dp),
+                        color = cs.primary,
+                        trackColor = cs.outlineVariant,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = video.title,
+                        style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${video.folderName} • ${formatFileSize(video.sizeBytes)}",
+                        style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (isFavorite) {
+                    Icon(
+                        imageVector = Icons.Filled.Favorite,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                IconButton(onClick = onMoreClick) {
+                    Icon(Icons.Filled.MoreHoriz, contentDescription = "Video options", tint = cs.onSurfaceVariant)
+                }
             }
         }
     }
@@ -914,40 +1070,42 @@ private fun VideoListCard(
     savedPositionMs: Long,
     isMultiSelectMode: Boolean = false,
     isSelected: Boolean = false,
+    compact: Boolean = false,
     loadThumbnail: suspend (LocalVideo) -> Bitmap?,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
     onToggleFavorite: () -> Unit,
     onMoreClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val progress = if (video.durationMs > 0L && savedPositionMs > 0L) {
         (savedPositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = if (isSelected) VioletPrimary.copy(alpha = 0.22f) else SurfaceCard,
+        shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
+        color = if (isSelected) cs.primary.copy(alpha = 0.18f) else cs.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .padding(horizontal = 20.dp, vertical = if (compact) 3.dp else 5.dp)
+            .clip(RoundedCornerShape(if (compact) 14.dp else 18.dp))
             .border(
                 width = if (isSelected) 1.25.dp else 0.75.dp,
-                color = if (isSelected) VioletBright else GlassStroke.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(18.dp),
+                color = if (isSelected) cs.primary else cs.outline.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag("video_item_${video.uriString.hashCode()}"),
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(if (compact) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (isMultiSelectMode) {
                 Icon(
                     imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
                     contentDescription = if (isSelected) "Selected" else "Not selected",
-                    tint = if (isSelected) VioletBright else TextSecondary,
+                    tint = if (isSelected) cs.primary else cs.onSurfaceVariant,
                     modifier = Modifier
                         .padding(end = 10.dp)
                         .size(22.dp),
@@ -955,9 +1113,9 @@ private fun VideoListCard(
             }
             Box(
                 modifier = Modifier
-                    .width(118.dp)
-                    .height(68.dp)
-                    .clip(RoundedCornerShape(12.dp)),
+                    .width(if (compact) 84.dp else 118.dp)
+                    .height(if (compact) 50.dp else 68.dp)
+                    .clip(RoundedCornerShape(if (compact) 10.dp else 12.dp)),
             ) {
                 VideoThumbnailBox(
                     video = video,
@@ -970,12 +1128,12 @@ private fun VideoListCard(
                         .align(Alignment.BottomEnd)
                         .padding(4.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(ObsidianBlack.copy(alpha = 0.82f))
+                        .background(Color.Black.copy(alpha = 0.82f))
                         .padding(horizontal = 5.dp, vertical = 1.dp),
                 ) {
                     Text(
                         text = formatVideoDuration(video.durationMs),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, color = TextPrimary),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, color = Color.White),
                     )
                 }
                 if (progress > 0f) {
@@ -985,8 +1143,8 @@ private fun VideoListCard(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(2.5.dp),
-                        color = VioletBright,
-                        trackColor = SurfacePill,
+                        color = cs.primary,
+                        trackColor = cs.outlineVariant,
                     )
                 }
             }
@@ -996,37 +1154,41 @@ private fun VideoListCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = video.title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
                 Text(
                     text = "${video.resolutionLabel} • ${formatFileSize(video.sizeBytes)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (savedPositionMs > 1500L) "Resume ${formatVideoDuration(savedPositionMs)} • ${video.folderName}" else video.folderName,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (savedPositionMs > 1500L) LavenderAccent else TextMuted,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (!compact) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (savedPositionMs > 1500L) "Resume ${formatVideoDuration(savedPositionMs)} • ${video.folderName}" else video.folderName,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (savedPositionMs > 1500L) cs.primary else cs.onSurfaceVariant,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
-            IconButton(onClick = onToggleFavorite) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = "Favorite video",
-                    tint = if (isFavorite) VioletBright else TextSecondary,
-                    modifier = Modifier.size(20.dp),
-                )
+            if (!compact) {
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = "Favorite video",
+                        tint = if (isFavorite) cs.primary else cs.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
             IconButton(onClick = onMoreClick) {
-                Icon(Icons.Filled.MoreHoriz, contentDescription = "Video options", tint = TextSecondary)
+                Icon(Icons.Filled.MoreHoriz, contentDescription = "Video options", tint = cs.onSurfaceVariant)
             }
         }
     }
@@ -1050,10 +1212,11 @@ private fun VideoOptionsSheet(
     onOpenLocation: () -> Unit,
     onRemoveFromLibrary: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        contentColor = TextPrimary,
+        containerColor = cs.surface,
+        contentColor = cs.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -1061,13 +1224,13 @@ private fun VideoOptionsSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
         ) {
-            Text(video.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(video.title, style = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 "${video.resolutionLabel} • ${formatVideoDuration(video.durationMs)} • ${formatFileSize(video.sizeBytes)}",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
             )
             Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = GlassStroke.copy(alpha = 0.5f))
+            HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
             Spacer(modifier = Modifier.height(6.dp))
 
             VideoSheetRow(
@@ -1077,7 +1240,7 @@ private fun VideoOptionsSheet(
             )
             VideoSheetRow(
                 icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                iconTint = LavenderAccent,
+                iconTint = cs.primary,
                 label = "Add to Video Playlist",
                 onClick = onAddToPlaylist,
             )
@@ -1090,13 +1253,13 @@ private fun VideoOptionsSheet(
             }
             VideoSheetRow(
                 icon = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                iconTint = if (isFavorite) VioletBright else TextPrimary,
+                iconTint = if (isFavorite) cs.primary else cs.onSurface,
                 label = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
                 onClick = { onToggleFavorite(); onDismiss() },
             )
             VideoSheetRow(
                 icon = Icons.Filled.Edit,
-                iconTint = LavenderAccent,
+                iconTint = cs.primary,
                 label = "Edit Title",
                 onClick = onEditTitle,
             )
@@ -1133,14 +1296,15 @@ private fun VideoPlaylistRowCard(
     onPlayAllClick: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onOpenClick,
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
+        color = cs.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 5.dp)
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+            .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
             .testTag("video_playlist_${playlist.id}"),
     ) {
         Row(
@@ -1152,8 +1316,8 @@ private fun VideoPlaylistRowCard(
                     .width(90.dp)
                     .height(58.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(VioletPrimary.copy(alpha = 0.22f))
-                    .border(0.75.dp, LavenderAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    .background(cs.primary.copy(alpha = 0.16f))
+                    .border(0.75.dp, cs.primary.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (coverVideo != null) {
@@ -1174,23 +1338,23 @@ private fun VideoPlaylistRowCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = playlist.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "${playlist.videoUris.size} video${if (playlist.videoUris.size == 1) "" else "s"} • ${playlist.description}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(onClick = onPlayAllClick) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = "Play video playlist", tint = LavenderAccent)
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Play video playlist", tint = cs.primary)
             }
             IconButton(onClick = onDeleteClick) {
-                Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete video playlist", tint = TextSecondary)
+                Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete video playlist", tint = cs.onSurfaceVariant)
             }
         }
     }
@@ -1205,10 +1369,11 @@ private fun AddToVideoPlaylistSheet(
     onSelectPlaylist: (VideoPlaylist) -> Unit,
     onCreateNewPlaylist: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        contentColor = TextPrimary,
+        containerColor = cs.surface,
+        contentColor = cs.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -1216,32 +1381,32 @@ private fun AddToVideoPlaylistSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
         ) {
-            Text("Add to Video Playlist", style = MaterialTheme.typography.titleLarge)
+            Text("Add to Video Playlist", style = MaterialTheme.typography.titleLarge.copy(color = cs.onSurface))
             Spacer(modifier = Modifier.height(4.dp))
-            Text(video.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(video.title, style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(modifier = Modifier.height(14.dp))
             Surface(
                 onClick = onCreateNewPlaylist,
                 shape = RoundedCornerShape(14.dp),
-                color = VioletPrimary.copy(alpha = 0.2f),
+                color = cs.primary.copy(alpha = 0.16f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(0.75.dp, VioletBright.copy(alpha = 0.6f), RoundedCornerShape(14.dp)),
+                    .border(0.75.dp, cs.primary.copy(alpha = 0.6f), RoundedCornerShape(14.dp)),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, tint = LavenderAccent)
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = cs.primary)
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("Create New Video Playlist", style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary))
+                    Text("Create New Video Playlist", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
             if (playlists.isEmpty()) {
                 Text(
                     text = "No playlists yet. Create one above to organize this video.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
             } else {
@@ -1249,21 +1414,21 @@ private fun AddToVideoPlaylistSheet(
                     Surface(
                         onClick = { onSelectPlaylist(pl) },
                         shape = RoundedCornerShape(14.dp),
-                        color = SurfaceElevated,
+                        color = cs.surfaceContainerHigh,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
-                            .border(0.75.dp, GlassStroke.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+                            .border(0.75.dp, cs.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = LavenderAccent)
+                            Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = cs.primary)
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(pl.title, style = MaterialTheme.typography.titleSmall)
-                                Text("${pl.videoUris.size} video${if (pl.videoUris.size == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall)
+                                Text(pl.title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                                Text("${pl.videoUris.size} video${if (pl.videoUris.size == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                             }
                         }
                     }
@@ -1278,14 +1443,15 @@ private fun NewVideoPlaylistDialog(
     onDismiss: () -> Unit,
     onCreate: (String, String) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        titleContentColor = TextPrimary,
-        textContentColor = TextSecondary,
+        containerColor = cs.surfaceContainerHigh,
+        titleContentColor = cs.onSurface,
+        textContentColor = cs.onSurfaceVariant,
         shape = RoundedCornerShape(22.dp),
         title = { Text("New Video Playlist", style = MaterialTheme.typography.titleLarge) },
         text = {
@@ -1317,12 +1483,12 @@ private fun NewVideoPlaylistDialog(
                 enabled = title.isNotBlank(),
                 modifier = Modifier.testTag("create_video_playlist_confirm"),
             ) {
-                Text("Create", color = VioletBright, fontWeight = FontWeight.Bold)
+                Text("Create", color = cs.primary, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = TextSecondary)
+                Text("Cancel", color = cs.onSurfaceVariant)
             }
         },
     )
@@ -1332,7 +1498,7 @@ private fun NewVideoPlaylistDialog(
 private fun VideoSheetRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    iconTint: androidx.compose.ui.graphics.Color = TextPrimary,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit,
 ) {
     Row(
@@ -1345,7 +1511,7 @@ private fun VideoSheetRow(
     ) {
         Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(14.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(label, style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface))
     }
 }
 
@@ -1354,11 +1520,12 @@ private fun VideoInfoDialog(
     video: LocalVideo,
     onDismiss: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        titleContentColor = TextPrimary,
-        textContentColor = TextSecondary,
+        containerColor = cs.surfaceContainerHigh,
+        titleContentColor = cs.onSurface,
+        textContentColor = cs.onSurfaceVariant,
         shape = RoundedCornerShape(22.dp),
         title = { Text("Video File Details", style = MaterialTheme.typography.titleLarge) },
         text = {
@@ -1373,7 +1540,7 @@ private fun VideoInfoDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = LavenderAccent, fontWeight = FontWeight.SemiBold)
+                Text("Close", color = cs.primary, fontWeight = FontWeight.SemiBold)
             }
         },
     )
@@ -1381,8 +1548,9 @@ private fun VideoInfoDialog(
 
 @Composable
 private fun InfoPair(label: String, value: String) {
+    val cs = MaterialTheme.colorScheme
     Column {
-        Text(label, style = MaterialTheme.typography.labelSmall.copy(color = TextMuted))
-        Text(value, style = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary))
+        Text(label, style = MaterialTheme.typography.labelSmall.copy(color = cs.onSurfaceVariant))
+        Text(value, style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurface))
     }
 }

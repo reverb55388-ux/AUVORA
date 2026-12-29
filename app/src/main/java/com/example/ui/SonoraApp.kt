@@ -258,20 +258,33 @@ fun SonoraApp(
 
     var pendingDeleteIsVideo by remember { mutableStateOf(false) }
     var pendingDeleteUris by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingTagWriteAudio by remember { mutableStateOf<List<String>?>(null) } // [trackId, uriString, title, artist, album, coverUriString]
+    var pendingTagWriteVideo by remember { mutableStateOf<Pair<String, String>?>(null) } // uriString to title
 
     val deleteConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK && pendingDeleteUris.isNotEmpty()) {
-            val uriSet = pendingDeleteUris.toSet()
-            if (pendingDeleteIsVideo) {
-                videoViewModel.removeDeletedVideoUris(uriSet)
-                videoViewModel.refreshLibrary()
-            } else {
-                viewModel.removeDeletedTrackIds(uriSet)
-                viewModel.refreshAudioLibrary()
+            val verification = MediaActionsHelper.verifyDeletedUris(context, pendingDeleteUris)
+            if (verification.deletedUris.isNotEmpty()) {
+                val deletedSet = verification.deletedUris.toSet()
+                if (pendingDeleteIsVideo) {
+                    videoViewModel.removeDeletedVideoUris(deletedSet)
+                    videoViewModel.refreshLibrary()
+                } else {
+                    viewModel.removeDeletedTrackIds(deletedSet)
+                    viewModel.refreshAudioLibrary()
+                }
             }
-            viewModel.showBanner("Deleted ${pendingDeleteUris.size} file${if (pendingDeleteUris.size == 1) "" else "s"}")
+            val msg = when {
+                verification.failedUris.isEmpty() ->
+                    "Deleted ${verification.deletedUris.size} file${if (verification.deletedUris.size == 1) "" else "s"}"
+                verification.deletedUris.isEmpty() ->
+                    "Device kept ${verification.failedUris.size} file${if (verification.failedUris.size == 1) "" else "s"}"
+                else ->
+                    "Deleted ${verification.deletedUris.size}, ${verification.failedUris.size} remaining"
+            }
+            viewModel.showBanner(msg)
         } else {
             viewModel.showBanner("Delete canceled — no files removed")
         }
@@ -281,8 +294,56 @@ fun SonoraApp(
     val writeConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            viewModel.showBanner("Permission granted — saved inside AUVORA & ready for device tag update")
+        val pendingAudio = pendingTagWriteAudio
+        val pendingVideo = pendingTagWriteVideo
+        pendingTagWriteAudio = null
+        pendingTagWriteVideo = null
+
+        if (result.resultCode == Activity.RESULT_OK && pendingAudio != null && pendingAudio.size >= 5) {
+            val trackId = pendingAudio[0]
+            val uriStr = pendingAudio[1].ifEmpty { null }
+            val t = pendingAudio[2]
+            val a = pendingAudio[3]
+            val alb = pendingAudio[4]
+            val cov = pendingAudio.getOrNull(5)?.ifEmpty { null }
+            val retryResult = MediaActionsHelper.attemptAudioTagUpdate(
+                context = context,
+                uriString = uriStr,
+                title = t,
+                artist = a,
+                album = alb,
+                coverUriString = cov,
+            )
+            val note = when (retryResult) {
+                is TagWriteResult.UpdatedInMediaStore -> "Tags updated in device & AUVORA"
+                is TagWriteResult.NeedsPermission -> "Saved inside AUVORA"
+                is TagWriteResult.SavedAppSideOnly -> retryResult.reason
+            }
+            viewModel.applyAudioTagOverride(
+                trackId = trackId,
+                title = t,
+                artist = a,
+                album = alb,
+                coverUriString = cov,
+                statusNote = note,
+            )
+            viewModel.refreshAudioLibrary()
+        } else if (result.resultCode == Activity.RESULT_OK && pendingVideo != null) {
+            val (vUri, vTitle) = pendingVideo
+            val retryResult = MediaActionsHelper.attemptVideoTitleUpdate(
+                context = context,
+                uriString = vUri,
+                title = vTitle,
+            )
+            val note = when (retryResult) {
+                is TagWriteResult.UpdatedInMediaStore -> "Video title updated in device & AUVORA"
+                is TagWriteResult.NeedsPermission -> "Title saved inside AUVORA"
+                is TagWriteResult.SavedAppSideOnly -> retryResult.reason
+            }
+            videoViewModel.applyVideoTitleOverride(vUri, vTitle, note)
+            videoViewModel.refreshLibrary()
+        } else if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.showBanner("Permission granted — saved inside AUVORA")
         } else {
             viewModel.showBanner("Device write denied — edits kept safely inside AUVORA")
         }
@@ -482,14 +543,18 @@ fun SonoraApp(
                             onClearVideoSelection = videoViewModel::clearVideoSelection,
                             onAddSelectedVideosToPlaylist = { showVideoBatchPlaylistDialog = true },
                             onShareSelectedVideos = {
-                                val selected = videoState.videos.filter { it.uriString in videoState.selectedVideoUris }
+                                val orderedUris = videoState.selectedVideoOrder.filter { it in videoState.selectedVideoUris }
+                                    .ifEmpty { videoState.selectedVideoUris.toList() }
+                                val selected = orderedUris.mapNotNull { uri -> videoState.videos.firstOrNull { it.uriString == uri } }
                                 if (!MediaActionsHelper.shareVideos(context, selected)) {
                                     viewModel.showBanner("No shareable video selected")
                                 }
                             },
                             onHideSelectedVideos = videoViewModel::hideSelectedVideos,
                             onDeleteSelectedVideos = {
-                                requestMediaDeletion(isVideo = true, uriStrings = videoState.selectedVideoUris.toList())
+                                val orderedUris = videoState.selectedVideoOrder.filter { it in videoState.selectedVideoUris }
+                                    .ifEmpty { videoState.selectedVideoUris.toList() }
+                                requestMediaDeletion(isVideo = true, uriStrings = orderedUris)
                             },
                             onShareVideo = { video ->
                                 if (!MediaActionsHelper.shareVideos(context, listOf(video))) {
@@ -500,6 +565,7 @@ fun SonoraApp(
                                 videoForEditTags = video
                                 navController.navigate(SonoraRoutes.EDIT_VIDEO_TAGS)
                             },
+                            mediaViewStyle = state.settings.mediaViewStyle,
                         )
                     }
 
@@ -528,17 +594,24 @@ fun SonoraApp(
                             onAddSelectedToPlaylist = { showBatchPlaylistDialog = true },
                             onPlaySelectedNext = viewModel::playSelectedTracksNext,
                             onShareSelected = {
-                                val selected = state.tracks.filter { it.id in state.selectedTrackIds }
+                                val orderedIds = state.selectedTrackOrder.filter { it in state.selectedTrackIds }
+                                    .ifEmpty { state.selectedTrackIds.toList() }
+                                val selected = orderedIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
                                 if (!MediaActionsHelper.shareAudioTracks(context, selected)) {
                                     viewModel.showBanner("No shareable audio files selected")
                                 }
                             },
                             onHideSelected = viewModel::hideSelectedTracks,
                             onDeleteSelected = {
-                                val uris = state.tracks
-                                    .filter { it.id in state.selectedTrackIds }
-                                    .mapNotNull { it.mediaUriString }
-                                requestMediaDeletion(isVideo = false, uriStrings = uris)
+                                val orderedIds = state.selectedTrackOrder.filter { it in state.selectedTrackIds }
+                                    .ifEmpty { state.selectedTrackIds.toList() }
+                                val selectedTracks = orderedIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
+                                val uris = selectedTracks.mapNotNull { it.mediaUriString }
+                                if (uris.isEmpty()) {
+                                    viewModel.showBanner("No deletable device audio files selected")
+                                } else {
+                                    requestMediaDeletion(isVideo = false, uriStrings = uris)
+                                }
                             },
                             onRefreshMedia = {
                                 MediaPermissions.refresh(context)
@@ -594,6 +667,7 @@ fun SonoraApp(
                             onOpenDownloads = { navController.navigate(SonoraRoutes.DOWNLOADS) },
                             onOpenLocalVideos = { navigateTopTab(MainNavTab.VIDEO) },
                             onOpenSettings = { navController.navigate(SonoraRoutes.SETTINGS) },
+                            onOpenTheme = { navController.navigate(SonoraRoutes.THEME) },
                             onOpenEqualizer = { viewModel.setEqualizerSheetVisible(true) },
                             onOpenSleepTimer = { viewModel.setSleepTimerSheetVisible(true) },
                             onOpenAbout = { navController.navigate(SonoraRoutes.ABOUT) },
@@ -885,10 +959,22 @@ fun SonoraApp(
                                         title = newTitle,
                                         artist = newArtist,
                                         album = newAlbum,
+                                        coverUriString = coverUri,
                                     )
                                     val note = when (result) {
-                                        is TagWriteResult.UpdatedInMediaStore -> "Tags updated in device & AUVORA"
+                                        is TagWriteResult.UpdatedInMediaStore -> {
+                                            viewModel.refreshAudioLibrary()
+                                            "Tags updated in device & AUVORA"
+                                        }
                                         is TagWriteResult.NeedsPermission -> {
+                                            pendingTagWriteAudio = listOf(
+                                                track.id,
+                                                track.mediaUriString.orEmpty(),
+                                                newTitle,
+                                                newArtist,
+                                                newAlbum,
+                                                coverUri.orEmpty(),
+                                            )
                                             writeConsentLauncher.launch(IntentSenderRequest.Builder(result.intentSender).build())
                                             "Saved in AUVORA — confirm prompt to write device tags"
                                         }
@@ -925,8 +1011,12 @@ fun SonoraApp(
                                         title = newTitle,
                                     )
                                     val note = when (result) {
-                                        is TagWriteResult.UpdatedInMediaStore -> "Video title updated in device & AUVORA"
+                                        is TagWriteResult.UpdatedInMediaStore -> {
+                                            videoViewModel.refreshLibrary()
+                                            "Video title updated in device & AUVORA"
+                                        }
                                         is TagWriteResult.NeedsPermission -> {
+                                            pendingTagWriteVideo = video.uriString to newTitle
                                             writeConsentLauncher.launch(IntentSenderRequest.Builder(result.intentSender).build())
                                             "Title saved in AUVORA — confirm prompt to write device tag"
                                         }
@@ -1070,6 +1160,35 @@ fun SonoraApp(
                             onAddVideoToPlaylist = videoViewModel::addVideoToPlaylist,
                             onRemoveVideoFromPlaylist = videoViewModel::removeVideoFromPlaylist,
                             onDeletePlaylist = videoViewModel::deleteVideoPlaylist,
+                            onToggleVideoSelection = videoViewModel::toggleVideoSelection,
+                            onSelectAllVideos = videoViewModel::selectAllFilteredVideos,
+                            onDeselectAllVideos = videoViewModel::deselectAllVideos,
+                            onClearVideoSelection = videoViewModel::clearVideoSelection,
+                            onAddSelectedVideosToPlaylist = { showVideoBatchPlaylistDialog = true },
+                            onShareSelectedVideos = {
+                                val orderedUris = videoState.selectedVideoOrder.filter { it in videoState.selectedVideoUris }
+                                    .ifEmpty { videoState.selectedVideoUris.toList() }
+                                val selected = orderedUris.mapNotNull { uri -> videoState.videos.firstOrNull { it.uriString == uri } }
+                                if (!MediaActionsHelper.shareVideos(context, selected)) {
+                                    viewModel.showBanner("No shareable video selected")
+                                }
+                            },
+                            onHideSelectedVideos = videoViewModel::hideSelectedVideos,
+                            onDeleteSelectedVideos = {
+                                val orderedUris = videoState.selectedVideoOrder.filter { it in videoState.selectedVideoUris }
+                                    .ifEmpty { videoState.selectedVideoUris.toList() }
+                                requestMediaDeletion(isVideo = true, uriStrings = orderedUris)
+                            },
+                            onShareVideo = { video ->
+                                if (!MediaActionsHelper.shareVideos(context, listOf(video))) {
+                                    viewModel.showBanner("Could not share this video")
+                                }
+                            },
+                            onEditVideoTags = { video ->
+                                videoForEditTags = video
+                                navController.navigate(SonoraRoutes.EDIT_VIDEO_TAGS)
+                            },
+                            mediaViewStyle = state.settings.mediaViewStyle,
                         )
                     }
 
@@ -1283,7 +1402,7 @@ fun SonoraApp(
                 selectedCount = state.selectedTrackIds.size,
                 playlists = state.playlists,
                 onSelectPlaylist = { playlist -> viewModel.addSelectedTracksToPlaylist(playlist.id) },
-                onCreateNewPlaylist = { viewModel.setNewPlaylistDialogVisible(true) },
+                onCreateNewPlaylist = { viewModel.prepareBatchNewPlaylist() },
                 onDismiss = { showBatchPlaylistDialog = false },
             )
         }
@@ -1305,8 +1424,10 @@ fun SonoraApp(
                 selectedCount = videoState.selectedVideoUris.size,
                 playlists = mappedVideoPlaylists,
                 onSelectPlaylist = { pl -> videoViewModel.addSelectedVideosToPlaylist(pl.id) },
-                onCreateNewPlaylist = { videoViewModel.setNewPlaylistDialogVisible(true) },
+                onCreateNewPlaylist = { videoViewModel.prepareBatchNewPlaylist() },
                 onDismiss = { showVideoBatchPlaylistDialog = false },
+                itemLabelSingular = "video",
+                itemLabelPlural = "videos",
             )
         }
     }

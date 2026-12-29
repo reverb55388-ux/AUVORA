@@ -48,14 +48,7 @@ import com.example.model.ArtworkPreset
 import com.example.model.ArtworkRef
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SpaceGroteskFamily
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletPrimary
 import kotlinx.coroutines.delay
 
 @Composable
@@ -93,10 +86,12 @@ fun SplashScreen(
         onFinished()
     }
 
+    val cs = MaterialTheme.colorScheme
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = true, centerFractionY = 0.45f, alpha = 0.42f)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -117,7 +112,7 @@ fun SplashScreen(
                 modifier = Modifier
                     .size(114.dp)
                     .clip(RoundedCornerShape(30.dp))
-                    .border(1.4.dp, VioletBright.copy(alpha = 0.72f), RoundedCornerShape(30.dp)),
+                    .border(1.4.dp, cs.primary.copy(alpha = 0.72f), RoundedCornerShape(30.dp)),
             ) {
                 SonoraArtwork(
                     artwork = ArtworkRef(R.drawable.img_auvora_logo, ArtworkPreset.VELVET_PETALS),
@@ -132,7 +127,7 @@ fun SplashScreen(
                 text = buildAnnotatedString {
                     withStyle(
                         SpanStyle(
-                            color = TextPrimary,
+                            color = cs.onBackground,
                             fontFamily = SpaceGroteskFamily,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 2.4.sp,
@@ -142,7 +137,7 @@ fun SplashScreen(
                     }
                     withStyle(
                         SpanStyle(
-                            color = VioletBright,
+                            color = cs.primary,
                             fontFamily = SpaceGroteskFamily,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 2.4.sp,
@@ -152,7 +147,7 @@ fun SplashScreen(
                     }
                     withStyle(
                         SpanStyle(
-                            color = TextPrimary,
+                            color = cs.onBackground,
                             fontFamily = SpaceGroteskFamily,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 2.4.sp,
@@ -167,7 +162,7 @@ fun SplashScreen(
             Text(
                 text = "Your Sound. Your Screen.",
                 style = MaterialTheme.typography.titleMedium.copy(
-                    color = LavenderAccent,
+                    color = cs.secondary,
                     letterSpacing = 0.8.sp,
                 ),
             )
@@ -175,7 +170,7 @@ fun SplashScreen(
             Text(
                 text = "LOCAL MUSIC • LOCAL VIDEOS",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    color = TextSecondary,
+                    color = cs.onSurfaceVariant,
                     letterSpacing = 2.sp,
                 ),
             )
@@ -192,7 +187,7 @@ fun SplashScreen(
                             .height((26 * state.value).dp)
                             .clip(RoundedCornerShape(50))
                             .background(
-                                Brush.verticalGradient(listOf(LavenderAccent, VioletPrimary))
+                                Brush.verticalGradient(listOf(cs.secondary, cs.primary))
                             )
                     )
                 }

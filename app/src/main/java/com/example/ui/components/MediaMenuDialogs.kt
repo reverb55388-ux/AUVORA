@@ -37,12 +37,6 @@ import com.example.model.AudioSortOption
 import com.example.model.Playlist
 import com.example.model.VideoLibraryFilter
 import com.example.model.VideoSortOption
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
 
 @Composable
 fun SortMediaDialog(
@@ -53,11 +47,12 @@ fun SortMediaDialog(
     onSelectVideoSort: (VideoSortOption) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        titleContentColor = TextPrimary,
-        textContentColor = TextSecondary,
+        containerColor = cs.surfaceContainerHigh,
+        titleContentColor = cs.onSurface,
+        textContentColor = cs.onSurfaceVariant,
         title = {
             Text(
                 text = if (isVideoTab) "Sort Videos" else "Sort & Arrange Music",
@@ -99,7 +94,7 @@ fun SortMediaDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = LavenderAccent)
+                Text("Close", color = cs.primary)
             }
         },
     )
@@ -114,11 +109,12 @@ fun FilterMediaDialog(
     onSelectVideoFilter: (VideoLibraryFilter) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        titleContentColor = TextPrimary,
-        textContentColor = TextSecondary,
+        containerColor = cs.surfaceContainerHigh,
+        titleContentColor = cs.onSurface,
+        textContentColor = cs.onSurfaceVariant,
         title = {
             Text(
                 text = if (isVideoTab) "Filter Videos" else "Filter Media",
@@ -160,7 +156,7 @@ fun FilterMediaDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = LavenderAccent)
+                Text("Close", color = cs.primary)
             }
         },
     )
@@ -173,15 +169,18 @@ fun BatchAddToPlaylistDialog(
     onSelectPlaylist: (Playlist) -> Unit,
     onCreateNewPlaylist: () -> Unit,
     onDismiss: () -> Unit,
+    itemLabelSingular: String = "track",
+    itemLabelPlural: String = "tracks",
 ) {
+    val cs = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        titleContentColor = TextPrimary,
-        textContentColor = TextSecondary,
+        containerColor = cs.surfaceContainerHigh,
+        titleContentColor = cs.onSurface,
+        textContentColor = cs.onSurfaceVariant,
         title = {
             Text(
-                text = "Add $selectedCount track${if (selectedCount == 1) "" else "s"} to Playlist",
+                text = "Add $selectedCount ${if (selectedCount == 1) itemLabelSingular else itemLabelPlural} to Playlist",
                 style = MaterialTheme.typography.titleLarge,
             )
         },
@@ -204,12 +203,12 @@ fun BatchAddToPlaylistDialog(
                         .testTag("batch_create_playlist_option"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, tint = VioletBright)
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = cs.primary)
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("New Playlist", style = MaterialTheme.typography.titleSmall.copy(color = LavenderAccent))
+                    Text("New Playlist", style = MaterialTheme.typography.titleSmall.copy(color = cs.primary))
                 }
                 if (playlists.isNotEmpty()) {
-                    HorizontalDivider(color = GlassStroke.copy(alpha = 0.5f))
+                    HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
                     Spacer(modifier = Modifier.height(4.dp))
                     playlists.forEach { playlist ->
                         Row(
@@ -228,17 +227,17 @@ fun BatchAddToPlaylistDialog(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = playlist.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary),
+                                    style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = playlist.totalDurationLabel,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                                     maxLines = 1,
                                 )
                             }
-                            Icon(Icons.Filled.Check, contentDescription = null, tint = LavenderAccent)
+                            Icon(Icons.Filled.Check, contentDescription = null, tint = cs.primary)
                         }
                     }
                 }
@@ -246,7 +245,7 @@ fun BatchAddToPlaylistDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = TextSecondary)
+                Text("Cancel", color = cs.onSurfaceVariant)
             }
         },
     )
@@ -259,6 +258,7 @@ private fun SelectionRow(
     testTag: String,
     onClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -272,15 +272,15 @@ private fun SelectionRow(
             selected = selected,
             onClick = onClick,
             colors = RadioButtonDefaults.colors(
-                selectedColor = VioletBright,
-                unselectedColor = TextSecondary,
+                selectedColor = cs.primary,
+                unselectedColor = cs.onSurfaceVariant,
             ),
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge.copy(
-                color = if (selected) VioletBright else TextPrimary,
+                color = if (selected) cs.primary else cs.onSurface,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             ),
         )

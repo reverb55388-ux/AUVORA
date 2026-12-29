@@ -75,19 +75,7 @@ import com.example.model.Playlist
 import com.example.model.SleepTimerOption
 import com.example.model.Track
 import com.example.state.formatDuration
-import com.example.ui.theme.CharcoalBase
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SuccessMint
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.SurfacePill
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletPrimary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,10 +95,11 @@ fun TrackOptionsBottomSheet(
     onEditTags: (() -> Unit)? = null,
     onHideTrack: (() -> Unit)? = null,
 ) {
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = CharcoalBase,
-        contentColor = TextPrimary,
+        containerColor = cs.surfaceContainerLow,
+        contentColor = cs.onSurface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
@@ -137,16 +126,16 @@ fun TrackOptionsBottomSheet(
                 )
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${track.artistName} • ${track.albumTitle}", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${track.artistName} • ${track.albumTitle}", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            HorizontalDivider(color = GlassStroke.copy(alpha = 0.5f))
+            HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
             Spacer(modifier = Modifier.height(8.dp))
 
             SheetActionRow(
                 icon = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                iconTint = if (isFavorite) VioletBright else TextPrimary,
+                iconTint = if (isFavorite) cs.primary else cs.onSurface,
                 label = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
                 onClick = { onToggleFavorite(); onDismiss() },
             )
@@ -162,7 +151,7 @@ fun TrackOptionsBottomSheet(
             )
             SheetActionRow(
                 icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
-                iconTint = if (isDownloaded) SuccessMint else TextPrimary,
+                iconTint = if (isDownloaded) SuccessMint else cs.onSurface,
                 label = if (isDownloaded) "Remove Offline Download" else "Download in Hi-Fi",
                 onClick = { onToggleDownload(); onDismiss() },
             )
@@ -179,7 +168,7 @@ fun TrackOptionsBottomSheet(
             if (onEditTags != null) {
                 SheetActionRow(
                     icon = Icons.Filled.Edit,
-                    iconTint = LavenderAccent,
+                    iconTint = cs.secondary,
                     label = "Edit Tags",
                     onClick = { onEditTags(); onDismiss() },
                 )
@@ -205,7 +194,7 @@ fun TrackOptionsBottomSheet(
 private fun SheetActionRow(
     icon: ImageVector,
     label: String,
-    iconTint: androidx.compose.ui.graphics.Color = TextPrimary,
+    iconTint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit,
 ) {
     Row(
@@ -218,7 +207,7 @@ private fun SheetActionRow(
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(16.dp))
-        Text(text = label, style = MaterialTheme.typography.bodyLarge)
+        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -227,23 +216,25 @@ fun NewPlaylistDialog(
     onDismiss: () -> Unit,
     onCreate: (title: String, description: String) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        titleContentColor = TextPrimary,
-        textContentColor = TextSecondary,
+        containerColor = cs.surfaceVariant,
+        titleContentColor = cs.onSurface,
+        textContentColor = cs.onSurfaceVariant,
         shape = RoundedCornerShape(24.dp),
         title = {
-            Text("Create New Playlist", style = MaterialTheme.typography.titleLarge)
+            Text("Create New Playlist", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "Give your custom AUVORA collection a name.",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = title,
@@ -252,12 +243,12 @@ fun NewPlaylistDialog(
                     placeholder = { Text("My Playlist") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = VioletBright,
-                        unfocusedBorderColor = GlassStroke,
-                        focusedLabelColor = LavenderAccent,
-                        unfocusedLabelColor = TextSecondary,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
+                        focusedBorderColor = cs.primary,
+                        unfocusedBorderColor = cs.outline,
+                        focusedLabelColor = cs.secondary,
+                        unfocusedLabelColor = cs.onSurfaceVariant,
+                        focusedTextColor = cs.onSurface,
+                        unfocusedTextColor = cs.onSurface,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -270,12 +261,12 @@ fun NewPlaylistDialog(
                     placeholder = { Text("Personal collection") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = VioletBright,
-                        unfocusedBorderColor = GlassStroke,
-                        focusedLabelColor = LavenderAccent,
-                        unfocusedLabelColor = TextSecondary,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
+                        focusedBorderColor = cs.primary,
+                        unfocusedBorderColor = cs.outline,
+                        focusedLabelColor = cs.secondary,
+                        unfocusedLabelColor = cs.onSurfaceVariant,
+                        focusedTextColor = cs.onSurface,
+                        unfocusedTextColor = cs.onSurface,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -290,7 +281,7 @@ fun NewPlaylistDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = TextSecondary)
+                Text("Cancel", color = cs.onSurfaceVariant)
             }
         },
     )
@@ -305,10 +296,11 @@ fun AddToPlaylistSheet(
     onSelectPlaylist: (Playlist) -> Unit,
     onCreateNewPlaylist: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = CharcoalBase,
-        contentColor = TextPrimary,
+        containerColor = cs.surfaceContainerLow,
+        contentColor = cs.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -321,17 +313,18 @@ fun AddToPlaylistSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Add to Playlist", style = MaterialTheme.typography.titleLarge)
+                Text("Add to Playlist", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
                 TextButton(onClick = {
                     onDismiss()
                     onCreateNewPlaylist()
                 }) {
-                    Text("+ New", color = VioletBright, fontWeight = FontWeight.SemiBold)
+                    Text("+ New", color = cs.primary, fontWeight = FontWeight.SemiBold)
                 }
             }
             Text(
                 "Select a playlist for \"${track.title}\"",
                 style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(14.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -341,8 +334,8 @@ fun AddToPlaylistSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(SurfaceCard)
-                            .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                            .background(cs.surfaceVariant)
+                            .border(0.75.dp, cs.outline.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
                             .clickable { onSelectPlaylist(playlist) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -355,11 +348,11 @@ fun AddToPlaylistSheet(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(playlist.title, style = MaterialTheme.typography.titleSmall)
-                            Text(playlist.totalDurationLabel, style = MaterialTheme.typography.bodySmall)
+                            Text(playlist.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                            Text(playlist.totalDurationLabel, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                         if (alreadyIn) {
-                            Icon(Icons.Filled.Check, contentDescription = "Added", tint = VioletBright)
+                            Icon(Icons.Filled.Check, contentDescription = "Added", tint = cs.primary)
                         }
                     }
                 }
@@ -377,10 +370,11 @@ fun UpNextQueueSheet(
     onSelectTrack: (Track) -> Unit,
     onRemoveTrack: (String) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = CharcoalBase,
-        contentColor = TextPrimary,
+        containerColor = cs.surfaceContainerLow,
+        contentColor = cs.onSurface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
@@ -389,8 +383,8 @@ fun UpNextQueueSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
         ) {
-            Text("Up Next Queue", style = MaterialTheme.typography.titleLarge)
-            Text("${queue.size} tracks in rotation", style = MaterialTheme.typography.bodyMedium)
+            Text("Up Next Queue", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+            Text("${queue.size} tracks in rotation", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             Spacer(modifier = Modifier.height(14.dp))
             LazyColumn(
                 modifier = Modifier.height(340.dp),
@@ -402,10 +396,10 @@ fun UpNextQueueSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (isCurrent) VioletPrimary.copy(alpha = 0.22f) else SurfaceCard)
+                            .background(if (isCurrent) cs.primary.copy(alpha = 0.2f) else cs.surfaceVariant)
                             .border(
                                 0.75.dp,
-                                if (isCurrent) VioletBright else GlassStroke.copy(alpha = 0.5f),
+                                if (isCurrent) cs.primary else cs.outline.copy(alpha = 0.5f),
                                 RoundedCornerShape(14.dp),
                             )
                             .clickable { onSelectTrack(track) }
@@ -423,7 +417,7 @@ fun UpNextQueueSheet(
                             Text(
                                 text = track.title,
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    color = if (isCurrent) LavenderAccent else TextPrimary,
+                                    color = if (isCurrent) cs.primary else cs.onSurface,
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -431,12 +425,13 @@ fun UpNextQueueSheet(
                             Text(
                                 text = "${track.artistName} • ${formatDuration(track.durationSeconds)}",
                                 style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
                                 maxLines = 1,
                             )
                         }
                         if (!isCurrent && queue.size > 1) {
                             IconButton(onClick = { onRemoveTrack(track.id) }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Remove from queue", tint = TextMuted, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Close, contentDescription = "Remove from queue", tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -455,11 +450,12 @@ fun EqualizerSheet(
     onBandChange: (Int, Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val labels = listOf("60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz")
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = CharcoalBase,
-        contentColor = TextPrimary,
+        containerColor = cs.surfaceContainerLow,
+        contentColor = cs.onSurface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
@@ -469,9 +465,9 @@ fun EqualizerSheet(
                 .padding(bottom = 28.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = VioletBright)
+                Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = cs.primary)
                 Spacer(modifier = Modifier.width(10.dp))
-                Text("AUVORA Equalizer", style = MaterialTheme.typography.titleLarge)
+                Text("AUVORA Equalizer", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
             }
             Spacer(modifier = Modifier.height(14.dp))
             FlowRow(
@@ -495,21 +491,23 @@ fun EqualizerSheet(
                     Text(
                         text = labels.getOrElse(idx) { "" },
                         style = MaterialTheme.typography.labelMedium,
+                        color = cs.onSurfaceVariant,
                         modifier = Modifier.width(56.dp),
                     )
                     Slider(
                         value = value,
                         onValueChange = { onBandChange(idx, it) },
                         colors = SliderDefaults.colors(
-                            thumbColor = TextPrimary,
-                            activeTrackColor = VioletBright,
-                            inactiveTrackColor = SurfacePill,
+                            thumbColor = cs.primary,
+                            activeTrackColor = cs.primary,
+                            inactiveTrackColor = cs.outlineVariant,
                         ),
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = "${((value - 0.5f) * 12).toInt()} dB",
                         style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
                         modifier = Modifier.width(44.dp),
                     )
                 }
@@ -527,10 +525,11 @@ fun HiFiQualitySheet(
     onToggleSpatial: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = CharcoalBase,
-        contentColor = TextPrimary,
+        containerColor = cs.surfaceContainerLow,
+        contentColor = cs.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -540,9 +539,9 @@ fun HiFiQualitySheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.HighQuality, contentDescription = null, tint = VioletBright)
+                Icon(Icons.Filled.HighQuality, contentDescription = null, tint = cs.primary)
                 Spacer(modifier = Modifier.width(10.dp))
-                Text("Hi-Fi Audio Engine", style = MaterialTheme.typography.titleLarge)
+                Text("Hi-Fi Audio Engine", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
             }
             AudioQuality.entries.forEach { quality ->
                 val selected = quality == currentQuality
@@ -550,18 +549,18 @@ fun HiFiQualitySheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) VioletPrimary.copy(alpha = 0.2f) else SurfaceCard)
-                        .border(0.75.dp, if (selected) VioletBright else GlassStroke, RoundedCornerShape(16.dp))
+                        .background(if (selected) cs.primary.copy(alpha = 0.18f) else cs.surfaceVariant)
+                        .border(0.75.dp, if (selected) cs.primary else cs.outline, RoundedCornerShape(16.dp))
                         .clickable { onSelectQuality(quality) }
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(quality.label, style = MaterialTheme.typography.titleSmall)
-                        Text(quality.detail, style = MaterialTheme.typography.bodySmall)
+                        Text(quality.label, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                        Text(quality.detail, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
                     if (selected) {
-                        Icon(Icons.Filled.Check, contentDescription = "Selected", tint = VioletBright)
+                        Icon(Icons.Filled.Check, contentDescription = "Selected", tint = cs.primary)
                     }
                 }
             }
@@ -569,20 +568,20 @@ fun HiFiQualitySheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceCard)
+                    .background(cs.surfaceVariant)
                     .clickable { onToggleSpatial(!spatialAudio) }
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Spatial Headphone Stage", style = MaterialTheme.typography.titleSmall)
-                    Text("360° binaural soundfield processing", style = MaterialTheme.typography.bodySmall)
+                    Text("Spatial Headphone Stage", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                    Text("360° binaural soundfield processing", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
                 Text(
                     text = if (spatialAudio) "ON" else "OFF",
                     style = MaterialTheme.typography.labelLarge.copy(
-                        color = if (spatialAudio) VioletBright else TextMuted,
+                        color = if (spatialAudio) cs.primary else cs.onSurfaceVariant,
                     ),
                 )
             }
@@ -598,10 +597,11 @@ fun CastDevicesSheet(
     onSelectDevice: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = CharcoalBase,
-        contentColor = TextPrimary,
+        containerColor = cs.surfaceContainerLow,
+        contentColor = cs.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -610,15 +610,15 @@ fun CastDevicesSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Connect to a Device", style = MaterialTheme.typography.titleLarge)
+            Text("Connect to a Device", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
             devices.forEach { device ->
                 val selected = device.id == selectedDeviceId
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (selected) VioletPrimary.copy(alpha = 0.2f) else SurfaceCard)
-                        .border(0.75.dp, if (selected) VioletBright else GlassStroke, RoundedCornerShape(16.dp))
+                        .background(if (selected) cs.primary.copy(alpha = 0.18f) else cs.surfaceVariant)
+                        .border(0.75.dp, if (selected) cs.primary else cs.outline, RoundedCornerShape(16.dp))
                         .clickable { onSelectDevice(device.id) }
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -626,15 +626,15 @@ fun CastDevicesSheet(
                     Icon(
                         imageVector = if (device.id.contains("headphones")) Icons.Filled.Headphones else Icons.Filled.Speaker,
                         contentDescription = null,
-                        tint = if (selected) VioletBright else TextSecondary,
+                        tint = if (selected) cs.primary else cs.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(device.name, style = MaterialTheme.typography.titleSmall)
-                        Text(device.subtitle, style = MaterialTheme.typography.bodySmall)
+                        Text(device.name, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                        Text(device.subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     }
                     if (selected) {
-                        Icon(Icons.Filled.Check, contentDescription = "Active", tint = VioletBright)
+                        Icon(Icons.Filled.Check, contentDescription = "Active", tint = cs.primary)
                     }
                 }
             }
@@ -649,10 +649,11 @@ fun SleepTimerSheet(
     onSelectOption: (SleepTimerOption) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = CharcoalBase,
-        contentColor = TextPrimary,
+        containerColor = cs.surfaceContainerLow,
+        contentColor = cs.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -662,9 +663,9 @@ fun SleepTimerSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Nightlight, contentDescription = null, tint = LavenderAccent)
+                Icon(Icons.Filled.Nightlight, contentDescription = null, tint = cs.secondary)
                 Spacer(modifier = Modifier.width(10.dp))
-                Text("Sleep Timer", style = MaterialTheme.typography.titleLarge)
+                Text("Sleep Timer", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
             }
             SleepTimerOption.entries.forEach { option ->
                 val selected = option == currentOption
@@ -672,14 +673,14 @@ fun SleepTimerSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) VioletPrimary.copy(alpha = 0.2f) else SurfaceCard)
+                        .background(if (selected) cs.primary.copy(alpha = 0.18f) else cs.surfaceVariant)
                         .clickable { onSelectOption(option) }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(option.label, style = MaterialTheme.typography.bodyLarge)
-                    if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = VioletBright)
+                    Text(option.label, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+                    if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = cs.primary)
                 }
             }
         }
@@ -694,10 +695,11 @@ fun NotificationsSheet(
     onNotificationClick: (NotificationItem) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = CharcoalBase,
-        contentColor = TextPrimary,
+        containerColor = cs.surfaceContainerLow,
+        contentColor = cs.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -711,13 +713,13 @@ fun NotificationsSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Notifications, contentDescription = null, tint = VioletBright)
+                    Icon(Icons.Filled.Notifications, contentDescription = null, tint = cs.primary)
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("Notifications", style = MaterialTheme.typography.titleLarge)
+                    Text("Notifications", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
                 }
                 if (notifications.isNotEmpty()) {
                     TextButton(onClick = onMarkAllRead) {
-                        Text("Mark all read", color = LavenderAccent)
+                        Text("Mark all read", color = cs.primary)
                     }
                 }
             }
@@ -732,13 +734,13 @@ fun NotificationsSheet(
             notifications.forEach { item ->
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = SurfaceCard,
+                    color = cs.surfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 5.dp)
                         .border(
                             0.75.dp,
-                            if (item.isUnread) VioletBright.copy(alpha = 0.55f) else GlassStroke.copy(alpha = 0.5f),
+                            if (item.isUnread) cs.primary.copy(alpha = 0.55f) else cs.outline.copy(alpha = 0.5f),
                             RoundedCornerShape(16.dp),
                         )
                         .clip(RoundedCornerShape(16.dp))
@@ -756,15 +758,15 @@ fun NotificationsSheet(
                                 .padding(top = 5.dp)
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(if (item.isUnread) VioletBright else TextMuted.copy(alpha = 0.4f))
+                                .background(if (item.isUnread) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.4f))
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(item.title, style = MaterialTheme.typography.titleSmall)
+                            Text(item.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                             Spacer(modifier = Modifier.height(3.dp))
-                            Text(item.message, style = MaterialTheme.typography.bodyMedium)
+                            Text(item.message, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(item.timeAgo, style = MaterialTheme.typography.labelSmall)
+                            Text(item.timeAgo, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                         }
                     }
                 }

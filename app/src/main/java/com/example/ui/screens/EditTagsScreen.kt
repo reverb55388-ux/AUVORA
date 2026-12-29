@@ -56,12 +56,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.LocalVideo
 import com.example.model.Track
 import com.example.model.formatFileSize
 import com.example.model.formatVideoDuration
 import com.example.state.formatDuration
 import com.example.ui.components.SonoraArtwork
+import com.example.ui.theme.auvoraString
 import kotlinx.coroutines.launch
 
 /**
@@ -174,7 +176,7 @@ fun EditTagsScreen(
             }
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = if (isAudio) "Edit Tags" else "Edit Video Title",
+                text = if (isAudio) auvoraString(R.string.edit_tags_title) else auvoraString(R.string.edit_video_title),
                 style = MaterialTheme.typography.titleLarge.copy(
                     color = cs.onBackground,
                     fontWeight = FontWeight.Bold,
@@ -188,7 +190,7 @@ fun EditTagsScreen(
                 modifier = Modifier.testTag("edit_tags_save_button"),
             ) {
                 Text(
-                    text = "Save",
+                    text = auvoraString(R.string.edit_tags_save),
                     style = MaterialTheme.typography.labelLarge.copy(
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -210,7 +212,7 @@ fun EditTagsScreen(
                         title = it
                         if (validationError != null) validationError = null
                     },
-                    label = { Text("Name") },
+                    label = { Text(auvoraString(R.string.edit_tags_name)) },
                     singleLine = true,
                     isError = validationError != null,
                     supportingText = validationError?.let { err -> { Text(err) } },
@@ -232,7 +234,7 @@ fun EditTagsScreen(
                     OutlinedTextField(
                         value = artist,
                         onValueChange = { artist = it },
-                        label = { Text("Artist") },
+                        label = { Text(auvoraString(R.string.edit_tags_artist)) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = cs.primary,
@@ -251,7 +253,7 @@ fun EditTagsScreen(
                     OutlinedTextField(
                         value = album,
                         onValueChange = { album = it },
-                        label = { Text("Album") },
+                        label = { Text(auvoraString(R.string.edit_tags_album)) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = cs.primary,
@@ -269,7 +271,7 @@ fun EditTagsScreen(
                 // Album Cover Picker (zero-permission Photo Picker)
                 item {
                     Text(
-                        text = "Cover",
+                        text = auvoraString(R.string.edit_tags_cover),
                         style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurfaceVariant),
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -287,33 +289,52 @@ fun EditTagsScreen(
                             cornerRadius = 14.dp,
                             modifier = Modifier.size(84.dp),
                         )
-                        Surface(
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            color = cs.primary.copy(alpha = 0.16f),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
-                                .border(1.dp, cs.primary.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                                .testTag("edit_tags_change_cover_button"),
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Surface(
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = cs.primary.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .border(1.dp, cs.primary.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                    .testTag("edit_tags_change_cover_button"),
                             ) {
-                                Icon(Icons.Filled.Image, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Change",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        color = cs.onSurface,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Filled.Image, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = auvoraString(R.string.edit_tags_change),
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            color = cs.onSurface,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                    )
+                                }
+                            }
+                            if (coverUriString != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        coverUriString = null
+                                        onShowMessage("Cover reset — tap Save to keep")
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .height(54.dp)
+                                        .testTag("edit_tags_reset_cover_button"),
+                                ) {
+                                    Text(auvoraString(R.string.edit_tags_reset), color = cs.onSurface)
+                                }
                             }
                         }
                     }
@@ -413,7 +434,7 @@ fun EditTagsScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f).height(48.dp).testTag("edit_tags_cancel_button"),
                     ) {
-                        Text("Cancel", color = cs.onSurface)
+                        Text(auvoraString(R.string.action_cancel), color = cs.onSurface)
                     }
                     Button(
                         onClick = ::submitSave,
@@ -421,7 +442,7 @@ fun EditTagsScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = Color.White),
                         modifier = Modifier.weight(1f).height(48.dp).testTag("edit_tags_confirm_save_button"),
                     ) {
-                        Text("Save Changes", fontWeight = FontWeight.Bold)
+                        Text(auvoraString(R.string.edit_tags_save_changes), fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(modifier = Modifier.height(bottomPadding + 20.dp))

@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,18 +70,7 @@ import com.example.state.formatDuration
 import com.example.state.formatSpeedLabel
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
 import com.example.ui.theme.LiveCrimson
-import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.SurfacePill
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletPrimary
 
 @Composable
 fun PlayerScreen(
@@ -101,33 +91,34 @@ fun PlayerScreen(
     onQueueClick: () -> Unit,
     onCycleSpeed: () -> Unit = {},
 ) {
+    val cs = MaterialTheme.colorScheme
     val track = state.currentTrack
     if (track == null) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ObsidianBlack)
+                .background(cs.background)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text("No music files found.", style = MaterialTheme.typography.titleLarge)
+            Text("No music files found.", style = MaterialTheme.typography.titleLarge.copy(color = cs.onBackground))
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 "Add music files to your phone and select a track to play.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
             )
             Spacer(modifier = Modifier.height(20.dp))
             Surface(
                 onClick = onCollapse,
                 shape = RoundedCornerShape(50),
-                color = VioletPrimary,
+                color = cs.primary,
             ) {
                 Text(
                     "Go Back",
-                    style = MaterialTheme.typography.labelLarge.copy(color = TextPrimary),
+                    style = MaterialTheme.typography.labelLarge.copy(color = cs.onPrimary),
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                 )
             }
@@ -144,7 +135,7 @@ fun PlayerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.34f, alpha = 0.44f)
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
@@ -168,7 +159,7 @@ fun PlayerScreen(
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = stringResource(R.string.cd_collapse),
-                    tint = TextPrimary,
+                    tint = cs.onBackground,
                     modifier = Modifier.size(30.dp),
                 )
             }
@@ -192,13 +183,13 @@ fun PlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(VioletPrimary.copy(alpha = 0.22f))
-                        .border(0.75.dp, VioletBright.copy(alpha = 0.65f), RoundedCornerShape(50))
+                        .background(cs.primary.copy(alpha = 0.16f))
+                        .border(0.75.dp, cs.primary.copy(alpha = 0.55f), RoundedCornerShape(50))
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = "ON DEVICE",
-                        style = MaterialTheme.typography.labelSmall.copy(color = LavenderAccent, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(color = cs.primary, fontWeight = FontWeight.Bold),
                     )
                 }
             }
@@ -211,7 +202,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Filled.Cast,
                         contentDescription = stringResource(R.string.cd_cast),
-                        tint = TextPrimary,
+                        tint = cs.onBackground,
                         modifier = Modifier.size(21.dp),
                     )
                 }
@@ -222,7 +213,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Filled.MoreHoriz,
                         contentDescription = stringResource(R.string.cd_more_options),
-                        tint = TextPrimary,
+                        tint = cs.onBackground,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -257,14 +248,14 @@ fun PlayerScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineMedium.copy(color = cs.onBackground),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = track.artistName,
-                        style = MaterialTheme.typography.titleMedium.copy(color = TextSecondary),
+                        style = MaterialTheme.typography.titleMedium.copy(color = cs.onSurfaceVariant),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -279,7 +270,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = stringResource(R.string.cd_favorite),
-                        tint = if (isFavorite) VioletBright else TextSecondary,
+                        tint = if (isFavorite) cs.primary else cs.onSurfaceVariant,
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -300,9 +291,9 @@ fun PlayerScreen(
                 },
                 valueRange = 0f..duration.toFloat(),
                 colors = SliderDefaults.colors(
-                    thumbColor = TextPrimary,
-                    activeTrackColor = VioletBright,
-                    inactiveTrackColor = SurfacePill,
+                    thumbColor = cs.primary,
+                    activeTrackColor = cs.primary,
+                    inactiveTrackColor = cs.outlineVariant,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -315,17 +306,17 @@ fun PlayerScreen(
             ) {
                 Text(
                     text = formatDuration(displayPos),
-                    style = MaterialTheme.typography.labelMedium.copy(color = TextSecondary),
+                    style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurfaceVariant),
                 )
                 Text(
                     text = formatDuration(duration),
-                    style = MaterialTheme.typography.labelMedium.copy(color = TextMuted),
+                    style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurfaceVariant.copy(alpha = 0.78f)),
                 )
             }
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Playback Controls Row: Shuffle | Prev | Large White Circle Play/Pause | Next | Repeat
+            // Playback Controls Row: Shuffle | Prev | High-Contrast Circle Play/Pause | Next | Repeat
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -338,7 +329,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Filled.Shuffle,
                         contentDescription = stringResource(R.string.cd_shuffle),
-                        tint = if (state.isShuffleEnabled) VioletBright else TextSecondary,
+                        tint = if (state.isShuffleEnabled) cs.primary else cs.onSurfaceVariant,
                         modifier = Modifier.size(23.dp),
                     )
                 }
@@ -350,7 +341,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Filled.SkipPrevious,
                         contentDescription = stringResource(R.string.cd_previous),
-                        tint = TextPrimary,
+                        tint = cs.onBackground,
                         modifier = Modifier.size(34.dp),
                     )
                 }
@@ -358,7 +349,7 @@ fun PlayerScreen(
                 Surface(
                     onClick = onTogglePlayPause,
                     shape = CircleShape,
-                    color = TextPrimary,
+                    color = cs.onBackground,
                     shadowElevation = 14.dp,
                     modifier = Modifier
                         .size(70.dp)
@@ -368,7 +359,7 @@ fun PlayerScreen(
                         Icon(
                             imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = stringResource(R.string.cd_play_pause),
-                            tint = ObsidianBlack,
+                            tint = cs.background,
                             modifier = Modifier.size(34.dp),
                         )
                     }
@@ -381,7 +372,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Filled.SkipNext,
                         contentDescription = stringResource(R.string.cd_next),
-                        tint = TextPrimary,
+                        tint = cs.onBackground,
                         modifier = Modifier.size(34.dp),
                     )
                 }
@@ -393,7 +384,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
                         contentDescription = stringResource(R.string.cd_repeat),
-                        tint = if (state.repeatMode != RepeatMode.OFF) VioletBright else TextSecondary,
+                        tint = if (state.repeatMode != RepeatMode.OFF) cs.primary else cs.onSurfaceVariant,
                         modifier = Modifier.size(23.dp),
                     )
                 }
@@ -401,13 +392,13 @@ fun PlayerScreen(
 
             Spacer(modifier = Modifier.height(26.dp))
 
-            // Bottom Utility Dock: Equalizer | Hi-Fi Pill | Queue (exact Screen 3 bottom bar)
+            // Bottom Utility Dock: Equalizer | Speed | Hi-Fi Pill | Queue
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = SurfaceCard.copy(alpha = 0.85f),
+                color = cs.surfaceVariant.copy(alpha = 0.9f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(0.75.dp, GlassStroke.copy(alpha = 0.7f), RoundedCornerShape(20.dp)),
+                    .border(0.75.dp, cs.outline.copy(alpha = 0.7f), RoundedCornerShape(20.dp)),
             ) {
                 Row(
                     modifier = Modifier
@@ -423,7 +414,7 @@ fun PlayerScreen(
                         Icon(
                             imageVector = Icons.Filled.GraphicEq,
                             contentDescription = stringResource(R.string.cd_equalizer),
-                            tint = TextSecondary,
+                            tint = cs.onSurfaceVariant,
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -435,11 +426,11 @@ fun PlayerScreen(
                         Surface(
                             onClick = onCycleSpeed,
                             shape = RoundedCornerShape(50),
-                            color = SurfaceElevated,
+                            color = cs.secondaryContainer,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .height(34.dp)
-                                .border(0.75.dp, GlassStroke, RoundedCornerShape(50))
+                                .border(0.75.dp, cs.outline, RoundedCornerShape(50))
                                 .testTag("player_speed_button"),
                         ) {
                             Box(
@@ -449,7 +440,7 @@ fun PlayerScreen(
                                 Text(
                                     text = formatSpeedLabel(state.audioPlaybackSpeed),
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        color = TextPrimary,
+                                        color = cs.onSecondaryContainer,
                                         fontWeight = FontWeight.SemiBold,
                                     ),
                                 )
@@ -459,11 +450,11 @@ fun PlayerScreen(
                         Surface(
                             onClick = onHiFiClick,
                             shape = RoundedCornerShape(50),
-                            color = SurfaceElevated,
+                            color = cs.secondaryContainer,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .height(34.dp)
-                                .border(0.75.dp, VioletBright.copy(alpha = 0.5f), RoundedCornerShape(50))
+                                .border(0.75.dp, cs.primary.copy(alpha = 0.55f), RoundedCornerShape(50))
                                 .testTag("player_hifi_badge"),
                         ) {
                             Box(
@@ -473,7 +464,7 @@ fun PlayerScreen(
                                 Text(
                                     text = state.settings.audioQuality.badge,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        color = LavenderAccent,
+                                        color = cs.primary,
                                         fontWeight = FontWeight.Bold,
                                     ),
                                 )
@@ -488,7 +479,7 @@ fun PlayerScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
                             contentDescription = stringResource(R.string.cd_queue),
-                            tint = TextSecondary,
+                            tint = cs.onSurfaceVariant,
                             modifier = Modifier.size(24.dp),
                         )
                     }

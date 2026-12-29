@@ -209,6 +209,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingRestoreAllHidden = false
     private val pendingHiddenAudio = mutableMapOf<String, Boolean>()
     private var pendingUnhideAllAudio = false
+    private var pendingBatchAddToNewPlaylist = false
 
     private val supportedSpeeds = listOf(0.8f, 1.0f, 1.25f, 1.5f, 2.0f)
 
@@ -551,7 +552,10 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         val ov = latestAudioOverrides[track.id] ?: return track
         val updatedArt = if (!ov.coverUriString.isNullOrBlank()) {
             track.artwork.copy(artworkUriString = ov.coverUriString)
-        } else track.artwork
+        } else {
+            val baseUri = track.artwork.artworkUriString?.takeUnless { it.contains("/custom_covers/") }
+            track.artwork.copy(artworkUriString = baseUri)
+        }
         val updatedArtist = ov.artist?.takeIf { it.isNotBlank() } ?: track.artistName
         val updatedAlbum = ov.album?.takeIf { it.isNotBlank() } ?: track.albumTitle
         return track.copy(
@@ -687,6 +691,20 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         val currentHidden = _uiState.value.hiddenAudioIds
         val scan = audioRepository.scanLocalAudio(hiddenAudioIds = currentHidden)
         allScannedTracks = scan.tracks + scan.hiddenTracks
+        if (currentHidden.isNotEmpty() && allScannedTracks.isNotEmpty()) {
+            val presentKeys = buildSet {
+                allScannedTracks.forEach { tr ->
+                    add(tr.id)
+                    tr.mediaUriString?.let { add(it) }
+                }
+            }
+            val staleIds = currentHidden.filter { id ->
+                id !in presentKeys && (id.startsWith("local_tr_") || id.startsWith("content://"))
+            }
+            if (staleIds.isNotEmpty()) {
+                audioPrefsStore.unhideAudioIds(staleIds)
+            }
+        }
         val mappedVisible = scan.tracks.map(::applyOverrideToTrack)
         val mappedHidden = scan.hiddenTracks.map(::applyOverrideToTrack)
         val mappedAlbums = buildAlbumsFromTracks(mappedVisible)
@@ -1058,13 +1076,50 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         val orderedIds = state.selectedTrackOrder.filter { it in state.selectedTrackIds }
             .ifEmpty { state.selectedTrackIds.toList() }
         if (orderedIds.isEmpty()) return
-        orderedIds.forEach { trackId ->
-            addTrackToPlaylist(trackId, playlistId)
+        val existingIds = state.playlists.firstOrNull { it.id == playlistId }?.trackIds?.toSet().orEmpty()
+        val toAdd = orderedIds.filterNot { it in existingIds }
+        val skipped = orderedIds.size - toAdd.size
+
+        if (toAdd.isNotEmpty()) {
+            _uiState.update { cur ->
+                val updatedPlaylists = cur.playlists.map { playlist ->
+                    if (playlist.id != playlistId) playlist
+                    else {
+                        val newIds = playlist.trackIds + toAdd
+                        val totalMins = newIds.mapNotNull { id -> cur.tracks.firstOrNull { it.id == id } }
+                            .sumOf { it.durationSeconds } / 60
+                        val label = "${newIds.size} track${if (newIds.size == 1) "" else "s"} • $totalMins min"
+                        val updated = playlist.copy(trackIds = newIds, description = label, totalDurationLabel = label)
+                        synchronized(pendingLock) {
+                            if (playlistId in pendingCreatedPlaylists) pendingCreatedPlaylists[playlistId] = updated
+                        }
+                        updated
+                    }
+                }
+                cur.copy(
+                    playlists = updatedPlaylists,
+                    isMultiSelectMode = false,
+                    selectedTrackIds = emptySet(),
+                    selectedTrackOrder = emptyList(),
+                )
+            }
+            viewModelScope.launch {
+                toAdd.forEach { trackId ->
+                    libraryRepository.addMediaToPlaylist(playlistId, trackId)
+                }
+            }
+        } else {
+            _uiState.update {
+                it.copy(isMultiSelectMode = false, selectedTrackIds = emptySet(), selectedTrackOrder = emptyList())
+            }
         }
-        _uiState.update {
-            it.copy(isMultiSelectMode = false, selectedTrackIds = emptySet(), selectedTrackOrder = emptyList())
+
+        val banner = when {
+            toAdd.isEmpty() -> "All ${orderedIds.size} selected track${if (orderedIds.size == 1) "" else "s"} already in playlist"
+            skipped > 0 -> "Added ${toAdd.size} track${if (toAdd.size == 1) "" else "s"} ($skipped already in playlist)"
+            else -> "Added ${toAdd.size} track${if (toAdd.size == 1) "" else "s"} to playlist"
         }
-        showBanner("Added ${orderedIds.size} track${if (orderedIds.size == 1) "" else "s"} to playlist")
+        showBanner(banner)
     }
 
     /**
@@ -1140,12 +1195,16 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun removeDeletedTrackIds(deletedUris: Set<String>) {
         if (deletedUris.isEmpty()) return
-        allScannedTracks = allScannedTracks.filterNot { tr ->
+        val deletedTrackIds = allScannedTracks.filter { tr ->
             tr.id in deletedUris || (tr.mediaUriString != null && tr.mediaUriString in deletedUris)
+        }.map { it.id }.toSet()
+        val removeKeys = deletedUris + deletedTrackIds
+        allScannedTracks = allScannedTracks.filterNot { tr ->
+            tr.id in removeKeys || (tr.mediaUriString != null && tr.mediaUriString in removeKeys)
         }
         _uiState.update { state ->
             val keep: (Track) -> Boolean = { tr ->
-                tr.id !in deletedUris && (tr.mediaUriString == null || tr.mediaUriString !in deletedUris)
+                tr.id !in removeKeys && (tr.mediaUriString == null || tr.mediaUriString !in removeKeys)
             }
             val visible = state.tracks.filter(keep)
             val cur = state.currentTrack?.takeIf(keep)
@@ -1154,6 +1213,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 localTracks = visible,
                 localAudioCount = visible.size,
                 hiddenTracks = state.hiddenTracks.filter(keep),
+                hiddenAudioIds = state.hiddenAudioIds - removeKeys,
                 queue = state.queue.filter(keep),
                 currentTrack = cur,
                 isPlaying = if (cur == null) false else state.isPlaying,
@@ -1161,6 +1221,9 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 selectedTrackOrder = emptyList(),
                 isMultiSelectMode = false,
             )
+        }
+        viewModelScope.launch {
+            audioPrefsStore.unhideAudioIds(removeKeys)
         }
     }
 
@@ -1416,7 +1479,13 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         val idSet = ids.toSet()
         synchronized(pendingLock) { idSet.forEach { pendingHiddenAudio[it] = true } }
         val nextHiddenIds = _uiState.value.hiddenAudioIds + idSet
-        _uiState.update { it.copy(isMultiSelectMode = false, selectedTrackIds = emptySet()) }
+        _uiState.update {
+            it.copy(
+                isMultiSelectMode = false,
+                selectedTrackIds = emptySet(),
+                selectedTrackOrder = emptyList(),
+            )
+        }
         applyHiddenAudioPartition(nextHiddenIds)
         viewModelScope.launch {
             audioPrefsStore.hideAudioIds(idSet)
@@ -1509,23 +1578,40 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     fun createPlaylist(title: String, description: String) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
+        val state = _uiState.value
+        val batchIds = if (pendingBatchAddToNewPlaylist) {
+            state.selectedTrackOrder.filter { it in state.selectedTrackIds }
+                .ifEmpty { state.selectedTrackIds.toList() }
+        } else {
+            emptyList()
+        }
+        pendingBatchAddToNewPlaylist = false
         val playlistId = "pl_user_${System.currentTimeMillis()}"
-        val cleanDesc = description.trim().ifEmpty { "0 tracks • 0 min" }
+        val totalMins = batchIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
+            .sumOf { it.durationSeconds } / 60
+        val countLabel = "${batchIds.size} track${if (batchIds.size == 1) "" else "s"} • $totalMins min"
+        val cleanDesc = description.trim().ifEmpty { countLabel }
+        val coverArtwork = batchIds.firstNotNullOfOrNull { id ->
+            state.tracks.firstOrNull { it.id == id && it.artwork.artworkUriString != null }?.artwork
+        } ?: ArtworkRef(null, ArtworkPreset.AURORA_WAVE, fallbackType = ArtworkFallbackType.ALBUM)
         val newPlaylist = Playlist(
             id = playlistId,
             title = cleanTitle,
             description = cleanDesc,
-            trackIds = emptyList(),
-            totalDurationLabel = "0 tracks • 0 min",
-            artwork = ArtworkRef(null, ArtworkPreset.AURORA_WAVE, fallbackType = ArtworkFallbackType.ALBUM),
+            trackIds = batchIds,
+            totalDurationLabel = countLabel,
+            artwork = coverArtwork,
             isCurated = false,
             isUserCreated = true,
         )
         synchronized(pendingLock) { pendingCreatedPlaylists[playlistId] = newPlaylist }
-        _uiState.update { state ->
-            state.copy(
-                playlists = listOf(newPlaylist) + state.playlists,
+        _uiState.update { cur ->
+            cur.copy(
+                playlists = listOf(newPlaylist) + cur.playlists,
                 showNewPlaylistDialog = false,
+                isMultiSelectMode = if (batchIds.isNotEmpty()) false else cur.isMultiSelectMode,
+                selectedTrackIds = if (batchIds.isNotEmpty()) emptySet() else cur.selectedTrackIds,
+                selectedTrackOrder = if (batchIds.isNotEmpty()) emptyList() else cur.selectedTrackOrder,
             )
         }
         viewModelScope.launch {
@@ -1535,8 +1621,14 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 description = cleanDesc,
                 kind = PlaylistKind.MUSIC,
             )
+            batchIds.forEach { trackId ->
+                libraryRepository.addMediaToPlaylist(playlistId, trackId)
+            }
         }
-        showBanner("Created playlist \"$cleanTitle\"")
+        showBanner(
+            if (batchIds.isNotEmpty()) "Created \"$cleanTitle\" with ${batchIds.size} track${if (batchIds.size == 1) "" else "s"}"
+            else "Created playlist \"$cleanTitle\""
+        )
     }
 
     fun addTrackToPlaylist(trackId: String, playlistId: String) {
@@ -1677,7 +1769,13 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setNewPlaylistDialogVisible(visible: Boolean) {
+        if (!visible) pendingBatchAddToNewPlaylist = false
         _uiState.update { it.copy(showNewPlaylistDialog = visible) }
+    }
+
+    fun prepareBatchNewPlaylist() {
+        pendingBatchAddToNewPlaylist = true
+        setNewPlaylistDialogVisible(true)
     }
 
     fun openTrackOptions(track: Track?) {

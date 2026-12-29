@@ -61,18 +61,6 @@ import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.SurfacePill
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletDeep
-import com.example.ui.theme.VioletPrimary
 
 @Composable
 fun HomeScreen(
@@ -97,11 +85,12 @@ fun HomeScreen(
     onOpenPermissionSettings: () -> Unit = {},
     moreMenuCallbacks: SonoraMoreMenuCallbacks? = null,
 ) {
+    val cs = MaterialTheme.colorScheme
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.22f, alpha = 0.24f)
             .testTag("home_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 16.dp),
@@ -125,10 +114,10 @@ fun HomeScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = SurfaceCard,
+                    color = cs.surfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(0.8.dp, GlassStroke.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
+                        .border(0.8.dp, cs.outline.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
                         .testTag("home_device_overview_card"),
                 ) {
                     Box(
@@ -137,9 +126,9 @@ fun HomeScreen(
                             .background(
                                 Brush.linearGradient(
                                     listOf(
-                                        VioletDeep.copy(alpha = 0.55f),
-                                        SurfaceCard,
-                                        ObsidianBlack.copy(alpha = 0.9f),
+                                        cs.primaryContainer.copy(alpha = 0.6f),
+                                        cs.surfaceVariant,
+                                        cs.surface.copy(alpha = 0.92f),
                                     )
                                 )
                             )
@@ -154,12 +143,15 @@ fun HomeScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Your Device Library",
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            color = cs.onSurface,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = "100% offline • Real MediaStore files only",
-                                        style = MaterialTheme.typography.bodySmall.copy(color = LavenderAccent),
+                                        style = MaterialTheme.typography.bodySmall.copy(color = cs.primary),
                                     )
                                 }
                                 IconButton(
@@ -169,7 +161,7 @@ fun HomeScreen(
                                     Icon(
                                         imageVector = Icons.Filled.Refresh,
                                         contentDescription = "Refresh media library",
-                                        tint = LavenderAccent,
+                                        tint = cs.primary,
                                     )
                                 }
                             }
@@ -235,11 +227,11 @@ fun HomeScreen(
             Surface(
                 onClick = onLocalVideosClick,
                 shape = RoundedCornerShape(18.dp),
-                color = SurfaceCard,
+                color = cs.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(0.75.dp, VioletBright.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                    .border(0.75.dp, cs.primary.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
                     .testTag("home_local_videos_card"),
             ) {
                 Row(
@@ -250,14 +242,14 @@ fun HomeScreen(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(VioletPrimary.copy(alpha = 0.24f)),
+                            .background(cs.primary.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.VideoLibrary, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Filled.VideoLibrary, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Local Video Library", style = MaterialTheme.typography.titleSmall)
+                        Text("Local Video Library", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                         Text(
                             text = when {
                                 videoPermissionStatus == VideoPermissionStatus.DENIED ->
@@ -269,10 +261,10 @@ fun HomeScreen(
                                     "$localVideoCount video${if (localVideoCount == 1) "" else "s"} found on device"
                                 else -> "No video files found"
                             },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                         )
                     }
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LavenderAccent)
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.primary)
                 }
             }
         }
@@ -425,8 +417,8 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 5.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(SurfaceCard)
-                        .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .background(cs.surfaceVariant)
+                        .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                         .clickable { onTrackClick(track.id) }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -439,17 +431,17 @@ fun HomeScreen(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${track.artistName} • ${track.albumTitle}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${track.artistName} • ${track.albumTitle}", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(SurfaceElevated),
+                            .background(cs.secondaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = cs.onSecondaryContainer, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -462,14 +454,15 @@ private fun DeviceStatItem(
     value: String,
     label: String,
 ) {
+    val cs = MaterialTheme.colorScheme
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = TextPrimary),
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = cs.onSurface),
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(color = TextSecondary),
+            style = MaterialTheme.typography.labelSmall.copy(color = cs.onSurfaceVariant),
         )
     }
 }
@@ -481,13 +474,14 @@ private fun HomeQuickTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = SurfaceCard,
+        color = cs.surfaceVariant,
         modifier = modifier
             .height(86.dp)
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(16.dp)),
+            .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(16.dp)),
     ) {
         Column(
             modifier = Modifier
@@ -502,23 +496,23 @@ private fun HomeQuickTile(
                     .clip(RoundedCornerShape(11.dp))
                     .background(
                         Brush.linearGradient(
-                            listOf(VioletPrimary.copy(alpha = 0.28f), VioletDeep.copy(alpha = 0.16f))
+                            listOf(cs.primary.copy(alpha = 0.22f), cs.primaryContainer.copy(alpha = 0.14f))
                         )
                     )
-                    .border(0.75.dp, LavenderAccent.copy(alpha = 0.35f), RoundedCornerShape(11.dp)),
+                    .border(0.75.dp, cs.primary.copy(alpha = 0.35f), RoundedCornerShape(11.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = LavenderAccent,
+                    tint = cs.primary,
                     modifier = Modifier.size(20.dp),
                 )
             }
             Spacer(modifier = Modifier.height(7.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(color = TextPrimary),
+                style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurface),
                 maxLines = 1,
             )
         }
@@ -532,6 +526,7 @@ fun SectionHeader(
     onActionClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -539,11 +534,11 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = title, style = MaterialTheme.typography.titleLarge)
+        Text(text = title, style = MaterialTheme.typography.titleLarge.copy(color = cs.onBackground))
         if (actionLabel != null && onActionClick != null) {
             Text(
                 text = actionLabel,
-                style = MaterialTheme.typography.labelLarge.copy(color = LavenderAccent),
+                style = MaterialTheme.typography.labelLarge.copy(color = cs.primary),
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onActionClick)
@@ -560,13 +555,14 @@ fun TrendingAlbumRowCard(
     onPlayClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
+        color = cs.surfaceVariant,
         modifier = modifier
             .fillMaxWidth()
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+            .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
     ) {
         Row(
             modifier = Modifier
@@ -585,14 +581,14 @@ fun TrendingAlbumRowCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = album.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = "${album.artistName} • ${album.trackCount} track${if (album.trackCount == 1) "" else "s"}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -602,15 +598,15 @@ fun TrendingAlbumRowCard(
                     .padding(end = 4.dp)
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(SurfacePill)
-                    .border(0.75.dp, GlassStroke, CircleShape)
+                    .background(cs.secondaryContainer)
+                    .border(0.75.dp, cs.outline, CircleShape)
                     .clickable(onClick = onPlayClick),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Filled.PlayArrow,
                     contentDescription = "Play ${album.title}",
-                    tint = TextPrimary,
+                    tint = cs.onSecondaryContainer,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -623,6 +619,7 @@ private fun ArtistChipCard(
     artist: Artist,
     onClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
             .width(104.dp)
@@ -641,13 +638,13 @@ private fun ArtistChipCard(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = artist.name,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(color = cs.onBackground),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = artist.genre.substringBefore(" •"),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
             maxLines = 1,
         )
     }
@@ -659,13 +656,14 @@ private fun PodcastHomeCard(
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
+        color = cs.surfaceVariant,
         modifier = Modifier
             .width(220.dp)
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+            .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Box {
@@ -683,24 +681,24 @@ private fun PodcastHomeCard(
                         .padding(8.dp)
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(VioletPrimary)
+                        .background(cs.primary)
                         .clickable(onClick = onPlayClick),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = cs.onPrimary, modifier = Modifier.size(20.dp))
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = episode.title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "${episode.showTitle} • ${episode.durationMinutes} min",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

@@ -83,18 +83,7 @@ import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.SonoraPrimaryPillButton
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
 import com.example.ui.theme.LiveCrimson
-import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.SurfacePill
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletPrimary
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -150,10 +139,12 @@ fun SearchScreen(
         else state.playlists.filter { it.title.contains(q, ignoreCase = true) }
     }
 
+    val cs = MaterialTheme.colorScheme
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.14f, alpha = 0.22f)
             .testTag("search_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -166,12 +157,12 @@ fun SearchScreen(
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = onQueryChange,
-                placeholder = { Text("Music, videos, albums, artists, playlists...", color = TextMuted) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = LavenderAccent) },
+                placeholder = { Text("Music, videos, albums, artists, playlists...", color = cs.onSurfaceVariant.copy(alpha = 0.72f)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.secondary) },
                 trailingIcon = {
                     if (state.searchQuery.isNotEmpty()) {
                         IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = TextSecondary)
+                            Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = cs.onSurfaceVariant)
                         }
                     }
                 },
@@ -180,12 +171,12 @@ fun SearchScreen(
                 keyboardActions = KeyboardActions(onSearch = { onSubmitQuery(state.searchQuery) }),
                 shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = SurfaceCard,
-                    unfocusedContainerColor = SurfaceCard,
-                    focusedBorderColor = VioletBright,
-                    unfocusedBorderColor = GlassStroke,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
+                    focusedContainerColor = cs.surfaceVariant,
+                    unfocusedContainerColor = cs.surfaceVariant,
+                    focusedBorderColor = cs.primary,
+                    unfocusedBorderColor = cs.outline,
+                    focusedTextColor = cs.onSurface,
+                    unfocusedTextColor = cs.onSurface,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -216,7 +207,7 @@ fun SearchScreen(
             item {
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                     if (state.recentSearches.isNotEmpty()) {
-                        Text("Recent Searches", style = MaterialTheme.typography.titleMedium)
+                        Text("Recent Searches", style = MaterialTheme.typography.titleMedium, color = cs.onBackground)
                         Spacer(modifier = Modifier.height(10.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -226,19 +217,19 @@ fun SearchScreen(
                                 Surface(
                                     onClick = { onQueryChange(term) },
                                     shape = RoundedCornerShape(50),
-                                    color = SurfaceElevated,
-                                    modifier = Modifier.border(0.75.dp, GlassStroke, RoundedCornerShape(50)),
+                                    color = cs.surfaceContainerHighest,
+                                    modifier = Modifier.border(0.75.dp, cs.outline, RoundedCornerShape(50)),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(term, style = MaterialTheme.typography.labelMedium.copy(color = TextPrimary))
+                                        Text(term, style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurface))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Icon(
                                             Icons.Filled.Close,
                                             contentDescription = "Remove",
-                                            tint = TextMuted,
+                                            tint = cs.onSurfaceVariant,
                                             modifier = Modifier
                                                 .size(16.dp)
                                                 .clickable { onRemoveRecent(term) },
@@ -311,8 +302,8 @@ fun SearchScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp, vertical = 5.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(SurfaceCard)
-                                .border(0.75.dp, GlassStroke.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                                .background(cs.surfaceVariant)
+                                .border(0.75.dp, cs.outline.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
                                 .clickable { onVideoClick(video, matchedVideos) }
                                 .padding(10.dp)
                                 .testTag("search_video_${video.id}"),
@@ -328,15 +319,16 @@ fun SearchScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(video.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(video.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     "${video.resolutionLabel} • ${formatVideoDuration(video.durationMs)} • ${video.folderName}",
                                     style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Icon(Icons.Filled.PlayArrow, contentDescription = "Play video", tint = LavenderAccent)
+                            Icon(Icons.Filled.PlayArrow, contentDescription = "Play video", tint = cs.secondary)
                         }
                     }
                 }
@@ -359,7 +351,8 @@ fun SearchScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp, vertical = 5.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(SurfaceCard)
+                                .background(cs.surfaceVariant)
+                                .border(0.75.dp, cs.outline.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                                 .clickable { onArtistClick(artist.id) }
                                 .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -373,8 +366,8 @@ fun SearchScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
-                                Text(artist.name, style = MaterialTheme.typography.titleSmall)
-                                Text(artist.genre, style = MaterialTheme.typography.bodySmall)
+                                Text(artist.name, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                                Text(artist.genre, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                             }
                         }
                     }
@@ -387,7 +380,8 @@ fun SearchScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp, vertical = 5.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(SurfaceCard)
+                                .background(cs.surfaceVariant)
+                                .border(0.75.dp, cs.outline.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                                 .clickable { onPodcastClick(ep.id) }
                                 .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -395,8 +389,8 @@ fun SearchScreen(
                             SonoraArtwork(ep.artwork, ep.title, cornerRadius = 12.dp, modifier = Modifier.size(48.dp))
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
-                                Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${ep.showTitle} • ${ep.durationMinutes} min", style = MaterialTheme.typography.bodySmall)
+                                Text(ep.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${ep.showTitle} • ${ep.durationMinutes} min", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                             }
                         }
                     }
@@ -409,7 +403,8 @@ fun SearchScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp, vertical = 5.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(SurfaceCard)
+                                .background(cs.surfaceVariant)
+                                .border(0.75.dp, cs.outline.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                                 .clickable { onPlaylistClick(pl.id) }
                                 .padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -417,8 +412,8 @@ fun SearchScreen(
                             SonoraArtwork(pl.artwork, pl.title, cornerRadius = 12.dp, modifier = Modifier.size(48.dp))
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
-                                Text(pl.title, style = MaterialTheme.typography.titleSmall)
-                                Text(pl.totalDurationLabel, style = MaterialTheme.typography.bodySmall)
+                                Text(pl.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                                Text(pl.totalDurationLabel, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                             }
                         }
                     }
@@ -443,13 +438,14 @@ fun CompactTrackRow(
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(SurfaceCard)
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+            .background(cs.surfaceVariant)
+            .border(0.75.dp, cs.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -457,11 +453,11 @@ fun CompactTrackRow(
         SonoraArtwork(track.artwork, track.title, cornerRadius = 10.dp, modifier = Modifier.size(46.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${track.artistName} • ${formatDuration(track.durationSeconds)}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text(track.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${track.artistName} • ${formatDuration(track.durationSeconds)}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
         }
         IconButton(onClick = onMoreClick) {
-            Icon(Icons.Filled.MoreHoriz, contentDescription = stringResource(R.string.cd_more_options), tint = TextSecondary)
+            Icon(Icons.Filled.MoreHoriz, contentDescription = stringResource(R.string.cd_more_options), tint = cs.onSurfaceVariant)
         }
     }
 }
@@ -475,13 +471,14 @@ fun CategoriesScreen(
     onTrackClick: (Track) -> Unit,
     onTrackMoreClick: (Track) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     var selectedCategoryId by remember(initialCategoryId) { mutableStateOf(initialCategoryId) }
     val selectedCategory = state.categories.firstOrNull { it.id == selectedCategoryId }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.16f, alpha = 0.25f)
             .testTag("categories_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -510,42 +507,47 @@ fun CategoriesScreen(
                         modifier = Modifier.padding(horizontal = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("Browse Formats & Genres", style = MaterialTheme.typography.titleLarge)
+                        Text("Browse Formats & Genres", style = MaterialTheme.typography.titleLarge, color = cs.onBackground)
                         state.categories.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            pair.forEach { cat ->
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(116.dp)
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                listOf(Color(cat.primaryHex).copy(alpha = 0.65f), Color(cat.secondaryHex))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                pair.forEach { cat ->
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(116.dp)
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(Color(cat.primaryHex).copy(alpha = 0.78f), Color(cat.secondaryHex))
+                                                )
                                             )
-                                        )
-                                        .border(0.75.dp, LavenderAccent.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                                        .clickable { selectedCategoryId = cat.id }
-                                        .padding(14.dp),
-                                ) {
-                                    Column(modifier = Modifier.align(Alignment.BottomStart)) {
-                                        Text(cat.title, style = MaterialTheme.typography.titleMedium)
-                                        Text(cat.subtitle, style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary.copy(alpha = 0.8f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(cat.trackCountLabel, style = MaterialTheme.typography.labelSmall.copy(color = LavenderAccent))
+                                            .border(0.75.dp, cs.primary.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                                            .clickable { selectedCategoryId = cat.id }
+                                            .padding(14.dp),
+                                    ) {
+                                        Column(modifier = Modifier.align(Alignment.BottomStart)) {
+                                            Text(cat.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                            Text(
+                                                cat.subtitle,
+                                                style = MaterialTheme.typography.bodySmall.copy(color = Color.White.copy(alpha = 0.82f)),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(cat.trackCountLabel, style = MaterialTheme.typography.labelSmall.copy(color = Color.White.copy(alpha = 0.92f)))
+                                        }
                                     }
                                 }
-                            }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }
                 }
-            }
             }
         } else {
             val filtered = state.tracks.filter {
@@ -553,7 +555,7 @@ fun CategoriesScreen(
             }.ifEmpty { state.tracks.take(8) }
             item {
                 Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-                    Text(selectedCategory.subtitle, style = MaterialTheme.typography.bodyMedium)
+                    Text(selectedCategory.subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
@@ -579,12 +581,13 @@ fun ArtistsScreen(
     onRestoreArtist: (String) -> Unit = {},
     onRestoreAllHiddenArtists: () -> Unit = {},
 ) {
+    val cs = MaterialTheme.colorScheme
     var showHiddenArtistsDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.14f, alpha = 0.22f)
             .testTag("artists_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -598,11 +601,11 @@ fun ArtistsScreen(
                 Surface(
                     onClick = { showHiddenArtistsDialog = true },
                     shape = RoundedCornerShape(14.dp),
-                    color = SurfaceElevated,
+                    color = cs.surfaceContainerHighest,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 6.dp)
-                        .border(0.75.dp, GlassStroke, RoundedCornerShape(14.dp))
+                        .border(0.75.dp, cs.outline, RoundedCornerShape(14.dp))
                         .testTag("hidden_artists_banner"),
                 ) {
                     Row(
@@ -612,14 +615,14 @@ fun ArtistsScreen(
                     ) {
                         Text(
                             text = "${state.hiddenArtists.size} hidden artist${if (state.hiddenArtists.size == 1) "" else "s"}",
-                            style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary),
+                            style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Restore, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Restore, contentDescription = null, tint = cs.secondary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Restore",
-                                style = MaterialTheme.typography.labelMedium.copy(color = LavenderAccent),
+                                style = MaterialTheme.typography.labelMedium.copy(color = cs.secondary),
                             )
                         }
                     }
@@ -653,11 +656,11 @@ fun ArtistsScreen(
             Surface(
                 onClick = { onArtistClick(artist.id) },
                 shape = RoundedCornerShape(18.dp),
-                color = SurfaceCard,
+                color = cs.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 6.dp)
-                    .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                    .border(0.75.dp, cs.outline.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
                     .testTag("artist_card_${artist.id}"),
             ) {
                 Row(
@@ -679,17 +682,18 @@ fun ArtistsScreen(
                             Text(
                                 text = artist.name,
                                 style = MaterialTheme.typography.titleMedium,
+                                color = cs.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                             if (artist.isVerified) {
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Icon(Icons.Filled.Verified, contentDescription = null, tint = VioletBright, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Filled.Verified, contentDescription = null, tint = cs.secondary, modifier = Modifier.size(16.dp))
                             }
                         }
-                        Text(artist.genre, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(artist.monthlyListeners, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(artist.genre, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(artist.monthlyListeners, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     SonoraFilterPill(
@@ -723,18 +727,20 @@ fun RemoveArtistConfirmDialog(
     onDismiss: () -> Unit,
     onConfirmRemove: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        titleContentColor = TextPrimary,
-        textContentColor = TextSecondary,
+        containerColor = cs.surfaceVariant,
+        titleContentColor = cs.onSurface,
+        textContentColor = cs.onSurfaceVariant,
         title = {
-            Text("Remove Artist?", style = MaterialTheme.typography.titleLarge)
+            Text("Remove Artist?", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
         },
         text = {
             Text(
                 "This artist will be hidden from your AUVORA library. Original music and video files will not be deleted.",
                 style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant,
             )
         },
         dismissButton = {
@@ -742,13 +748,13 @@ fun RemoveArtistConfirmDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("artist_remove_cancel_button"),
             ) {
-                Text("Cancel", color = TextSecondary)
+                Text("Cancel", color = cs.onSurfaceVariant)
             }
         },
         confirmButton = {
             TextButton(
                 onClick = onConfirmRemove,
-                colors = ButtonDefaults.textButtonColors(contentColor = LavenderAccent),
+                colors = ButtonDefaults.textButtonColors(contentColor = cs.primary),
                 modifier = Modifier.testTag("artist_remove_confirm_button"),
             ) {
                 Text("Remove", fontWeight = FontWeight.SemiBold)
@@ -764,17 +770,18 @@ fun HiddenArtistsDialog(
     onRestoreAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        titleContentColor = TextPrimary,
-        textContentColor = TextSecondary,
+        containerColor = cs.surfaceVariant,
+        titleContentColor = cs.onSurface,
+        textContentColor = cs.onSurfaceVariant,
         title = {
-            Text("Hidden Artists", style = MaterialTheme.typography.titleLarge)
+            Text("Hidden Artists", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
         },
         text = {
             if (hiddenArtists.isEmpty()) {
-                Text("No artists are currently hidden.", style = MaterialTheme.typography.bodyMedium)
+                Text("No artists are currently hidden.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             } else {
                 Column(
                     modifier = Modifier
@@ -785,8 +792,9 @@ fun HiddenArtistsDialog(
                     Text(
                         "Hidden artists stay on your phone. Restore any entry to show it in AUVORA again.",
                         style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
                     )
-                    HorizontalDivider(color = GlassStroke.copy(alpha = 0.5f))
+                    HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
                     hiddenArtists.forEach { entry ->
                         Row(
                             modifier = Modifier
@@ -797,7 +805,7 @@ fun HiddenArtistsDialog(
                         ) {
                             Text(
                                 text = entry.name,
-                                style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary),
+                                style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
@@ -806,7 +814,7 @@ fun HiddenArtistsDialog(
                                 onClick = { onRestoreArtist(entry.id) },
                                 modifier = Modifier.testTag("restore_artist_${entry.id}"),
                             ) {
-                                Text("Restore", color = LavenderAccent)
+                                Text("Restore", color = cs.primary)
                             }
                         }
                     }
@@ -819,13 +827,13 @@ fun HiddenArtistsDialog(
                     onClick = onRestoreAll,
                     modifier = Modifier.testTag("dialog_restore_all_artists_button"),
                 ) {
-                    Text("Restore All", color = LavenderAccent)
+                    Text("Restore All", color = cs.primary)
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Done", color = TextPrimary)
+                Text("Done", color = cs.onSurface)
             }
         },
     )
@@ -843,12 +851,13 @@ fun ArtistDetailScreen(
     onTrackMoreClick: (Track) -> Unit,
     onAlbumClick: (String) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val artist = state.artists.firstOrNull { it.id == artistId }
     if (artist == null) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ObsidianBlack)
+                .background(cs.background)
                 .testTag("artist_detail_screen"),
         ) {
             SonoraSubTopBar(title = "Artist", onBackClick = onBackClick)
@@ -867,7 +876,7 @@ fun ArtistDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.22f, alpha = 0.34f)
             .testTag("artist_detail_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -891,15 +900,15 @@ fun ArtistDetailScreen(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(artist.name, style = MaterialTheme.typography.headlineLarge)
+                    Text(artist.name, style = MaterialTheme.typography.headlineLarge, color = cs.onBackground)
                     if (artist.isVerified) {
                         Spacer(modifier = Modifier.width(6.dp))
-                        Icon(Icons.Filled.Verified, contentDescription = "Verified", tint = VioletBright, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Filled.Verified, contentDescription = "Verified", tint = cs.secondary, modifier = Modifier.size(20.dp))
                     }
                 }
-                Text(artist.monthlyListeners, style = MaterialTheme.typography.bodyMedium)
+                Text(artist.monthlyListeners, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(10.dp))
-                Text(artist.bio, style = MaterialTheme.typography.bodySmall)
+                Text(artist.bio, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -914,16 +923,16 @@ fun ArtistDetailScreen(
                     Surface(
                         onClick = onToggleFollow,
                         shape = RoundedCornerShape(50),
-                        color = if (following) VioletPrimary.copy(alpha = 0.22f) else SurfaceElevated,
+                        color = if (following) cs.primary.copy(alpha = 0.22f) else cs.surfaceContainerHighest,
                         modifier = Modifier
                             .height(48.dp)
-                            .border(0.75.dp, if (following) VioletBright else GlassStroke, RoundedCornerShape(50)),
+                            .border(0.75.dp, if (following) cs.primary else cs.outline, RoundedCornerShape(50)),
                     ) {
                         Box(
                             modifier = Modifier.padding(horizontal = 20.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(if (following) "Following" else "Follow", style = MaterialTheme.typography.labelLarge)
+                            Text(if (following) "Following" else "Follow", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
                         }
                     }
                 }
@@ -931,7 +940,7 @@ fun ArtistDetailScreen(
             }
         }
         item {
-            Text("Popular Tracks", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            Text("Popular Tracks", style = MaterialTheme.typography.titleLarge, color = cs.onBackground, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
         }
         items(artistTracks.take(5), key = { "ad_tr_${it.id}" }) { track ->
             CompactTrackRow(
@@ -943,7 +952,7 @@ fun ArtistDetailScreen(
         if (artistAlbums.isNotEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(18.dp))
-                Text("Discography", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                Text("Discography", style = MaterialTheme.typography.titleLarge, color = cs.onBackground, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
             items(artistAlbums, key = { "ad_al_${it.id}" }) { album ->
                 TrendingAlbumRowCard(
@@ -965,10 +974,11 @@ fun LiveMusicScreen(
     onPlayStation: (String) -> Unit,
     onToggleReminder: (String) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.20f, alpha = 0.30f)
             .testTag("live_music_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -991,11 +1001,11 @@ fun LiveMusicScreen(
             Surface(
                 onClick = { onPlayStation(featuredLive.id) },
                 shape = RoundedCornerShape(24.dp),
-                color = SurfaceCard,
+                color = cs.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 8.dp)
-                    .border(1.dp, VioletBright.copy(alpha = 0.45f), RoundedCornerShape(24.dp)),
+                    .border(1.dp, cs.primary.copy(alpha = 0.45f), RoundedCornerShape(24.dp)),
             ) {
                 Box(modifier = Modifier.height(210.dp)) {
                     SonoraArtwork(
@@ -1010,7 +1020,7 @@ fun LiveMusicScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Transparent, ObsidianBlack.copy(alpha = 0.92f))
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.90f))
                                 )
                             )
                     )
@@ -1026,18 +1036,18 @@ fun LiveMusicScreen(
                                 .background(LiveCrimson)
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
-                            Icon(Icons.Filled.Sensors, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(13.dp))
+                            Icon(Icons.Filled.Sensors, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("LIVE • ${featuredLive.listenerCount}", style = MaterialTheme.typography.labelSmall.copy(color = TextPrimary, fontWeight = FontWeight.Bold))
+                            Text("LIVE • ${featuredLive.listenerCount}", style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.Bold))
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(featuredLive.title, style = MaterialTheme.typography.titleLarge)
-                        Text("${featuredLive.hostOrDj} • ${featuredLive.audioQuality}", style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary))
+                        Text(featuredLive.title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text("${featuredLive.hostOrDj} • ${featuredLive.audioQuality}", style = MaterialTheme.typography.bodySmall.copy(color = Color.White.copy(alpha = 0.82f)))
                     }
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
-            Text("All Channels & Upcoming Streams", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            Text("All Channels & Upcoming Streams", style = MaterialTheme.typography.titleMedium, color = cs.onBackground, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
         }
 
         items(state.liveStations, key = { it.id }) { station ->
@@ -1046,11 +1056,11 @@ fun LiveMusicScreen(
             Surface(
                 onClick = { if (station.isLiveNow) onPlayStation(station.id) else onToggleReminder(station.id) },
                 shape = RoundedCornerShape(18.dp),
-                color = if (isActive) VioletPrimary.copy(alpha = 0.2f) else SurfaceCard,
+                color = if (isActive) cs.primary.copy(alpha = 0.2f) else cs.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 5.dp)
-                    .border(0.75.dp, if (isActive) VioletBright else GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                    .border(0.75.dp, if (isActive) cs.primary else cs.outline.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -1059,12 +1069,12 @@ fun LiveMusicScreen(
                     SonoraArtwork(station.artwork, station.title, cornerRadius = 14.dp, modifier = Modifier.size(58.dp))
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(station.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${station.hostOrDj} • ${station.listenerCount}", style = MaterialTheme.typography.bodySmall)
+                        Text(station.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${station.hostOrDj} • ${station.listenerCount}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         Text(
                             text = station.scheduleLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (station.isLiveNow) LiveCrimson else LavenderAccent,
+                                color = if (station.isLiveNow) LiveCrimson else cs.secondary,
                             ),
                         )
                     }
@@ -1073,17 +1083,17 @@ fun LiveMusicScreen(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(VioletPrimary),
+                                .background(cs.primary),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = "Tune in", tint = TextPrimary)
+                            Icon(Icons.Filled.PlayArrow, contentDescription = "Tune in", tint = cs.onPrimary)
                         }
                     } else {
                         IconButton(onClick = { onToggleReminder(station.id) }) {
                             Icon(
                                 Icons.Filled.NotificationsActive,
                                 contentDescription = "Remind me",
-                                tint = if (isReminded) VioletBright else TextSecondary,
+                                tint = if (isReminded) cs.primary else cs.onSurfaceVariant,
                             )
                         }
                     }
@@ -1105,12 +1115,13 @@ fun PlaylistDetailScreen(
     onTrackClick: (Track) -> Unit,
     onTrackMoreClick: (Track) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val playlist = state.playlists.firstOrNull { it.id == playlistId }
     if (playlist == null) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ObsidianBlack)
+                .background(cs.background)
                 .testTag("playlist_detail_screen"),
         ) {
             SonoraSubTopBar(title = "Playlist", onBackClick = onBackClick)
@@ -1127,7 +1138,7 @@ fun PlaylistDetailScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.24f, alpha = 0.34f)
             .testTag("playlist_detail_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -1151,8 +1162,8 @@ fun PlaylistDetailScreen(
                         .aspectRatio(1f),
                 )
                 Spacer(modifier = Modifier.height(14.dp))
-                Text(playlist.title, style = MaterialTheme.typography.headlineLarge)
-                Text(playlist.description, style = MaterialTheme.typography.bodyMedium)
+                Text(playlist.title, style = MaterialTheme.typography.headlineLarge, color = cs.onBackground)
+                Text(playlist.description, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1167,13 +1178,13 @@ fun PlaylistDetailScreen(
                     Surface(
                         onClick = onShufflePlaylist,
                         shape = CircleShape,
-                        color = SurfaceElevated,
+                        color = cs.surfaceContainerHighest,
                         modifier = Modifier
                             .size(48.dp)
-                            .border(0.75.dp, GlassStroke, CircleShape),
+                            .border(0.75.dp, cs.outline, CircleShape),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle", tint = TextPrimary)
+                            Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle", tint = cs.onSurface)
                         }
                     }
                 }

@@ -53,15 +53,6 @@ import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletPrimary
 
 @Composable
 fun ExploreScreen(
@@ -83,6 +74,7 @@ fun ExploreScreen(
     onToggleFollowArtist: (String) -> Unit = {},
     onHideArtist: (Artist) -> Unit = {},
 ) {
+    val cs = MaterialTheme.colorScheme
     val hasAnyAudioDiscovery = state.categories.isNotEmpty() ||
         state.albums.isNotEmpty() ||
         state.playlists.isNotEmpty() ||
@@ -92,7 +84,7 @@ fun ExploreScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.16f, alpha = 0.25f)
             .testTag("explore_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 16.dp),
@@ -107,20 +99,21 @@ fun ExploreScreen(
 
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text("Explore", style = MaterialTheme.typography.headlineLarge)
+                Text("Explore", style = MaterialTheme.typography.headlineLarge, color = cs.onBackground)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     "Browse local music formats, albums, artists & videos",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Surface(
                     onClick = onLocalVideosClick,
                     shape = RoundedCornerShape(18.dp),
-                    color = SurfaceCard,
+                    color = cs.surfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(0.75.dp, GlassStroke, RoundedCornerShape(18.dp))
+                        .border(0.75.dp, cs.outline, RoundedCornerShape(18.dp))
                         .testTag("explore_local_videos_card"),
                 ) {
                     Row(
@@ -131,21 +124,22 @@ fun ExploreScreen(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(VioletPrimary.copy(alpha = 0.24f)),
+                                .background(cs.primary.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.VideoLibrary, contentDescription = null, tint = LavenderAccent)
+                            Icon(Icons.Filled.VideoLibrary, contentDescription = null, tint = cs.secondary)
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Local Video Library", style = MaterialTheme.typography.titleSmall)
+                            Text("Local Video Library", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                             Text(
                                 if (localVideoCount > 0) "$localVideoCount videos discovered on device"
                                 else "No video files found.",
                                 style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
                             )
                         }
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = TextSecondary)
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant)
                     }
                 }
             }
@@ -191,18 +185,18 @@ fun ExploreScreen(
                                         .clip(RoundedCornerShape(18.dp))
                                         .background(
                                             Brush.linearGradient(
-                                                listOf(Color(cat.primaryHex).copy(alpha = 0.55f), Color(cat.secondaryHex))
+                                                listOf(Color(cat.primaryHex).copy(alpha = 0.72f), Color(cat.secondaryHex))
                                             )
                                         )
-                                        .border(0.75.dp, LavenderAccent.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                                        .border(0.75.dp, cs.primary.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                                         .clickable { onCategoriesClick(cat.id) }
                                         .padding(14.dp),
                                 ) {
                                     Column(
                                         modifier = Modifier.align(Alignment.BottomStart),
                                     ) {
-                                        Text(cat.title, style = MaterialTheme.typography.titleMedium)
-                                        Text(cat.trackCountLabel, style = MaterialTheme.typography.labelSmall.copy(color = TextPrimary.copy(alpha = 0.78f)))
+                                        Text(cat.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                        Text(cat.trackCountLabel, style = MaterialTheme.typography.labelSmall.copy(color = Color.White.copy(alpha = 0.85f)))
                                     }
                                 }
                             }
@@ -270,10 +264,10 @@ fun ExploreScreen(
                         Surface(
                             onClick = { onPlaylistClick(playlist.id) },
                             shape = RoundedCornerShape(18.dp),
-                            color = SurfaceCard,
+                            color = cs.surfaceVariant,
                             modifier = Modifier
                                 .width(164.dp)
-                                .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+                                .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 SonoraArtwork(
@@ -285,8 +279,8 @@ fun ExploreScreen(
                                         .height(132.dp),
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text(playlist.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                                Text(playlist.totalDurationLabel, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(playlist.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1)
+                                Text(playlist.totalDurationLabel, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -311,11 +305,11 @@ fun ExploreScreen(
                 Surface(
                     onClick = { onArtistClick(artist.id) },
                     shape = RoundedCornerShape(16.dp),
-                    color = SurfaceCard,
+                    color = cs.surfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 5.dp)
-                        .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                         .testTag("explore_artist_card_${artist.id}"),
                 ) {
                     Row(
@@ -333,8 +327,8 @@ fun ExploreScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(artist.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(artist.monthlyListeners, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            Text(artist.name, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(artist.monthlyListeners, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         SonoraFilterPill(
@@ -363,8 +357,8 @@ fun ExploreScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 5.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(SurfaceCard)
-                            .border(0.75.dp, GlassStroke.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                            .background(cs.surfaceVariant)
+                            .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                             .clickable { onPodcastEpisodeClick(ep.id) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -377,17 +371,17 @@ fun ExploreScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(ep.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${ep.showTitle} • ${ep.durationMinutes} min", style = MaterialTheme.typography.bodySmall)
+                            Text(ep.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${ep.showTitle} • ${ep.durationMinutes} min", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(VioletPrimary),
+                                .background(cs.primary),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = "Open", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.PlayArrow, contentDescription = "Open", tint = cs.onPrimary, modifier = Modifier.size(18.dp))
                         }
                     }
                 }

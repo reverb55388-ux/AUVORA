@@ -109,18 +109,6 @@ import com.example.model.VideoTrackOption
 import com.example.model.formatVideoDuration
 import com.example.ui.components.AuvoraFallbackArtworkImage
 import com.example.ui.components.SonoraFilterPill
-import com.example.ui.theme.CharcoalBase
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.SurfacePill
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletPrimary
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -146,6 +134,7 @@ fun VideoPlayerScreen(
     onSaveSpeed: (Float) -> Unit,
     onPauseMusicPlayback: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val view = LocalView.current
     val activity = remember(context) { context.findActivity() }
@@ -520,10 +509,10 @@ fun VideoPlayerScreen(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to ObsidianBlack.copy(alpha = 0.85f),
+                            0.0f to Color.Black.copy(alpha = 0.85f),
                             0.35f to Color.Transparent,
                             0.65f to Color.Transparent,
-                            1.0f to ObsidianBlack.copy(alpha = 0.92f),
+                            1.0f to Color.Black.copy(alpha = 0.92f),
                         )
                     )
                     .then(
@@ -551,18 +540,20 @@ fun VideoPlayerScreen(
                         },
                         modifier = Modifier.testTag("video_player_back"),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = TextPrimary, modifier = Modifier.size(30.dp))
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = video.title,
                             style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = "${video.resolutionLabel} • ${video.folderName}",
                             style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.78f),
                             maxLines = 1,
                         )
                     }
@@ -570,20 +561,20 @@ fun VideoPlayerScreen(
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = "Favorite video",
-                            tint = if (isFavorite) VioletBright else TextPrimary,
+                            tint = if (isFavorite) cs.primary else Color.White,
                         )
                     }
                     IconButton(
                         onClick = { showTracksSheet = true },
                         modifier = Modifier.testTag("video_tracks_button"),
                     ) {
-                        Icon(Icons.Filled.Subtitles, contentDescription = "Subtitles and Audio", tint = TextPrimary)
+                        Icon(Icons.Filled.Subtitles, contentDescription = "Subtitles and Audio", tint = Color.White)
                     }
                     IconButton(
                         onClick = { showDisplayAudioSheet = true },
                         modifier = Modifier.testTag("video_brightness_volume_button"),
                     ) {
-                        Icon(Icons.Filled.BrightnessHigh, contentDescription = "Brightness and Volume", tint = TextPrimary)
+                        Icon(Icons.Filled.BrightnessHigh, contentDescription = "Brightness and Volume", tint = Color.White)
                     }
                 }
 
@@ -603,7 +594,7 @@ fun VideoPlayerScreen(
                         Icon(
                             Icons.Filled.SkipPrevious,
                             contentDescription = "Previous video",
-                            tint = if (hasPrev) TextPrimary else TextMuted.copy(alpha = 0.4f),
+                            tint = if (hasPrev) Color.White else Color.White.copy(alpha = 0.4f),
                             modifier = Modifier.size(32.dp),
                         )
                     }
@@ -616,7 +607,7 @@ fun VideoPlayerScreen(
                         },
                         modifier = Modifier.testTag("video_rewind_button"),
                     ) {
-                        Icon(Icons.Filled.Replay10, contentDescription = "Rewind 10 seconds", tint = TextPrimary, modifier = Modifier.size(32.dp))
+                        Icon(Icons.Filled.Replay10, contentDescription = "Rewind 10 seconds", tint = Color.White, modifier = Modifier.size(32.dp))
                     }
 
                     Surface(
@@ -624,18 +615,18 @@ fun VideoPlayerScreen(
                             if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                         },
                         shape = CircleShape,
-                        color = VioletPrimary,
+                        color = cs.primary,
                         shadowElevation = 12.dp,
                         modifier = Modifier
                             .size(66.dp)
-                            .border(1.5.dp, LavenderAccent.copy(alpha = 0.7f), CircleShape)
+                            .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
                             .testTag("video_play_pause_button"),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                 contentDescription = "Play or pause video",
-                                tint = TextPrimary,
+                                tint = cs.onPrimary,
                                 modifier = Modifier.size(36.dp),
                             )
                         }
@@ -649,7 +640,7 @@ fun VideoPlayerScreen(
                         },
                         modifier = Modifier.testTag("video_forward_button"),
                     ) {
-                        Icon(Icons.Filled.Forward10, contentDescription = "Forward 10 seconds", tint = TextPrimary, modifier = Modifier.size(32.dp))
+                        Icon(Icons.Filled.Forward10, contentDescription = "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(32.dp))
                     }
 
                     IconButton(
@@ -660,7 +651,7 @@ fun VideoPlayerScreen(
                         Icon(
                             Icons.Filled.SkipNext,
                             contentDescription = "Next video",
-                            tint = if (hasNext) TextPrimary else TextMuted.copy(alpha = 0.4f),
+                            tint = if (hasNext) Color.White else Color.White.copy(alpha = 0.4f),
                             modifier = Modifier.size(32.dp),
                         )
                     }
@@ -678,8 +669,8 @@ fun VideoPlayerScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(formatVideoDuration(displayPos), style = MaterialTheme.typography.labelMedium)
-                        Text(formatVideoDuration(totalDurationMs), style = MaterialTheme.typography.labelMedium.copy(color = TextSecondary))
+                        Text(formatVideoDuration(displayPos), style = MaterialTheme.typography.labelMedium, color = Color.White)
+                        Text(formatVideoDuration(totalDurationMs), style = MaterialTheme.typography.labelMedium.copy(color = Color.White.copy(alpha = 0.78f)))
                     }
 
                     Slider(
@@ -695,9 +686,9 @@ fun VideoPlayerScreen(
                         },
                         valueRange = 0f..totalDurationMs.toFloat().coerceAtLeast(1f),
                         colors = SliderDefaults.colors(
-                            thumbColor = TextPrimary,
-                            activeTrackColor = VioletBright,
-                            inactiveTrackColor = SurfacePill,
+                            thumbColor = Color.White,
+                            activeTrackColor = cs.primary,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.25f),
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -738,7 +729,7 @@ fun VideoPlayerScreen(
                                 Icon(
                                     Icons.Filled.ScreenRotation,
                                     contentDescription = "Toggle portrait and landscape",
-                                    tint = if (isLandscape) VioletBright else TextPrimary,
+                                    tint = if (isLandscape) cs.primary else Color.White,
                                 )
                             }
                             IconButton(
@@ -748,7 +739,7 @@ fun VideoPlayerScreen(
                                 Icon(
                                     if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
                                     contentDescription = "Toggle fullscreen",
-                                    tint = TextPrimary,
+                                    tint = Color.White,
                                 )
                             }
                         }
@@ -761,17 +752,17 @@ fun VideoPlayerScreen(
         resumedBannerText?.let { msg ->
             Surface(
                 shape = RoundedCornerShape(50),
-                color = SurfaceElevated.copy(alpha = 0.92f),
+                color = Color.Black.copy(alpha = 0.85f),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 68.dp)
-                    .border(0.75.dp, VioletBright.copy(alpha = 0.6f), RoundedCornerShape(50)),
+                    .border(0.75.dp, cs.primary.copy(alpha = 0.65f), RoundedCornerShape(50)),
             ) {
                 Row(
                     modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(msg, style = MaterialTheme.typography.labelMedium.copy(color = TextPrimary))
+                    Text(msg, style = MaterialTheme.typography.labelMedium.copy(color = Color.White))
                     TextButton(
                         onClick = {
                             exoPlayer.seekTo(0L)
@@ -779,7 +770,7 @@ fun VideoPlayerScreen(
                             resumedBannerText = null
                         },
                     ) {
-                        Text("Restart", color = LavenderAccent, fontWeight = FontWeight.Bold)
+                        Text("Restart", color = cs.secondary, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -790,14 +781,14 @@ fun VideoPlayerScreen(
         if (activeToast != null) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = ObsidianBlack.copy(alpha = 0.85f),
+                color = Color.Black.copy(alpha = 0.85f),
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .border(0.75.dp, VioletBright.copy(alpha = 0.7f), RoundedCornerShape(50)),
+                    .border(0.75.dp, cs.primary.copy(alpha = 0.7f), RoundedCornerShape(50)),
             ) {
                 Text(
                     text = activeToast,
-                    style = MaterialTheme.typography.titleSmall.copy(color = LavenderAccent),
+                    style = MaterialTheme.typography.titleSmall.copy(color = Color.White),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                 )
             }
@@ -809,8 +800,8 @@ fun VideoPlayerScreen(
         val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
         ModalBottomSheet(
             onDismissRequest = { showSpeedSheet = false },
-            containerColor = CharcoalBase,
-            contentColor = TextPrimary,
+            containerColor = cs.surfaceContainerLow,
+            contentColor = cs.onSurface,
         ) {
             Column(
                 modifier = Modifier
@@ -819,7 +810,7 @@ fun VideoPlayerScreen(
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Playback Speed", style = MaterialTheme.typography.titleLarge)
+                Text("Playback Speed", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -845,8 +836,8 @@ fun VideoPlayerScreen(
     if (showDisplayAudioSheet) {
         ModalBottomSheet(
             onDismissRequest = { showDisplayAudioSheet = false },
-            containerColor = CharcoalBase,
-            contentColor = TextPrimary,
+            containerColor = cs.surfaceContainerLow,
+            contentColor = cs.onSurface,
         ) {
             Column(
                 modifier = Modifier
@@ -855,9 +846,9 @@ fun VideoPlayerScreen(
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text("Brightness & Volume", style = MaterialTheme.typography.titleLarge)
+                Text("Brightness & Volume", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.BrightnessHigh, contentDescription = null, tint = LavenderAccent)
+                    Icon(Icons.Filled.BrightnessHigh, contentDescription = null, tint = cs.primary)
                     Spacer(modifier = Modifier.width(12.dp))
                     Slider(
                         value = brightnessFraction,
@@ -870,17 +861,17 @@ fun VideoPlayerScreen(
                             }
                         },
                         colors = SliderDefaults.colors(
-                            thumbColor = TextPrimary,
-                            activeTrackColor = VioletBright,
-                            inactiveTrackColor = SurfacePill,
+                            thumbColor = cs.primary,
+                            activeTrackColor = cs.primary,
+                            inactiveTrackColor = cs.outlineVariant,
                         ),
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("${(brightnessFraction * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                    Text("${(brightnessFraction * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = LavenderAccent)
+                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = cs.primary)
                     Spacer(modifier = Modifier.width(12.dp))
                     Slider(
                         value = volumeFraction,
@@ -893,14 +884,14 @@ fun VideoPlayerScreen(
                             )
                         },
                         colors = SliderDefaults.colors(
-                            thumbColor = TextPrimary,
-                            activeTrackColor = VioletBright,
-                            inactiveTrackColor = SurfacePill,
+                            thumbColor = cs.primary,
+                            activeTrackColor = cs.primary,
+                            inactiveTrackColor = cs.outlineVariant,
                         ),
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("${(volumeFraction * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                    Text("${(volumeFraction * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                 }
             }
         }
@@ -910,8 +901,8 @@ fun VideoPlayerScreen(
     if (showTracksSheet) {
         ModalBottomSheet(
             onDismissRequest = { showTracksSheet = false },
-            containerColor = CharcoalBase,
-            contentColor = TextPrimary,
+            containerColor = cs.surfaceContainerLow,
+            contentColor = cs.onSurface,
         ) {
             Column(
                 modifier = Modifier
@@ -925,21 +916,21 @@ fun VideoPlayerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Subtitles & Audio", style = MaterialTheme.typography.titleLarge)
+                    Text("Subtitles & Audio", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
                     TextButton(onClick = { subtitlePicker.launch(arrayOf("*/*")) }) {
-                        Text("+ Load .SRT / .VTT", color = LavenderAccent)
+                        Text("+ Load .SRT / .VTT", color = cs.primary)
                     }
                 }
 
-                Text("Subtitles", style = MaterialTheme.typography.titleSmall.copy(color = LavenderAccent))
+                Text("Subtitles", style = MaterialTheme.typography.titleSmall.copy(color = cs.primary))
                 if (subtitleOptions.isEmpty()) {
-                    Text("No embedded subtitle tracks in this video. Tap '+ Load .SRT / .VTT' to attach one.", style = MaterialTheme.typography.bodySmall)
+                    Text("No embedded subtitle tracks in this video. Tap '+ Load .SRT / .VTT' to attach one.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(SurfaceCard)
+                            .background(cs.surfaceVariant)
                             .clickable {
                                 exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                                     .buildUpon()
@@ -950,9 +941,9 @@ fun VideoPlayerScreen(
                             .padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Off", style = MaterialTheme.typography.bodyLarge)
+                        Text("Off", style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
                         if (subtitleOptions.none { it.isSelected }) {
-                            Icon(Icons.Filled.Check, contentDescription = null, tint = VioletBright)
+                            Icon(Icons.Filled.Check, contentDescription = null, tint = cs.primary)
                         }
                     }
                     subtitleOptions.forEach { opt ->
@@ -976,9 +967,9 @@ fun VideoPlayerScreen(
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("Audio Tracks", style = MaterialTheme.typography.titleSmall.copy(color = LavenderAccent))
+                Text("Audio Tracks", style = MaterialTheme.typography.titleSmall.copy(color = cs.primary))
                 if (audioTrackOptions.isEmpty()) {
-                    Text("Default Audio Stream", style = MaterialTheme.typography.bodySmall)
+                    Text("Default Audio Stream", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 } else {
                     audioTrackOptions.forEach { opt ->
                         TrackSelectRow(
@@ -1010,21 +1001,22 @@ private fun PlayerMiniChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = SurfaceElevated.copy(alpha = 0.85f),
+        color = Color.Black.copy(alpha = 0.72f),
         modifier = modifier
             .height(36.dp)
-            .border(0.75.dp, GlassStroke, RoundedCornerShape(50)),
+            .border(0.75.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(50)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = LavenderAccent, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = null, tint = cs.secondary, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium.copy(color = TextPrimary))
+            Text(label, style = MaterialTheme.typography.labelMedium.copy(color = Color.White))
         }
     }
 }
@@ -1036,19 +1028,20 @@ private fun TrackSelectRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) VioletPrimary.copy(alpha = 0.2f) else SurfaceCard)
-            .border(0.75.dp, if (selected) VioletBright else GlassStroke.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .background(if (selected) cs.primary.copy(alpha = 0.18f) else cs.surfaceVariant)
+            .border(0.75.dp, if (selected) cs.primary else cs.outline.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = if (selected) VioletBright else TextSecondary, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = if (selected) cs.primary else cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(12.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = VioletBright)
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, modifier = Modifier.weight(1f))
+        if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = cs.primary)
     }
 }

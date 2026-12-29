@@ -318,18 +318,18 @@ data class AppLanguage(
 ) {
     companion object {
         val ALL: List<AppLanguage> = listOf(
-            AppLanguage(tag = "ar", nativeName = "العربية", englishName = "Arabic", isRtl = true),
-            AppLanguage(tag = "in", nativeName = "Bahasa Indonesia", englishName = "Indonesian"),
-            AppLanguage(tag = "bn", nativeName = "বাংলা", englishName = "Bengali"),
-            AppLanguage(tag = "de", nativeName = "Deutsch", englishName = "German"),
+            AppLanguage(tag = "ar", nativeName = "العربية", englishName = "Arabic", isRtl = true, isFullTranslation = true),
+            AppLanguage(tag = "in", nativeName = "Bahasa Indonesia", englishName = "Indonesian", isFullTranslation = true),
+            AppLanguage(tag = "bn", nativeName = "বাংলা", englishName = "Bengali", isFullTranslation = true),
+            AppLanguage(tag = "de", nativeName = "Deutsch", englishName = "German", isFullTranslation = true),
             AppLanguage(tag = "en", nativeName = "English", englishName = "English", isFullTranslation = true),
-            AppLanguage(tag = "es", nativeName = "Español", englishName = "Spanish"),
-            AppLanguage(tag = "fr", nativeName = "Français", englishName = "French"),
-            AppLanguage(tag = "hi", nativeName = "हिन्दी", englishName = "Hindi"),
-            AppLanguage(tag = "it", nativeName = "Italiano", englishName = "Italian"),
-            AppLanguage(tag = "pt", nativeName = "Português", englishName = "Portuguese"),
-            AppLanguage(tag = "tr", nativeName = "Türkçe", englishName = "Turkish"),
-            AppLanguage(tag = "ur", nativeName = "اردو", englishName = "Urdu", isRtl = true),
+            AppLanguage(tag = "es", nativeName = "Español", englishName = "Spanish", isFullTranslation = true),
+            AppLanguage(tag = "fr", nativeName = "Français", englishName = "French", isFullTranslation = true),
+            AppLanguage(tag = "hi", nativeName = "हिन्दी", englishName = "Hindi", isFullTranslation = true),
+            AppLanguage(tag = "it", nativeName = "Italiano", englishName = "Italian", isFullTranslation = true),
+            AppLanguage(tag = "pt", nativeName = "Português", englishName = "Portuguese", isFullTranslation = true),
+            AppLanguage(tag = "tr", nativeName = "Türkçe", englishName = "Turkish", isFullTranslation = true),
+            AppLanguage(tag = "ur", nativeName = "اردو", englishName = "Urdu", isRtl = true, isFullTranslation = true),
         ).sortedBy { it.englishName.lowercase() }
 
         fun fromTag(tag: String): AppLanguage {

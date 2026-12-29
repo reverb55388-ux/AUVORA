@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,6 +112,11 @@ fun HiddenFilesScreen(
     var showUnhideAllConfirm by remember { mutableStateOf(false) }
     var showUnhideSelectedConfirm by remember { mutableStateOf(false) }
     var infoDialogItem by remember { mutableStateOf<HiddenItemInfo?>(null) }
+
+    BackHandler(enabled = multiSelectMode) {
+        multiSelectMode = false
+        selectedIds = emptySet()
+    }
 
     val filteredAudio = remember(hiddenTracks, audioCategory, searchQuery, sortOption) {
         val byCat = if (audioCategory == HiddenAudioCategory.ALL) {
@@ -337,7 +344,11 @@ fun HiddenFilesScreen(
                         },
                     ) {
                         Text(
-                            text = if (selectedIds.size == currentVisibleIds.size) "None" else "All",
+                            text = if (selectedIds.size == currentVisibleIds.size) {
+                                auvoraString(R.string.bulk_deselect_all)
+                            } else {
+                                auvoraString(R.string.bulk_select_all)
+                            },
                             style = MaterialTheme.typography.labelMedium.copy(color = cs.primary),
                         )
                     }
@@ -677,6 +688,7 @@ private fun SortChip(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HiddenMediaRow(
     title: String,
@@ -704,7 +716,10 @@ private fun HiddenMediaRow(
                 shape = RoundedCornerShape(14.dp),
             )
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onRowClick)
+            .combinedClickable(
+                onClick = onRowClick,
+                onLongClick = onEnterMultiSelect,
+            )
             .testTag(testTag),
     ) {
         Row(

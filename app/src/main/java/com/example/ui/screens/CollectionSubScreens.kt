@@ -45,15 +45,7 @@ import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraPrimaryPillButton
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SuccessMint
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfacePill
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
 
 @Composable
 fun DownloadsScreen(
@@ -65,6 +57,7 @@ fun DownloadsScreen(
     onEpisodeClick: (String) -> Unit,
     onPlayAllDownloads: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val downloadedTracks = state.tracks.filter { it.id in state.downloadedTrackIds }
     val downloadedEpisodes = state.podcastEpisodes.filter { it.id in state.downloadedEpisodeIds }
     val usedMb = downloadedTracks.size * 38 + downloadedEpisodes.size * 52
@@ -72,7 +65,7 @@ fun DownloadsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.14f, alpha = 0.22f)
             .testTag("downloads_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -83,18 +76,18 @@ fun DownloadsScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = SurfaceCard,
+                color = cs.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 6.dp)
-                    .border(0.75.dp, GlassStroke, RoundedCornerShape(18.dp)),
+                    .border(0.75.dp, cs.outline, RoundedCornerShape(18.dp)),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Offline Hi-Fi Storage", style = MaterialTheme.typography.titleSmall)
+                        Text("Offline Hi-Fi Storage", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                         Text("$usedMb MB / 4 GB", style = MaterialTheme.typography.labelMedium.copy(color = SuccessMint))
                     }
                     Spacer(modifier = Modifier.height(10.dp))
@@ -104,8 +97,8 @@ fun DownloadsScreen(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(50)),
-                        color = VioletBright,
-                        trackColor = SurfacePill,
+                        color = cs.primary,
+                        trackColor = cs.outlineVariant,
                     )
                     if (downloadedTracks.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(14.dp))
@@ -132,7 +125,7 @@ fun DownloadsScreen(
         } else {
             if (downloadedTracks.isNotEmpty()) {
                 item {
-                    Text("Downloaded Tracks", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                    Text("Downloaded Tracks", style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground), modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
                 }
                 items(downloadedTracks, key = { "dl_tr_${it.id}" }) { track ->
                     Row(
@@ -140,7 +133,7 @@ fun DownloadsScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 4.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(SurfaceCard)
+                            .background(cs.surfaceVariant)
                             .clickable { onTrackClick(track) }
                             .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -148,18 +141,18 @@ fun DownloadsScreen(
                         SonoraArtwork(track.artwork, track.title, cornerRadius = 10.dp, modifier = Modifier.size(46.dp))
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(track.title, style = MaterialTheme.typography.titleSmall)
-                            Text("${track.artistName} • ${formatDuration(track.durationSeconds)}", style = MaterialTheme.typography.bodySmall)
+                            Text(track.title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text("${track.artistName} • ${formatDuration(track.durationSeconds)}", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                         }
                         IconButton(onClick = { onRemoveDownloadTrack(track.id) }) {
-                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove download", tint = TextSecondary)
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove download", tint = cs.onSurfaceVariant)
                         }
                     }
                 }
             }
             if (downloadedEpisodes.isNotEmpty()) {
                 item {
-                    Text("Downloaded Episodes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                    Text("Downloaded Episodes", style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground), modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 }
                 items(downloadedEpisodes, key = { "dl_ep_${it.id}" }) { ep ->
                     Row(
@@ -167,7 +160,7 @@ fun DownloadsScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 4.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(SurfaceCard)
+                            .background(cs.surfaceVariant)
                             .clickable { onEpisodeClick(ep.id) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -175,8 +168,8 @@ fun DownloadsScreen(
                         SonoraArtwork(ep.artwork, ep.title, cornerRadius = 10.dp, modifier = Modifier.size(46.dp))
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(ep.title, style = MaterialTheme.typography.titleSmall)
-                            Text("${ep.showTitle} • ${ep.durationMinutes} min", style = MaterialTheme.typography.bodySmall)
+                            Text(ep.title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text("${ep.showTitle} • ${ep.durationMinutes} min", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                         }
                     }
                 }
@@ -195,13 +188,14 @@ fun FavoritesScreen(
     onTrackMoreClick: (Track) -> Unit,
     onAlbumClick: (String) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val favTracks = state.tracks.filter { it.id in state.favoriteTrackIds }
     val favAlbums = state.albums.filter { it.id in state.favoriteAlbumIds }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.14f, alpha = 0.24f)
             .testTag("favorites_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -232,7 +226,7 @@ fun FavoritesScreen(
 
         if (favAlbums.isNotEmpty()) {
             item {
-                Text("Favorite Albums", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+                Text("Favorite Albums", style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground), modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
             }
             items(favAlbums, key = { "fav_al_${it.id}" }) { album ->
                 TrendingAlbumRowCard(
@@ -265,10 +259,11 @@ fun HistoryScreen(
     onTrackClick: (Track) -> Unit,
     onTrackMoreClick: (Track) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.14f, alpha = 0.2f)
             .testTag("history_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
@@ -293,9 +288,9 @@ fun HistoryScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Recently Played", style = MaterialTheme.typography.titleMedium)
+                    Text("Recently Played", style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground))
                     TextButton(onClick = onClearHistory) {
-                        Text("Clear", color = LavenderAccent)
+                        Text("Clear", color = cs.primary)
                     }
                 }
             }
@@ -304,7 +299,7 @@ fun HistoryScreen(
                 item {
                     Text(
                         text = group,
-                        style = MaterialTheme.typography.labelMedium.copy(color = TextMuted),
+                        style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurfaceVariant),
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                     )
                 }

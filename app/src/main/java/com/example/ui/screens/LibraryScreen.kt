@@ -67,16 +67,7 @@ import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.sonoraRadialGlow
-import com.example.ui.theme.GlassStroke
-import com.example.ui.theme.LavenderAccent
-import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SuccessMint
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceElevated
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VioletBright
-import com.example.ui.theme.VioletPrimary
 
 @Composable
 fun LibraryScreen(
@@ -104,10 +95,11 @@ fun LibraryScreen(
     onOpenArtists: () -> Unit = {},
     moreMenuCallbacks: SonoraMoreMenuCallbacks? = null,
 ) {
+    val cs = MaterialTheme.colorScheme
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = state.settings.ambientGlowEnabled, centerFractionY = 0.14f, alpha = 0.2f)
             .testTag("library_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 16.dp),
@@ -194,12 +186,12 @@ fun LibraryScreen(
                     Surface(
                         onClick = onNewPlaylistClick,
                         shape = RoundedCornerShape(50),
-                        color = SurfaceElevated,
+                        color = cs.secondaryContainer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
                             .height(48.dp)
-                            .border(0.75.dp, GlassStroke, RoundedCornerShape(50))
+                            .border(0.75.dp, cs.outline, RoundedCornerShape(50))
                             .testTag("new_playlist_button"),
                     ) {
                         Row(
@@ -207,9 +199,9 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = cs.onSecondaryContainer, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("New Playlist", style = MaterialTheme.typography.titleSmall)
+                            Text("New Playlist", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSecondaryContainer))
                         }
                     }
                     Spacer(modifier = Modifier.height(14.dp))
@@ -249,11 +241,11 @@ fun LibraryScreen(
                 item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = SurfaceCard,
+                        color = cs.surfaceVariant,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 4.dp)
-                            .border(0.75.dp, GlassStroke, RoundedCornerShape(20.dp))
+                            .border(0.75.dp, cs.outline, RoundedCornerShape(20.dp))
                             .testTag("library_music_device_card"),
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -269,12 +261,12 @@ fun LibraryScreen(
                                     Icon(
                                         imageVector = Icons.Filled.MusicNote,
                                         contentDescription = null,
-                                        tint = LavenderAccent,
+                                        tint = cs.primary,
                                         modifier = Modifier.size(22.dp),
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
-                                        Text("Local Device Music", style = MaterialTheme.typography.titleSmall)
+                                        Text("Local Device Music", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                                         Text(
                                             text = when {
                                                 state.audioPermissionStatus == AudioPermissionStatus.GRANTED && state.localAudioCount > 0 ->
@@ -284,7 +276,7 @@ fun LibraryScreen(
                                                 else ->
                                                     "Audio permission is turned off"
                                             },
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                                         )
                                     }
                                 }
@@ -295,7 +287,7 @@ fun LibraryScreen(
                                     Icon(
                                         imageVector = Icons.Filled.Refresh,
                                         contentDescription = "Refresh local audio",
-                                        tint = LavenderAccent,
+                                        tint = cs.primary,
                                     )
                                 }
                             }
@@ -304,7 +296,10 @@ fun LibraryScreen(
                                 Button(
                                     onClick = onOpenPermissionSettings,
                                     shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = cs.primary,
+                                        contentColor = cs.onPrimary,
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("library_music_open_settings_button"),
@@ -493,7 +488,7 @@ fun LibraryScreen(
                                 )
                             }
                             IconButton(onClick = { onPlayLocalVideo(video, videoState.videos) }) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = "Play video", tint = LavenderAccent)
+                                Icon(Icons.Filled.PlayArrow, contentDescription = "Play video", tint = cs.primary)
                             }
                         }
                     }
@@ -578,6 +573,7 @@ private fun LibraryMediaRow(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -598,7 +594,7 @@ private fun LibraryMediaRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -608,7 +604,7 @@ private fun LibraryMediaRow(
                     Icon(
                         imageVector = badgeIcon,
                         contentDescription = null,
-                        tint = if (badgeIcon == Icons.Filled.Favorite) VioletBright else SuccessMint,
+                        tint = if (badgeIcon == Icons.Filled.Favorite) cs.primary else SuccessMint,
                         modifier = Modifier.size(15.dp),
                     )
                 }
@@ -616,7 +612,7 @@ private fun LibraryMediaRow(
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -625,7 +621,7 @@ private fun LibraryMediaRow(
             Icon(
                 imageVector = Icons.Filled.MoreHoriz,
                 contentDescription = stringResource(R.string.cd_more_options),
-                tint = TextSecondary,
+                tint = cs.onSurfaceVariant,
             )
         }
     }
@@ -638,14 +634,15 @@ private fun LibrarySectionShortcut(
     actionText: String,
     onClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
+        color = cs.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 6.dp)
-            .border(0.75.dp, GlassStroke, RoundedCornerShape(18.dp)),
+            .border(0.75.dp, cs.outline, RoundedCornerShape(18.dp)),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -653,12 +650,12 @@ private fun LibrarySectionShortcut(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall)
+                Text(title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
             }
             Text(
                 text = actionText,
-                style = MaterialTheme.typography.labelMedium.copy(color = LavenderAccent, fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelMedium.copy(color = cs.primary, fontWeight = FontWeight.SemiBold),
             )
         }
     }
