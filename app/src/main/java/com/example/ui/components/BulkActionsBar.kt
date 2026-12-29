@@ -309,3 +309,77 @@ fun DeleteMediaConfirmDialog(
         },
     )
 }
+
+@Composable
+fun DeleteSingleMediaConfirmDialog(
+    title: String,
+    fileInfo: String,
+    mediaTypeLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = cs.surfaceContainerHigh,
+        titleContentColor = cs.onSurface,
+        textContentColor = cs.onSurfaceVariant,
+        shape = RoundedCornerShape(22.dp),
+        title = {
+            Text(
+                text = "Delete $mediaTypeLabel?",
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "\"$title\"",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (fileInfo.isNotBlank()) {
+                    Text(
+                        text = fileInfo,
+                        style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                    )
+                }
+                Text(
+                    text = "This will ask Android to permanently delete the file from device storage. It is separate from Hide in AUVORA and cannot be undone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("delete_single_confirm_cancel"),
+            ) {
+                Text(auvoraString(R.string.action_cancel), color = cs.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFDC2626),
+                    contentColor = Color.White,
+                ),
+                modifier = Modifier.testTag("delete_single_confirm_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.DeleteOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(auvoraString(R.string.bulk_delete))
+            }
+        },
+    )
+}
+

@@ -27,6 +27,7 @@ data class PersistedVideoPrefs(
     val favoriteUris: Set<String> = emptySet(),
     val hiddenUris: Set<String> = emptySet(),
     val pickedUris: Set<String> = emptySet(),
+    val pinnedUris: Set<String> = emptySet(),
     val positionsMs: Map<String, Long> = emptyMap(),
     val history: List<VideoHistoryEntry> = emptyList(),
     val playbackSpeed: Float = 1.0f,
@@ -40,6 +41,7 @@ class VideoPreferencesStore(context: Context) {
         val FAVORITES = stringSetPreferencesKey("favorite_video_uris")
         val HIDDEN = stringSetPreferencesKey("hidden_video_uris")
         val PICKED = stringSetPreferencesKey("picked_video_uris")
+        val PINNED = stringSetPreferencesKey("pinned_home_video_uris")
         val POSITIONS = stringSetPreferencesKey("video_positions_ms")
         val HISTORY = stringSetPreferencesKey("video_history")
         val PLAYBACK_SPEED = floatPreferencesKey("video_playback_speed")
@@ -74,6 +76,7 @@ class VideoPreferencesStore(context: Context) {
             favoriteUris = prefs[Keys.FAVORITES] ?: emptySet(),
             hiddenUris = prefs[Keys.HIDDEN] ?: emptySet(),
             pickedUris = prefs[Keys.PICKED] ?: emptySet(),
+            pinnedUris = prefs[Keys.PINNED] ?: emptySet(),
             positionsMs = posMap,
             history = historyList,
             playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
@@ -165,6 +168,21 @@ class VideoPreferencesStore(context: Context) {
     suspend fun savePlaybackSpeed(speed: Float) {
         dataStore.edit { prefs ->
             prefs[Keys.PLAYBACK_SPEED] = speed
+        }
+    }
+
+    suspend fun setPinned(uriString: String, pinned: Boolean) {
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.PINNED] ?: emptySet()
+            prefs[Keys.PINNED] = if (pinned) current + uriString else current - uriString
+        }
+    }
+
+    suspend fun unpinAll(uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.PINNED] ?: emptySet()
+            prefs[Keys.PINNED] = current - uris.toSet()
         }
     }
 }

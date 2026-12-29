@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.MainActivity
 import com.example.model.LibraryTab
 import com.example.model.LocalVideo
 import com.example.state.DualEarbudViewModel
@@ -107,14 +109,20 @@ import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.ThemeScreen
+import com.example.ui.screens.VideoEditorScreen
 import com.example.ui.screens.VideoLibraryScreen
 import com.example.ui.screens.VideoPlayerScreen
+import com.example.ui.screens.VideoToAudioSheet
 import com.example.ui.theme.AuvoraIsDark
 import com.example.ui.theme.AuvoraTheme
 import com.example.ui.theme.auvoraString
 import com.example.util.MediaActionsHelper
 import com.example.util.MediaPermissions
 import com.example.util.TagWriteResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 object SonoraRoutes {
     const val HOME = "home"
@@ -143,6 +151,7 @@ object SonoraRoutes {
     const val DUAL_EARBUD = "dual_earbud"
     const val EDIT_AUDIO_TAGS = "edit_audio_tags/{trackId}"
     const val EDIT_VIDEO_TAGS = "edit_video_tags"
+    const val VIDEO_EDITOR = "video_editor"
     const val PLAYER = "player"
     const val VIDEOS = "videos"
     const val VIDEO_PLAYER = "video_player"
@@ -248,13 +257,24 @@ fun SonoraApp(
         currentRoute == SonoraRoutes.VIDEO_PLAYER ||
         currentRoute == SonoraRoutes.DUAL_EARBUD ||
         currentRoute == SonoraRoutes.EDIT_AUDIO_TAGS ||
-        currentRoute == SonoraRoutes.EDIT_VIDEO_TAGS
+        currentRoute == SonoraRoutes.EDIT_VIDEO_TAGS ||
+        currentRoute == SonoraRoutes.VIDEO_EDITOR
+
+    val appScope = rememberCoroutineScope()
+    val pipFlow = remember(context) { (context as? MainActivity)?.isInPipMode ?: MutableStateFlow(false) }
+    val isInPipMode by pipFlow.collectAsStateWithLifecycle()
 
     var showSortDialog by remember { mutableStateOf(false) }
     var showFilterDialog by remember { mutableStateOf(false) }
     var showBatchPlaylistDialog by remember { mutableStateOf(false) }
     var showVideoBatchPlaylistDialog by remember { mutableStateOf(false) }
     var videoForEditTags by remember { mutableStateOf<LocalVideo?>(null) }
+    var videoForEditor by remember { mutableStateOf<LocalVideo?>(null) }
+    var videoForToAudio by remember { mutableStateOf<LocalVideo?>(null) }
+
+    var isSavingTags by remember { mutableStateOf(false) }
+    var tagSaveError by remember { mutableStateOf<String?>(null) }
+    var activeTagSaveJob by remember { mutableStateOf<Job?>(null) }
 
     var pendingDeleteIsVideo by remember { mutableStateOf(false) }
     var pendingDeleteUris by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -306,42 +326,48 @@ fun SonoraApp(
             val a = pendingAudio[3]
             val alb = pendingAudio[4]
             val cov = pendingAudio.getOrNull(5)?.ifEmpty { null }
-            val retryResult = MediaActionsHelper.attemptAudioTagUpdate(
-                context = context,
-                uriString = uriStr,
-                title = t,
-                artist = a,
-                album = alb,
-                coverUriString = cov,
-            )
-            val note = when (retryResult) {
-                is TagWriteResult.UpdatedInMediaStore -> "Tags updated in device & AUVORA"
-                is TagWriteResult.NeedsPermission -> "Saved inside AUVORA"
-                is TagWriteResult.SavedAppSideOnly -> retryResult.reason
+            appScope.launch {
+                val retryResult = MediaActionsHelper.attemptAudioTagUpdateAsync(
+                    context = context,
+                    uriString = uriStr,
+                    title = t,
+                    artist = a,
+                    album = alb,
+                    coverUriString = cov,
+                )
+                val note = when (retryResult) {
+                    is TagWriteResult.UpdatedInMediaStore -> "Embedded tags & MediaStore updated"
+                    is TagWriteResult.UpdatedMediaStoreOnly -> retryResult.reason
+                    is TagWriteResult.NeedsPermission -> "Saved inside AUVORA"
+                    is TagWriteResult.SavedAppSideOnly -> retryResult.reason
+                }
+                viewModel.applyAudioTagOverride(
+                    trackId = trackId,
+                    title = t,
+                    artist = a,
+                    album = alb,
+                    coverUriString = cov,
+                    statusNote = note,
+                )
+                viewModel.refreshAudioLibrary()
             }
-            viewModel.applyAudioTagOverride(
-                trackId = trackId,
-                title = t,
-                artist = a,
-                album = alb,
-                coverUriString = cov,
-                statusNote = note,
-            )
-            viewModel.refreshAudioLibrary()
         } else if (result.resultCode == Activity.RESULT_OK && pendingVideo != null) {
             val (vUri, vTitle) = pendingVideo
-            val retryResult = MediaActionsHelper.attemptVideoTitleUpdate(
-                context = context,
-                uriString = vUri,
-                title = vTitle,
-            )
-            val note = when (retryResult) {
-                is TagWriteResult.UpdatedInMediaStore -> "Video title updated in device & AUVORA"
-                is TagWriteResult.NeedsPermission -> "Title saved inside AUVORA"
-                is TagWriteResult.SavedAppSideOnly -> retryResult.reason
+            appScope.launch {
+                val retryResult = MediaActionsHelper.attemptVideoTitleUpdateAsync(
+                    context = context,
+                    uriString = vUri,
+                    title = vTitle,
+                )
+                val note = when (retryResult) {
+                    is TagWriteResult.UpdatedInMediaStore -> "Video title updated in MediaStore & AUVORA"
+                    is TagWriteResult.UpdatedMediaStoreOnly -> retryResult.reason
+                    is TagWriteResult.NeedsPermission -> "Title saved inside AUVORA"
+                    is TagWriteResult.SavedAppSideOnly -> retryResult.reason
+                }
+                videoViewModel.applyVideoTitleOverride(vUri, vTitle, note)
+                videoViewModel.refreshLibrary()
             }
-            videoViewModel.applyVideoTitleOverride(vUri, vTitle, note)
-            videoViewModel.refreshLibrary()
         } else if (result.resultCode == Activity.RESULT_OK) {
             viewModel.showBanner("Permission granted — saved inside AUVORA")
         } else {
@@ -491,6 +517,19 @@ fun SonoraApp(
                             onRefreshMedia = refreshAllMedia,
                             onOpenPermissionSettings = openPermissionSettings,
                             moreMenuCallbacks = moreMenuCallbacks,
+                            pinnedVideos = videoState.pinnedVideos,
+                            continueWatchingVideos = videoState.continueWatching,
+                            recentVideos = videoState.videos.sortedByDescending { it.dateAddedSeconds },
+                            favoriteVideos = videoState.favoriteVideos,
+                            videoPositionsMs = videoState.playbackPositionsMs,
+                            loadVideoThumbnail = videoViewModel::loadThumbnail,
+                            onPlayVideo = { video, list ->
+                                videoViewModel.prepareVideoPlayback(video, list)
+                                navController.navigate(SonoraRoutes.VIDEO_PLAYER)
+                            },
+                            onUnpinVideo = { video ->
+                                videoViewModel.removePinnedFromHome(video.uriString)
+                            },
                         )
                     }
 
@@ -564,6 +603,22 @@ fun SonoraApp(
                             onEditVideoTags = { video ->
                                 videoForEditTags = video
                                 navController.navigate(SonoraRoutes.EDIT_VIDEO_TAGS)
+                            },
+                            onEditVideo = { video ->
+                                videoForEditor = video
+                                navController.navigate(SonoraRoutes.VIDEO_EDITOR)
+                            },
+                            onVideoToAudio = { video ->
+                                videoForToAudio = video
+                            },
+                            onPlayVideoAsAudio = { video ->
+                                viewModel.playVideoAsAudio(video)
+                            },
+                            onTogglePinToHome = { video ->
+                                videoViewModel.togglePinToHome(video.uriString)
+                            },
+                            onDeleteVideo = { video ->
+                                requestMediaDeletion(isVideo = true, uriStrings = listOf(video.uriString))
                             },
                             mediaViewStyle = state.settings.mediaViewStyle,
                         )
@@ -934,6 +989,10 @@ fun SonoraApp(
                             onSelectPlaylist = { side, pl ->
                                 dualViewModel.playPlaylistOnSide(side, pl, state.tracks, onPauseSinglePlayer = viewModel::pauseIfPlaying)
                             },
+                            onRunLeftTest = dualViewModel::runLeftChannelTest,
+                            onRunRightTest = dualViewModel::runRightChannelTest,
+                            onRunSeparationTest = dualViewModel::runSeparationTest,
+                            onSetDeviceInfoDialogVisible = dualViewModel::setDeviceInfoDialogVisible,
                         )
                     }
 
@@ -950,45 +1009,77 @@ fun SonoraApp(
                             EditTagsScreen(
                                 audioTrack = track,
                                 bottomPadding = 0.dp,
-                                onBackClick = { navController.popBackStack() },
+                                isSaving = isSavingTags,
+                                saveErrorMessage = tagSaveError,
+                                onCancelSave = {
+                                    activeTagSaveJob?.cancel()
+                                    activeTagSaveJob = null
+                                    isSavingTags = false
+                                    tagSaveError = "Save canceled — no changes written."
+                                },
+                                onBackClick = {
+                                    if (!isSavingTags) {
+                                        tagSaveError = null
+                                        navController.popBackStack()
+                                    }
+                                },
                                 onCopyCoverImage = viewModel::copyCustomCover,
                                 onSaveAudioTags = { newTitle, newArtist, newAlbum, coverUri ->
-                                    val result = MediaActionsHelper.attemptAudioTagUpdate(
-                                        context = context,
-                                        uriString = track.mediaUriString,
-                                        title = newTitle,
-                                        artist = newArtist,
-                                        album = newAlbum,
-                                        coverUriString = coverUri,
-                                    )
-                                    val note = when (result) {
-                                        is TagWriteResult.UpdatedInMediaStore -> {
-                                            viewModel.refreshAudioLibrary()
-                                            "Tags updated in device & AUVORA"
-                                        }
-                                        is TagWriteResult.NeedsPermission -> {
-                                            pendingTagWriteAudio = listOf(
-                                                track.id,
-                                                track.mediaUriString.orEmpty(),
-                                                newTitle,
-                                                newArtist,
-                                                newAlbum,
-                                                coverUri.orEmpty(),
+                                    if (isSavingTags) return@EditTagsScreen
+                                    tagSaveError = null
+                                    isSavingTags = true
+                                    activeTagSaveJob = appScope.launch {
+                                        try {
+                                            val result = MediaActionsHelper.attemptAudioTagUpdateAsync(
+                                                context = context,
+                                                uriString = track.mediaUriString,
+                                                title = newTitle,
+                                                artist = newArtist,
+                                                album = newAlbum,
+                                                coverUriString = coverUri,
                                             )
-                                            writeConsentLauncher.launch(IntentSenderRequest.Builder(result.intentSender).build())
-                                            "Saved in AUVORA — confirm prompt to write device tags"
+                                            val note = when (result) {
+                                                is TagWriteResult.UpdatedInMediaStore -> {
+                                                    viewModel.refreshAudioLibrary()
+                                                    "Embedded tags & MediaStore updated"
+                                                }
+                                                is TagWriteResult.UpdatedMediaStoreOnly -> {
+                                                    viewModel.refreshAudioLibrary()
+                                                    result.reason
+                                                }
+                                                is TagWriteResult.NeedsPermission -> {
+                                                    pendingTagWriteAudio = listOf(
+                                                        track.id,
+                                                        track.mediaUriString.orEmpty(),
+                                                        newTitle,
+                                                        newArtist,
+                                                        newAlbum,
+                                                        coverUri.orEmpty(),
+                                                    )
+                                                    writeConsentLauncher.launch(IntentSenderRequest.Builder(result.intentSender).build())
+                                                    "Saved in AUVORA — confirm prompt to write device tags"
+                                                }
+                                                is TagWriteResult.SavedAppSideOnly -> result.reason
+                                            }
+                                            viewModel.applyAudioTagOverride(
+                                                trackId = track.id,
+                                                title = newTitle,
+                                                artist = newArtist,
+                                                album = newAlbum,
+                                                coverUriString = coverUri,
+                                                statusNote = note,
+                                            )
+                                            navController.popBackStack()
+                                        } catch (ce: CancellationException) {
+                                            throw ce
+                                        } catch (t: Throwable) {
+                                            tagSaveError = t.message?.takeIf { it.isNotBlank() }
+                                                ?: "Failed to save tags. Original file was not altered."
+                                        } finally {
+                                            isSavingTags = false
+                                            activeTagSaveJob = null
                                         }
-                                        is TagWriteResult.SavedAppSideOnly -> result.reason
                                     }
-                                    viewModel.applyAudioTagOverride(
-                                        trackId = track.id,
-                                        title = newTitle,
-                                        artist = newArtist,
-                                        album = newAlbum,
-                                        coverUriString = coverUri,
-                                        statusNote = note,
-                                    )
-                                    navController.popBackStack()
                                 },
                                 onShowMessage = viewModel::showBanner,
                             )
@@ -1003,29 +1094,99 @@ fun SonoraApp(
                             EditTagsScreen(
                                 video = video,
                                 bottomPadding = 0.dp,
-                                onBackClick = { navController.popBackStack() },
-                                onSaveVideoTitle = { newTitle ->
-                                    val result = MediaActionsHelper.attemptVideoTitleUpdate(
-                                        context = context,
-                                        uriString = video.uriString,
-                                        title = newTitle,
-                                    )
-                                    val note = when (result) {
-                                        is TagWriteResult.UpdatedInMediaStore -> {
-                                            videoViewModel.refreshLibrary()
-                                            "Video title updated in device & AUVORA"
-                                        }
-                                        is TagWriteResult.NeedsPermission -> {
-                                            pendingTagWriteVideo = video.uriString to newTitle
-                                            writeConsentLauncher.launch(IntentSenderRequest.Builder(result.intentSender).build())
-                                            "Title saved in AUVORA — confirm prompt to write device tag"
-                                        }
-                                        is TagWriteResult.SavedAppSideOnly -> result.reason
+                                isSaving = isSavingTags,
+                                saveErrorMessage = tagSaveError,
+                                onCancelSave = {
+                                    activeTagSaveJob?.cancel()
+                                    activeTagSaveJob = null
+                                    isSavingTags = false
+                                    tagSaveError = "Save canceled — no changes written."
+                                },
+                                onBackClick = {
+                                    if (!isSavingTags) {
+                                        tagSaveError = null
+                                        navController.popBackStack()
                                     }
-                                    videoViewModel.applyVideoTitleOverride(video.uriString, newTitle, note)
-                                    navController.popBackStack()
+                                },
+                                onSaveVideoTitle = { newTitle ->
+                                    if (isSavingTags) return@EditTagsScreen
+                                    tagSaveError = null
+                                    isSavingTags = true
+                                    activeTagSaveJob = appScope.launch {
+                                        try {
+                                            val result = MediaActionsHelper.attemptVideoTitleUpdateAsync(
+                                                context = context,
+                                                uriString = video.uriString,
+                                                title = newTitle,
+                                            )
+                                            val note = when (result) {
+                                                is TagWriteResult.UpdatedInMediaStore -> {
+                                                    videoViewModel.refreshLibrary()
+                                                    "Video title updated in MediaStore & AUVORA"
+                                                }
+                                                is TagWriteResult.UpdatedMediaStoreOnly -> {
+                                                    videoViewModel.refreshLibrary()
+                                                    result.reason
+                                                }
+                                                is TagWriteResult.NeedsPermission -> {
+                                                    pendingTagWriteVideo = video.uriString to newTitle
+                                                    writeConsentLauncher.launch(IntentSenderRequest.Builder(result.intentSender).build())
+                                                    "Title saved in AUVORA — confirm prompt to write device tag"
+                                                }
+                                                is TagWriteResult.SavedAppSideOnly -> result.reason
+                                            }
+                                            videoViewModel.applyVideoTitleOverride(video.uriString, newTitle, note)
+                                            navController.popBackStack()
+                                        } catch (ce: CancellationException) {
+                                            throw ce
+                                        } catch (t: Throwable) {
+                                            tagSaveError = t.message?.takeIf { it.isNotBlank() }
+                                                ?: "Failed to save video title."
+                                        } finally {
+                                            isSavingTags = false
+                                            activeTagSaveJob = null
+                                        }
+                                    }
                                 },
                                 onShowMessage = viewModel::showBanner,
+                            )
+                        }
+                    }
+
+                    composable(SonoraRoutes.VIDEO_EDITOR) {
+                        val video = videoForEditor
+                        if (video == null) {
+                            LaunchedEffect(Unit) { navController.popBackStack() }
+                        } else {
+                            VideoEditorScreen(
+                                video = video,
+                                bottomPadding = 0.dp,
+                                loadThumbnail = videoViewModel::loadThumbnail,
+                                onCopyThumbnail = videoViewModel::copyCustomThumbnail,
+                                onSaveDetails = { newTitle, newDesc, customThumb ->
+                                    videoViewModel.applyVideoMetadataOverride(
+                                        uriString = video.uriString,
+                                        title = newTitle,
+                                        description = newDesc,
+                                        customThumbnailUri = customThumb,
+                                        statusNote = "Video details saved in AUVORA",
+                                    )
+                                    appScope.launch {
+                                        val res = MediaActionsHelper.attemptVideoTitleUpdateAsync(
+                                            context = context,
+                                            uriString = video.uriString,
+                                            title = newTitle,
+                                        )
+                                        if (res is TagWriteResult.UpdatedInMediaStore || res is TagWriteResult.UpdatedMediaStoreOnly) {
+                                            videoViewModel.refreshLibrary()
+                                        }
+                                    }
+                                },
+                                onExportComplete = { success ->
+                                    videoViewModel.refreshLibrary()
+                                    viewModel.showBanner("Exported ${success.outputName} to ${success.outputFolderLabel}")
+                                },
+                                onBackClick = { navController.popBackStack() },
                             )
                         }
                     }
@@ -1188,6 +1349,22 @@ fun SonoraApp(
                                 videoForEditTags = video
                                 navController.navigate(SonoraRoutes.EDIT_VIDEO_TAGS)
                             },
+                            onEditVideo = { video ->
+                                videoForEditor = video
+                                navController.navigate(SonoraRoutes.VIDEO_EDITOR)
+                            },
+                            onVideoToAudio = { video ->
+                                videoForToAudio = video
+                            },
+                            onPlayVideoAsAudio = { video ->
+                                viewModel.playVideoAsAudio(video)
+                            },
+                            onTogglePinToHome = { video ->
+                                videoViewModel.togglePinToHome(video.uriString)
+                            },
+                            onDeleteVideo = { video ->
+                                requestMediaDeletion(isVideo = true, uriStrings = listOf(video.uriString))
+                            },
                             mediaViewStyle = state.settings.mediaViewStyle,
                         )
                     }
@@ -1204,6 +1381,7 @@ fun SonoraApp(
                                 savedPositionMs = videoState.playbackPositionsMs[activeVideo.uriString] ?: 0L,
                                 initialSpeed = videoState.preferredSpeed,
                                 isFavorite = activeVideo.uriString in videoState.favoriteUris,
+                                isInPipMode = isInPipMode,
                                 onBackClick = { navController.popBackStack() },
                                 onSelectVideo = { nextVideo ->
                                     videoViewModel.prepareVideoPlayback(nextVideo, playlistVideos)
@@ -1212,6 +1390,10 @@ fun SonoraApp(
                                 onSavePosition = videoViewModel::savePlaybackPosition,
                                 onSaveSpeed = videoViewModel::savePreferredSpeed,
                                 onPauseMusicPlayback = viewModel::pauseIfPlaying,
+                                onPlayAsAudio = { v ->
+                                    viewModel.playVideoAsAudio(v)
+                                    navController.popBackStack()
+                                },
                             )
                         } else {
                             LaunchedEffect(Unit) {
@@ -1311,6 +1493,14 @@ fun SonoraApp(
                     navController.navigate(SonoraRoutes.editAudioTags(track.id))
                 },
                 onHideTrack = { viewModel.hideTrack(track) },
+                onDeleteTrack = {
+                    val uri = track.mediaUriString
+                    if (uri.isNullOrBlank()) {
+                        viewModel.showBanner("This audio file cannot be deleted from device")
+                    } else {
+                        requestMediaDeletion(isVideo = false, uriStrings = listOf(uri))
+                    }
+                },
             )
         }
 
@@ -1428,6 +1618,17 @@ fun SonoraApp(
                 onDismiss = { showVideoBatchPlaylistDialog = false },
                 itemLabelSingular = "video",
                 itemLabelPlural = "videos",
+            )
+        }
+
+        videoForToAudio?.let { targetVideo ->
+            VideoToAudioSheet(
+                video = targetVideo,
+                onDismiss = { videoForToAudio = null },
+                onExportSuccess = { res ->
+                    viewModel.refreshAudioLibrary()
+                    viewModel.showBanner("Saved ${res.outputName} to ${res.outputFolderLabel}")
+                },
             )
         }
     }

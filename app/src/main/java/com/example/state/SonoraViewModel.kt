@@ -39,6 +39,7 @@ import com.example.model.HiddenArtist
 import com.example.model.LibraryTab
 import com.example.model.ListeningHistoryEntry
 import com.example.model.LiveStation
+import com.example.model.LocalVideo
 import com.example.model.MediaKind
 import com.example.model.MediaViewStyle
 import com.example.model.MusicCategory
@@ -843,6 +844,42 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             libraryRepository.recordHistory(track.id, MediaEntityType.TRACK)
         }
         playViaMediaControllerOrTicker(track = track, queue = updatedQueue, startPositionSec = 0)
+    }
+
+    /**
+     * Plays a local video's audio stream through the existing AuvoraPlaybackService / MediaController.
+     * Supports background playback, lock-screen controls, and notification controls without duplicating services.
+     */
+    fun playVideoAsAudio(video: LocalVideo) {
+        val durationSec = (video.durationMs / 1000L).toInt().coerceAtLeast(1)
+        val audioTrack = Track(
+            id = "video_audio_${video.uriString.hashCode()}",
+            title = video.title,
+            artistId = "video_folder_${video.folderName.hashCode()}",
+            artistName = video.folderName.ifBlank { "Local Video" },
+            albumId = "video_audio_album",
+            albumTitle = "Video Audio",
+            trackNumber = 1,
+            durationSeconds = durationSec,
+            artwork = ArtworkRef(
+                drawableRes = null,
+                preset = ArtworkPreset.AURORA_WAVE,
+                accentHex = 0xFF8B35FF,
+                artworkUriString = video.customThumbnailUriString,
+                fallbackType = ArtworkFallbackType.VIDEO,
+            ),
+            genre = "Video Audio",
+            bitrateLabel = video.formatBadge,
+            kind = MediaKind.TRACK,
+            mediaUriString = video.uriString,
+            isLocalFile = true,
+            displayName = video.displayName,
+            relativePath = video.relativePath,
+            sizeBytes = video.sizeBytes,
+            dateAddedSeconds = video.dateAddedSeconds,
+        )
+        playTrack(audioTrack, listOf(audioTrack))
+        showBanner("Playing audio: ${video.title}")
     }
 
     fun playAlbum(albumId: String, shuffled: Boolean = false) {

@@ -1,12 +1,16 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
+import android.util.Rational
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,6 +26,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -47,8 +53,14 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.SkipNext
@@ -71,7 +83,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,6 +115,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.model.LocalVideo
+import com.example.model.VideoBrightnessMode
+import com.example.model.VideoLoopMode
 import com.example.model.VideoResizeMode
 import com.example.model.VideoTrackOption
 import com.example.model.formatVideoDuration
@@ -119,7 +132,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 @OptIn(UnstableApi::class)
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun VideoPlayerScreen(
     video: LocalVideo,
@@ -127,12 +140,14 @@ fun VideoPlayerScreen(
     savedPositionMs: Long,
     initialSpeed: Float,
     isFavorite: Boolean,
+    isInPipMode: Boolean = false,
     onBackClick: () -> Unit,
     onSelectVideo: (LocalVideo) -> Unit,
     onToggleFavorite: () -> Unit,
     onSavePosition: (uriString: String, positionMs: Long, durationMs: Long) -> Unit,
     onSaveSpeed: (Float) -> Unit,
     onPauseMusicPlayback: () -> Unit,
+    onPlayAsAudio: (LocalVideo) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -145,7 +160,9 @@ fun VideoPlayerScreen(
     var isFullscreen by remember { mutableStateOf(true) }
     var isLandscape by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
+    var isControlsLocked by remember { mutableStateOf(false) }
     var resizeMode by remember { mutableStateOf(VideoResizeMode.FIT) }
+    var loopMode by remember { mutableStateOf(VideoLoopMode.OFF) }
     var playbackSpeed by remember { mutableFloatStateOf(initialSpeed) }
 
     var isPlaying by remember { mutableStateOf(true) }
@@ -176,9 +193,10 @@ fun VideoPlayerScreen(
         val currentVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: (maxVolume / 2)
         mutableFloatStateOf((currentVol.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f))
     }
+    var brightnessMode by remember { mutableStateOf(VideoBrightnessMode.AUTO) }
     var brightnessFraction by remember {
         val currentAttr = activity?.window?.attributes?.screenBrightness ?: -1f
-        mutableFloatStateOf(if (currentAttr in 0f..1f) currentAttr else 0.65f)
+        mutableFloatStateOf(if (currentAttr in 0f..1f) currentAttr else 0.72f)
     }
     var hudLabel by remember { mutableStateOf<String?>(null) }
     var doubleTapHint by remember { mutableStateOf<String?>(null) }
@@ -279,9 +297,24 @@ fun VideoPlayerScreen(
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     onSavePosition(video.uriString, 0L, totalDurationMs)
-                    val idx = playlist.indexOfFirst { it.uriString == video.uriString }
-                    if (idx in 0 until playlist.lastIndex) {
-                        onSelectVideo(playlist[idx + 1])
+                    when (loopMode) {
+                        VideoLoopMode.LOOP_ONE -> {
+                            exoPlayer.seekTo(0L)
+                            exoPlayer.playWhenReady = true
+                        }
+                        VideoLoopMode.REPEAT_ALL -> {
+                            val idx = playlist.indexOfFirst { it.uriString == video.uriString }
+                            if (playlist.isNotEmpty()) {
+                                val nextIdx = if (idx in 0 until playlist.lastIndex) idx + 1 else 0
+                                onSelectVideo(playlist[nextIdx])
+                            }
+                        }
+                        VideoLoopMode.OFF -> {
+                            val idx = playlist.indexOfFirst { it.uriString == video.uriString }
+                            if (idx in 0 until playlist.lastIndex) {
+                                onSelectVideo(playlist[idx + 1])
+                            }
+                        }
                     }
                 }
             }
@@ -354,7 +387,43 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Handle fullscreen system bars & orientation cleanly
+    // Sync loop mode to ExoPlayer
+    LaunchedEffect(exoPlayer, loopMode) {
+        exoPlayer.repeatMode = when (loopMode) {
+            VideoLoopMode.LOOP_ONE -> Player.REPEAT_MODE_ONE
+            VideoLoopMode.REPEAT_ALL -> Player.REPEAT_MODE_OFF // handled explicitly via playlist index wrap
+            VideoLoopMode.OFF -> Player.REPEAT_MODE_OFF
+        }
+    }
+
+    // Keep screen on & preserve window brightness independently of fullscreen/orientation toggles
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val initialBrightness = window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (window != null) {
+                val lp = window.attributes
+                lp.screenBrightness = initialBrightness
+                window.attributes = lp
+            }
+        }
+    }
+
+    // Apply selected brightness mode/level whenever changed (without touching system brightness setting)
+    LaunchedEffect(activity, brightnessMode, brightnessFraction) {
+        val window = activity?.window ?: return@LaunchedEffect
+        val lp = window.attributes
+        lp.screenBrightness = when (brightnessMode) {
+            VideoBrightnessMode.AUTO -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            VideoBrightnessMode.FULL -> 1.0f
+            VideoBrightnessMode.MANUAL -> brightnessFraction.coerceIn(0.05f, 1.0f)
+        }
+        window.attributes = lp
+    }
+
+    // Handle fullscreen system bars & orientation cleanly (NEVER resets window brightness!)
     DisposableEffect(isFullscreen, isLandscape) {
         val window = activity?.window
         if (window != null) {
@@ -378,17 +447,19 @@ fun VideoPlayerScreen(
             if (w != null) {
                 WindowCompat.getInsetsController(w, view)
                     .show(WindowInsetsCompat.Type.systemBars())
-                val lp = w.attributes
-                lp.screenBrightness = -1f
-                w.attributes = lp
             }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
     BackHandler {
-        onSavePosition(video.uriString, exoPlayer.currentPosition, totalDurationMs)
-        onBackClick()
+        if (isControlsLocked) {
+            isControlsLocked = false
+            showControls = true
+        } else {
+            onSavePosition(video.uriString, exoPlayer.currentPosition, totalDurationMs)
+            onBackClick()
+        }
     }
 
     val currentIndex = playlist.indexOfFirst { it.uriString == video.uriString }
@@ -407,6 +478,7 @@ fun VideoPlayerScreen(
                 PlayerView(ctx).apply {
                     player = exoPlayer
                     useController = false
+                    keepScreenOn = true
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -416,6 +488,7 @@ fun VideoPlayerScreen(
             },
             update = { playerView ->
                 playerView.player = exoPlayer
+                playerView.keepScreenOn = true
                 playerView.resizeMode = when (resizeMode) {
                     VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     VideoResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -435,71 +508,102 @@ fun VideoPlayerScreen(
             )
         }
 
-        // Gesture layer: Tap to toggle HUD, Double-tap left/right to seek -10s/+10s, Vertical swipe left=Brightness, right=Volume
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(video.uriString) {
-                    detectTapGestures(
-                        onTap = { showControls = !showControls },
-                        onDoubleTap = { offset ->
-                            val isLeft = offset.x < size.width / 2f
-                            if (isLeft) {
-                                val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
-                                exoPlayer.seekTo(target)
-                                doubleTapHint = "↺ -10s"
-                            } else {
-                                val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(totalDurationMs)
-                                exoPlayer.seekTo(target)
-                                doubleTapHint = "+10s ↻"
+        // Gesture layer: disabled while locked or in PiP
+        if (!isInPipMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(video.uriString, isControlsLocked) {
+                        detectTapGestures(
+                            onTap = {
+                                if (!isControlsLocked) {
+                                    showControls = !showControls
+                                }
+                            },
+                            onDoubleTap = { offset ->
+                                if (isControlsLocked) return@detectTapGestures
+                                val isLeft = offset.x < size.width / 2f
+                                if (isLeft) {
+                                    val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                                    exoPlayer.seekTo(target)
+                                    doubleTapHint = "↺ -10s"
+                                } else {
+                                    val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(totalDurationMs)
+                                    exoPlayer.seekTo(target)
+                                    doubleTapHint = "+10s ↻"
+                                }
+                            },
+                        )
+                    },
+            ) {
+                // Left half vertical drag = Screen Brightness
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .pointerInput(activity, isControlsLocked) {
+                            detectVerticalDragGestures { _, dragAmount ->
+                                if (isControlsLocked) return@detectVerticalDragGestures
+                                val delta = -dragAmount / size.height.coerceAtLeast(1)
+                                val updated = (brightnessFraction + delta).coerceIn(0.05f, 1f)
+                                brightnessMode = VideoBrightnessMode.MANUAL
+                                brightnessFraction = updated
+                                hudLabel = "Brightness ${(updated * 100).toInt()}%"
                             }
                         },
-                    )
-                },
-        ) {
-            // Left half vertical drag = Screen Brightness
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .pointerInput(activity) {
-                        detectVerticalDragGestures { _, dragAmount ->
-                            val delta = -dragAmount / size.height.coerceAtLeast(1)
-                            val updated = (brightnessFraction + delta).coerceIn(0.05f, 1f)
-                            brightnessFraction = updated
-                            activity?.window?.let { win ->
-                                val lp = win.attributes
-                                lp.screenBrightness = updated
-                                win.attributes = lp
+                )
+                // Right half vertical drag = Media Volume
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .pointerInput(audioManager, isControlsLocked) {
+                            detectVerticalDragGestures { _, dragAmount ->
+                                if (isControlsLocked) return@detectVerticalDragGestures
+                                val delta = -dragAmount / size.height.coerceAtLeast(1)
+                                val updated = (volumeFraction + delta).coerceIn(0f, 1f)
+                                volumeFraction = updated
+                                audioManager?.setStreamVolume(
+                                    AudioManager.STREAM_MUSIC,
+                                    (updated * maxVolume).toInt().coerceIn(0, maxVolume),
+                                    0,
+                                )
+                                hudLabel = "Volume ${(updated * 100).toInt()}%"
                             }
-                            hudLabel = "Brightness ${(updated * 100).toInt()}%"
-                        }
-                    },
-            )
-            // Right half vertical drag = Media Volume
-            Box(
+                        },
+                )
+            }
+        }
+
+        // Floating Unlock button when Screen Lock is enabled
+        if (isControlsLocked && !isInPipMode) {
+            Surface(
+                onClick = {
+                    isControlsLocked = false
+                    showControls = true
+                },
+                shape = RoundedCornerShape(50),
+                color = Color.Black.copy(alpha = 0.78f),
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .pointerInput(audioManager) {
-                        detectVerticalDragGestures { _, dragAmount ->
-                            val delta = -dragAmount / size.height.coerceAtLeast(1)
-                            val updated = (volumeFraction + delta).coerceIn(0f, 1f)
-                            volumeFraction = updated
-                            audioManager?.setStreamVolume(
-                                AudioManager.STREAM_MUSIC,
-                                (updated * maxVolume).toInt().coerceIn(0, maxVolume),
-                                0,
-                            )
-                            hudLabel = "Volume ${(updated * 100).toInt()}%"
-                        }
-                    },
-            )
+                    .align(Alignment.CenterStart)
+                    .padding(start = 18.dp)
+                    .border(1.dp, cs.primary.copy(alpha = 0.75f), RoundedCornerShape(50))
+                    .testTag("video_unlock_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.LockOpen, contentDescription = "Unlock screen", tint = cs.primary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Unlock", style = MaterialTheme.typography.labelLarge.copy(color = Color.White))
+                }
+            }
         }
 
         // Player Controls Overlay
         AnimatedVisibility(
-            visible = showControls,
+            visible = showControls && !isControlsLocked && !isInPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
@@ -563,6 +667,12 @@ fun VideoPlayerScreen(
                             contentDescription = "Favorite video",
                             tint = if (isFavorite) cs.primary else Color.White,
                         )
+                    }
+                    IconButton(
+                        onClick = { onPlayAsAudio(video) },
+                        modifier = Modifier.testTag("video_play_as_audio_button"),
+                    ) {
+                        Icon(Icons.Filled.Headphones, contentDescription = "Play as Audio", tint = Color.White)
                     }
                     IconButton(
                         onClick = { showTracksSheet = true },
@@ -700,7 +810,7 @@ fun VideoPlayerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             PlayerMiniChip(
                                 icon = Icons.Filled.Speed,
                                 label = "${playbackSpeed}x",
@@ -719,9 +829,58 @@ fun VideoPlayerScreen(
                                 },
                                 modifier = Modifier.testTag("video_resize_button"),
                             )
+                            PlayerMiniChip(
+                                icon = if (loopMode == VideoLoopMode.LOOP_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                                label = loopMode.label,
+                                onClick = {
+                                    loopMode = when (loopMode) {
+                                        VideoLoopMode.OFF -> VideoLoopMode.LOOP_ONE
+                                        VideoLoopMode.LOOP_ONE -> VideoLoopMode.REPEAT_ALL
+                                        VideoLoopMode.REPEAT_ALL -> VideoLoopMode.OFF
+                                    }
+                                },
+                                modifier = Modifier.testTag("video_loop_button"),
+                            )
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    isControlsLocked = true
+                                    showControls = false
+                                },
+                                modifier = Modifier.testTag("video_lock_button"),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Lock,
+                                    contentDescription = "Lock screen controls",
+                                    tint = Color.White,
+                                )
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                IconButton(
+                                    onClick = {
+                                        val act = activity ?: return@IconButton
+                                        val rawRatio = if (video.width > 0 && video.height > 0) {
+                                            video.width.toFloat() / video.height.toFloat()
+                                        } else {
+                                            16f / 9f
+                                        }
+                                        val safeRatio = rawRatio.coerceIn(0.45f, 2.35f)
+                                        val params = PictureInPictureParams.Builder()
+                                            .setAspectRatio(Rational((safeRatio * 1000).toInt(), 1000))
+                                            .build()
+                                        runCatching { act.enterPictureInPictureMode(params) }
+                                    },
+                                    modifier = Modifier.testTag("video_pip_button"),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.PictureInPictureAlt,
+                                        contentDescription = "Picture in Picture",
+                                        tint = Color.White,
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = { isLandscape = !isLandscape },
                                 modifier = Modifier.testTag("video_rotate_button"),
@@ -795,9 +954,9 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Playback Speed Bottom Sheet
+    // Playback Speed Bottom Sheet (0.25x..2.0x)
     if (showSpeedSheet) {
-        val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
         ModalBottomSheet(
             onDismissRequest = { showSpeedSheet = false },
             containerColor = cs.surfaceContainerLow,
@@ -808,12 +967,13 @@ fun VideoPlayerScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Playback Speed", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     speeds.forEach { sp ->
                         SonoraFilterPill(
@@ -825,6 +985,7 @@ fun VideoPlayerScreen(
                                 onSaveSpeed(sp)
                                 showSpeedSheet = false
                             },
+                            modifier = Modifier.testTag("video_speed_option_$sp"),
                         )
                     }
                 }
@@ -832,7 +993,7 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Brightness & Volume Sheet
+    // Brightness & Volume Sheet (with Auto / Manual / Full modes)
     if (showDisplayAudioSheet) {
         ModalBottomSheet(
             onDismissRequest = { showDisplayAudioSheet = false },
@@ -847,28 +1008,51 @@ fun VideoPlayerScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text("Brightness & Volume", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+                Text("Brightness Mode (Screen Stays On)", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VideoBrightnessMode.entries.forEach { mode ->
+                        SonoraFilterPill(
+                            label = mode.label,
+                            selected = brightnessMode == mode,
+                            onClick = {
+                                brightnessMode = mode
+                                if (mode == VideoBrightnessMode.FULL) {
+                                    brightnessFraction = 1.0f
+                                }
+                            },
+                            modifier = Modifier.testTag("video_brightness_mode_${mode.name}"),
+                        )
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.BrightnessHigh, contentDescription = null, tint = cs.primary)
                     Spacer(modifier = Modifier.width(12.dp))
                     Slider(
-                        value = brightnessFraction,
+                        value = if (brightnessMode == VideoBrightnessMode.FULL) 1f else brightnessFraction,
                         onValueChange = { updated ->
+                            brightnessMode = VideoBrightnessMode.MANUAL
                             brightnessFraction = updated
-                            activity?.window?.let { win ->
-                                val lp = win.attributes
-                                lp.screenBrightness = updated
-                                win.attributes = lp
-                            }
                         },
                         colors = SliderDefaults.colors(
                             thumbColor = cs.primary,
                             activeTrackColor = cs.primary,
                             inactiveTrackColor = cs.outlineVariant,
                         ),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).testTag("video_brightness_slider"),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("${(brightnessFraction * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    Text(
+                        text = when (brightnessMode) {
+                            VideoBrightnessMode.AUTO -> "Auto"
+                            VideoBrightnessMode.FULL -> "100%"
+                            VideoBrightnessMode.MANUAL -> "${(brightnessFraction * 100).toInt()}%"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cs.onSurfaceVariant,
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = cs.primary)

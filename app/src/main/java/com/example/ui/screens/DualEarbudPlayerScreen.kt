@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,20 +26,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.filled.BluetoothAudio
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speaker
-import androidx.compose.material.icons.filled.Usb
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,6 +54,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -56,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,7 +70,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.media.AudioOutputType
 import com.example.media.DualSide
 import com.example.model.Playlist
 import com.example.model.RepeatMode
@@ -106,9 +112,22 @@ fun DualEarbudPlayerScreen(
     onRemoveFromQueue: (DualSide, String) -> Unit,
     onOpenPlaylists: (DualSide?) -> Unit,
     onSelectPlaylist: (DualSide, Playlist) -> Unit,
+    onRunLeftTest: () -> Unit = {},
+    onRunRightTest: () -> Unit = {},
+    onRunSeparationTest: () -> Unit = {},
+    onSetDeviceInfoDialogVisible: (Boolean) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val route = state.audioRoute
+    val externalDevice = state.outputDevices.firstOrNull()
+    val isHeadsetConnected = route.isBluetoothConnected || route.isWiredConnected || externalDevice != null
+    val openBluetoothSettings: () -> Unit = {
+        runCatching {
+            val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -124,102 +143,80 @@ fun DualEarbudPlayerScreen(
             )
         }
 
-        // Output Route Status Pill
+        // Bluetooth / Stereo Headset Connection Status Card (no Device Speaker selection or warning banner)
         item {
-            val routeIcon = when (route.outputType) {
-                AudioOutputType.BLUETOOTH_STEREO -> Icons.Filled.BluetoothAudio
-                AudioOutputType.WIRED_HEADSET -> Icons.Filled.Headphones
-                AudioOutputType.USB_AUDIO -> Icons.Filled.Usb
-                else -> Icons.Filled.Speaker
+            val statusColor = when {
+                isHeadsetConnected && (route.isStereoReliable || externalDevice?.isStereoSupported == true) -> Color(0xFF22C55E)
+                isHeadsetConnected -> Color(0xFFF59E0B)
+                else -> cs.onSurfaceVariant
             }
-            val routeTint = if (route.isStereoReliable) Color(0xFF22C55E) else Color(0xFFF59E0B)
+            val connectedLabel = when {
+                externalDevice != null -> "Connected: ${externalDevice.name}"
+                route.isBluetoothConnected || route.isWiredConnected -> "Connected: ${route.outputName}"
+                else -> "Disconnected: No earbuds detected"
+            }
+            val stereoLabel = when {
+                !isHeadsetConnected -> "Connect Bluetooth or wired stereo earbuds"
+                route.isStereoReliable || externalDevice?.isStereoSupported == true -> "Stereo Supported"
+                else -> "Stereo Not Verified"
+            }
 
             Surface(
-                onClick = onRefreshRoute,
                 shape = RoundedCornerShape(16.dp),
                 color = cs.surfaceContainerHigh,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(0.75.dp, routeTint.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                    .border(0.8.dp, statusColor.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                     .testTag("dual_audio_route_card"),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(routeTint.copy(alpha = 0.16f)),
+                            .background(statusColor.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(routeIcon, contentDescription = route.outputType.label, tint = routeTint, modifier = Modifier.size(20.dp))
+                        Icon(
+                            imageVector = if (isHeadsetConnected) Icons.Filled.CheckCircle else Icons.Filled.Bluetooth,
+                            contentDescription = stereoLabel,
+                            tint = statusColor,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = route.outputName,
+                            text = connectedLabel,
                             style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface, fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${route.outputType.label} • Tap to re-check",
-                            style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                            text = stereoLabel,
+                            style = MaterialTheme.typography.bodySmall.copy(color = statusColor),
                             maxLines = 1,
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (state.isDualModeEnabled) cs.primary.copy(alpha = 0.22f) else cs.surfaceVariant,
+                    IconButton(
+                        onClick = onRefreshRoute,
+                        modifier = Modifier.testTag("dual_refresh_devices_button"),
                     ) {
-                        Text(
-                            text = if (state.isDualModeEnabled) "DUAL ON" else "SINGLE",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (state.isDualModeEnabled) cs.primary else cs.onSurfaceVariant,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
+                        Icon(Icons.Filled.Refresh, contentDescription = "Scan audio devices", tint = cs.primary)
+                    }
+                    IconButton(
+                        onClick = { onSetDeviceInfoDialogVisible(true) },
+                        modifier = Modifier.testTag("dual_device_info_button"),
+                    ) {
+                        Icon(Icons.Filled.Info, contentDescription = "Connection info", tint = cs.onSurfaceVariant)
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        // Honest Hardware Compatibility Warning
-        if (route.compatibilityWarning != null) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF3A2408).copy(alpha = 0.65f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .border(0.75.dp, RightAccent.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                        .testTag("dual_compatibility_warning"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.WarningAmber,
-                            contentDescription = "Compatibility notice",
-                            tint = RightAccent,
-                            modifier = Modifier.size(18.dp).padding(top = 1.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = route.compatibilityWarning,
-                            style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFFDE68A)),
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
+            Spacer(modifier = Modifier.height(14.dp))
         }
 
         // LEFT PLAYER (Blue Theme)
@@ -272,7 +269,7 @@ fun DualEarbudPlayerScreen(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // Bottom Player Mode Switcher Card (Single Mode / Dual Mode)
+        // Stereo Channel Verification + Player Mode + Bluetooth Settings + Exit Dual Mode
         item {
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -281,65 +278,166 @@ fun DualEarbudPlayerScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .border(0.75.dp, cs.outline.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                    .testTag("dual_player_mode_card"),
+                    .testTag("dual_channel_test_card"),
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Player Mode",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            color = cs.onSurface,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                    )
-                    Text(
-                        text = if (state.isDualModeEnabled) {
-                            "Dual Mode routes Left and Right tracks exclusively to L/R stereo channels."
-                        } else {
-                            "Single Mode uses the standard AUVORA player and releases Dual audio resources."
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Channel Verification",
+                            style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface, fontWeight = FontWeight.Bold),
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ModeOptionButton(
-                            label = auvoraString(R.string.dual_single_mode),
-                            selected = !state.isDualModeEnabled,
-                            accent = cs.primary,
-                            onClick = { onSetDualMode(false) },
-                            modifier = Modifier.weight(1f).testTag("dual_mode_single_button"),
-                        )
-                        ModeOptionButton(
-                            label = auvoraString(R.string.dual_dual_mode),
-                            selected = state.isDualModeEnabled,
-                            accent = cs.primary,
-                            onClick = { onSetDualMode(true) },
-                            modifier = Modifier.weight(1f).testTag("dual_mode_dual_button"),
-                        )
+                        OutlinedButton(
+                            onClick = onRunLeftTest,
+                            enabled = !state.isRunningChannelTest,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("dual_left_test_button"),
+                        ) {
+                            Text("Left Test", maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(color = LeftAccent, fontWeight = FontWeight.SemiBold))
+                        }
+                        OutlinedButton(
+                            onClick = onRunRightTest,
+                            enabled = !state.isRunningChannelTest,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("dual_right_test_button"),
+                        ) {
+                            Text("Right Test", maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(color = RightAccent, fontWeight = FontWeight.SemiBold))
+                        }
+                        OutlinedButton(
+                            onClick = onRunSeparationTest,
+                            enabled = !state.isRunningChannelTest,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("dual_separation_test_button"),
+                        ) {
+                            Text("L/R Check", maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(color = cs.primary, fontWeight = FontWeight.SemiBold))
+                        }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = {
-                            onSetDualMode(false)
-                            onBackClick()
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("dual_exit_mode_button"),
-                    ) {
+                    state.channelTestStatus?.let { status ->
                         Text(
-                            text = auvoraString(R.string.dual_exit_mode),
-                            color = cs.primary,
-                            fontWeight = FontWeight.SemiBold,
+                            text = status,
+                            style = MaterialTheme.typography.labelSmall.copy(color = cs.primary),
+                            modifier = Modifier.testTag("dual_channel_test_status"),
                         )
                     }
+                    Text(
+                        text = "Software PCM routing sends Left and Right audio to strictly separate stereo channels. Physical earbud separation depends on your headset firmware.",
+                        style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant, fontSize = 11.sp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        // Bottom Actions: Bluetooth Settings + Mode Toggle + Exit Dual Mode
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ModeOptionButton(
+                        label = auvoraString(R.string.dual_single_mode),
+                        selected = !state.isDualModeEnabled,
+                        accent = cs.primary,
+                        onClick = { onSetDualMode(false) },
+                        modifier = Modifier.weight(1f).testTag("dual_mode_single_button"),
+                    )
+                    ModeOptionButton(
+                        label = auvoraString(R.string.dual_dual_mode),
+                        selected = state.isDualModeEnabled,
+                        accent = cs.primary,
+                        onClick = { onSetDualMode(true) },
+                        modifier = Modifier.weight(1f).testTag("dual_mode_dual_button"),
+                    )
+                }
+                OutlinedButton(
+                    onClick = openBluetoothSettings,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("dual_bluetooth_settings_button"),
+                ) {
+                    Icon(Icons.Filled.Settings, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Bluetooth Settings", color = cs.onSurface, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        onSetDualMode(false)
+                        onBackClick()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("dual_exit_mode_button"),
+                ) {
+                    Text(
+                        text = auvoraString(R.string.dual_exit_mode),
+                        color = cs.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         }
+    }
+
+    // Connection Info Dialog
+    if (state.showDeviceInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { onSetDeviceInfoDialogVisible(false) },
+            containerColor = cs.surfaceContainerHigh,
+            titleContentColor = cs.onSurface,
+            textContentColor = cs.onSurfaceVariant,
+            title = { Text("Audio Output Info") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.outputDevices.isEmpty()) {
+                        Text("No Bluetooth or wired stereo earbuds currently detected. Pair earbuds in Bluetooth Settings or plug in wired headphones, then tap Refresh.")
+                    } else {
+                        state.outputDevices.forEach { dev ->
+                            val ch = if (dev.channelCounts.isEmpty()) "Auto" else dev.channelCounts.joinToString("/")
+                            val sr = if (dev.sampleRates.isEmpty()) "Default" else dev.sampleRates.maxOrNull()?.let { "${it / 1000} kHz" } ?: "Default"
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(cs.surfaceVariant)
+                                    .padding(10.dp),
+                            ) {
+                                Text(dev.name, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                                Text("${dev.typeLabel} • ${if (dev.isStereoSupported) "Stereo Supported" else "Stereo Not Verified"}", style = MaterialTheme.typography.bodySmall)
+                                Text("Channels: $ch • Max Rate: $sr", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    Text(
+                        "Note: AUVORA inspects Android AudioManager outputs directly without requesting Bluetooth runtime permissions.",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onSetDeviceInfoDialogVisible(false) }) {
+                    Text("Close", color = cs.primary)
+                }
+            },
+        )
     }
 
     // Track Picker Bottom Sheet

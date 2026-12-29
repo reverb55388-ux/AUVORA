@@ -7,12 +7,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.DualPreferencesStore
 import com.example.media.AudioRouteInfo
+import com.example.media.ConnectedAudioDeviceInfo
 import com.example.media.DualAudioEngine
 import com.example.media.DualNotificationHelper
 import com.example.media.DualSide
 import com.example.model.Playlist
 import com.example.model.RepeatMode
 import com.example.model.Track
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class DualSideState(
@@ -40,6 +43,10 @@ data class DualEarbudUiState(
     val left: DualSideState = DualSideState(),
     val right: DualSideState = DualSideState(),
     val audioRoute: AudioRouteInfo = AudioRouteInfo(),
+    val outputDevices: List<ConnectedAudioDeviceInfo> = emptyList(),
+    val isRunningChannelTest: Boolean = false,
+    val channelTestStatus: String? = null,
+    val showDeviceInfoDialog: Boolean = false,
     val pickerTargetSide: DualSide? = null,
     val queueSheetSide: DualSide? = null,
     val playlistSheetSide: DualSide? = null,
@@ -84,7 +91,12 @@ class DualEarbudViewModel(application: Application) : AndroidViewModel(applicati
     init {
         viewModelScope.launch {
             engine.routeInfo.collect { info ->
-                _uiState.update { it.copy(audioRoute = info) }
+                _uiState.update {
+                    it.copy(
+                        audioRoute = info,
+                        outputDevices = engine.routeMonitor.scanOutputDevices(),
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -128,7 +140,47 @@ class DualEarbudViewModel(application: Application) : AndroidViewModel(applicati
 
     fun refreshAudioRoute() {
         val info = engine.routeMonitor.refresh()
-        _uiState.update { it.copy(audioRoute = info) }
+        val devices = engine.routeMonitor.scanOutputDevices()
+        _uiState.update {
+            it.copy(
+                audioRoute = info,
+                outputDevices = devices,
+                statusMessage = if (devices.isEmpty()) "No Bluetooth or wired earbuds detected" else "Found ${devices.size} connected audio output${if (devices.size == 1) "" else "s"}",
+            )
+        }
+    }
+
+    fun setDeviceInfoDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showDeviceInfoDialog = visible) }
+    }
+
+    fun runLeftChannelTest() {
+        runChannelTestInternal("Testing Left channel (440 Hz)…") {
+            engine.playChannelTestTone(DualSide.LEFT).label + " (Left channel signal only)"
+        }
+    }
+
+    fun runRightChannelTest() {
+        runChannelTestInternal("Testing Right channel (660 Hz)…") {
+            engine.playChannelTestTone(DualSide.RIGHT).label + " (Right channel signal only)"
+        }
+    }
+
+    fun runSeparationTest() {
+        runChannelTestInternal("Testing Left then Right channel…") {
+            engine.playChannelSeparationTest().label + " (L 440 Hz → R 660 Hz)"
+        }
+    }
+
+    private fun runChannelTestInternal(pendingLabel: String, block: () -> String) {
+        if (_uiState.value.isRunningChannelTest) return
+        _uiState.update { it.copy(isRunningChannelTest = true, channelTestStatus = pendingLabel) }
+        viewModelScope.launch {
+            val resultLabel = withContext(Dispatchers.IO) {
+                runCatching(block).getOrElse { "Channel Test Failed" }
+            }
+            _uiState.update { it.copy(isRunningChannelTest = false, channelTestStatus = resultLabel) }
+        }
     }
 
     fun setDualMode(enabled: Boolean, onPauseSinglePlayer: () -> Unit = {}) {

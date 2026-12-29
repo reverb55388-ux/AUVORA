@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +77,10 @@ fun EditTagsScreen(
     audioTrack: Track? = null,
     video: LocalVideo? = null,
     bottomPadding: Dp,
+    isSaving: Boolean = false,
+    saveErrorMessage: String? = null,
     onBackClick: () -> Unit,
+    onCancelSave: (() -> Unit)? = null,
     onCopyCoverImage: suspend (mediaId: String, sourceUri: Uri) -> String? = { _, uri -> uri.toString() },
     onSaveAudioTags: (title: String, artist: String, album: String, coverUriString: String?) -> Unit = { _, _, _, _ -> },
     onSaveVideoTitle: (title: String) -> Unit = {},
@@ -94,20 +99,34 @@ fun EditTagsScreen(
     var coverUriString by remember(audioTrack?.id) {
         mutableStateOf(audioTrack?.artwork?.artworkUriString)
     }
+    var isCopyingCover by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
+
+    BackHandler {
+        if (isSaving) {
+            onCancelSave?.invoke()
+        } else {
+            onBackClick()
+        }
+    }
 
     // Play-policy compliant zero-permission Android Photo Picker
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { pickedUri ->
-        if (pickedUri != null && audioTrack != null) {
+        if (pickedUri != null && audioTrack != null && !isSaving) {
             scope.launch {
-                val savedPath = onCopyCoverImage(audioTrack.id, pickedUri)
-                if (savedPath != null) {
-                    coverUriString = savedPath
-                    onShowMessage("Cover updated — tap Save to keep")
-                } else {
-                    onShowMessage("Could not read selected image")
+                isCopyingCover = true
+                try {
+                    val savedPath = onCopyCoverImage(audioTrack.id, pickedUri)
+                    if (savedPath != null) {
+                        coverUriString = savedPath
+                        onShowMessage("Cover updated — tap Save to keep")
+                    } else {
+                        onShowMessage("Could not read selected image")
+                    }
+                } finally {
+                    isCopyingCover = false
                 }
             }
         }
@@ -136,6 +155,7 @@ fun EditTagsScreen(
     }
 
     fun submitSave() {
+        if (isSaving || isCopyingCover) return
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) {
             validationError = "Name cannot be empty"
@@ -169,7 +189,7 @@ fun EditTagsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
-                onClick = onBackClick,
+                onClick = { if (isSaving) onCancelSave?.invoke() else onBackClick() },
                 modifier = Modifier.testTag("edit_tags_back_button"),
             ) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = cs.onBackground)
@@ -185,12 +205,13 @@ fun EditTagsScreen(
             )
             Surface(
                 onClick = ::submitSave,
+                enabled = !isSaving && !isCopyingCover,
                 shape = RoundedCornerShape(50),
-                color = cs.primary,
+                color = if (isSaving || isCopyingCover) cs.primary.copy(alpha = 0.45f) else cs.primary,
                 modifier = Modifier.testTag("edit_tags_save_button"),
             ) {
                 Text(
-                    text = auvoraString(R.string.edit_tags_save),
+                    text = if (isSaving) "Saving…" else auvoraString(R.string.edit_tags_save),
                     style = MaterialTheme.typography.labelLarge.copy(
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -205,6 +226,74 @@ fun EditTagsScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (isSaving || isCopyingCover) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = cs.primaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, cs.primary.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+                            .testTag("edit_tags_saving_indicator"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(
+                                color = cs.primary,
+                                strokeWidth = 3.dp,
+                                modifier = Modifier.size(30.dp),
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isCopyingCover) "Preparing artwork..." else "Saving tags...",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        color = cs.onSurface,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                )
+                                Text(
+                                    text = "Please wait...",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                                )
+                            }
+                            if (isSaving && onCancelSave != null) {
+                                OutlinedButton(
+                                    onClick = onCancelSave,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.testTag("edit_tags_abort_save_button"),
+                                ) {
+                                    Text(auvoraString(R.string.action_cancel), color = cs.onSurface)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!saveErrorMessage.isNullOrBlank()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFFDC2626).copy(alpha = 0.16f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                            .testTag("edit_tags_error_banner"),
+                    ) {
+                        Text(
+                            text = saveErrorMessage,
+                            style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFFCA5A5)),
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                }
+            }
+
             item {
                 OutlinedTextField(
                     value = title,
@@ -212,6 +301,7 @@ fun EditTagsScreen(
                         title = it
                         if (validationError != null) validationError = null
                     },
+                    enabled = !isSaving,
                     label = { Text(auvoraString(R.string.edit_tags_name)) },
                     singleLine = true,
                     isError = validationError != null,
@@ -229,7 +319,7 @@ fun EditTagsScreen(
                 )
             }
 
-            if (isAudio && audioTrack != null) {
+            if (audioTrack != null) {
                 item {
                     OutlinedTextField(
                         value = artist,
@@ -430,7 +520,7 @@ fun EditTagsScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     OutlinedButton(
-                        onClick = onBackClick,
+                        onClick = { if (isSaving) onCancelSave?.invoke() else onBackClick() },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f).height(48.dp).testTag("edit_tags_cancel_button"),
                     ) {
@@ -438,11 +528,12 @@ fun EditTagsScreen(
                     }
                     Button(
                         onClick = ::submitSave,
+                        enabled = !isSaving && !isCopyingCover,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = Color.White),
                         modifier = Modifier.weight(1f).height(48.dp).testTag("edit_tags_confirm_save_button"),
                     ) {
-                        Text(auvoraString(R.string.edit_tags_save_changes), fontWeight = FontWeight.Bold)
+                        Text(if (isSaving) "Saving..." else auvoraString(R.string.edit_tags_save_changes), fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(modifier = Modifier.height(bottomPadding + 20.dp))

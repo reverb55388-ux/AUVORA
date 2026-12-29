@@ -31,6 +31,7 @@ data class MediaTagOverride(
     val artist: String? = null,
     val album: String? = null,
     val coverUriString: String? = null,
+    val description: String? = null,
 )
 
 /**
@@ -104,6 +105,7 @@ class MetadataOverridesStore(private val context: Context) {
             if (ov.artist != null) obj.put("artist", ov.artist)
             if (ov.album != null) obj.put("album", ov.album)
             if (ov.coverUriString != null) obj.put("cover", ov.coverUriString)
+            if (ov.description != null) obj.put("description", ov.description)
             root.put(key, obj)
         }
         return root.toString()
@@ -123,6 +125,7 @@ class MetadataOverridesStore(private val context: Context) {
                     artist = if (obj.has("artist")) obj.optString("artist") else null,
                     album = if (obj.has("album")) obj.optString("album") else null,
                     coverUriString = if (obj.has("cover")) obj.optString("cover") else null,
+                    description = if (obj.has("description")) obj.optString("description") else null,
                 )
             }
             out

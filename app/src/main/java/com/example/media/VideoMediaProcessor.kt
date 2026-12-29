@@ -1,0 +1,595 @@
+package com.example.media
+
+import android.content.ContentValues
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.provider.MediaStore
+import androidx.annotation.OptIn
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Crop
+import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import com.example.model.LocalVideo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import kotlin.coroutines.resume
+import kotlin.math.abs
+
+enum class VideoCropAspect(val label: String, val ratio: Float?) {
+    ORIGINAL("Original", null),
+    RATIO_16_9("16:9", 16f / 9f),
+    RATIO_4_3("4:3", 4f / 3f),
+    RATIO_1_1("1:1", 1f),
+    RATIO_9_16("9:16", 9f / 16f),
+}
+
+data class MediaExportProgress(
+    val fraction: Float,
+    val statusLabel: String,
+)
+
+sealed class MediaExportResult {
+    data class Success(
+        val outputUri: Uri,
+        val outputName: String,
+        val formatLabel: String,
+        val outputFolderLabel: String,
+    ) : MediaExportResult()
+
+    data object Cancelled : MediaExportResult()
+    data class Error(val message: String) : MediaExportResult()
+}
+
+data class VideoEditSpec(
+    val title: String,
+    val description: String,
+    val trimStartMs: Long,
+    val trimEndMs: Long,
+    val rotationDegrees: Int,
+    val cropAspect: VideoCropAspect,
+    val outputFileName: String,
+)
+
+data class CropBoundsNdc(
+    val left: Float,
+    val right: Float,
+    val bottom: Float,
+    val top: Float,
+)
+
+/**
+ * Real offline media exporter for AUVORA:
+ * - Video-to-Audio: extracts AAC audio directly via MediaExtractor/MediaMuxer into M4A, or transcodes
+ *   non-AAC audio tracks to AAC M4A via Media3 Transformer. (Never fakes MP3 encoding without an encoder.)
+ * - Video Editor: exports a NEW edited video copy via Media3 Transformer (trim, rotate, crop) and
+ *   saves it to Movies/AUVORA without modifying or deleting the original video.
+ */
+object VideoMediaProcessor {
+
+    const val AUDIO_OUTPUT_FOLDER = "Music/AUVORA"
+    const val VIDEO_OUTPUT_FOLDER = "Movies/AUVORA"
+    private const val MIN_STORAGE_MARGIN_BYTES = 8L * 1024L * 1024L
+
+    fun sanitizeFileName(raw: String, fallback: String): String {
+        val cleaned = raw.trim()
+            .replace(Regex("""[\\/:*?"<>|]+"""), "_")
+            .replace(Regex("""\s+"""), " ")
+            .trim('.', ' ')
+        return cleaned.ifBlank { fallback }.take(80)
+    }
+
+    fun availableStorageBytes(context: Context): Long = runCatching {
+        val dir = context.getExternalFilesDir(null) ?: context.cacheDir
+        StatFs(dir.absolutePath).availableBytes
+    }.getOrDefault(Long.MAX_VALUE)
+
+    fun hasEnoughStorage(context: Context, estimatedBytes: Long): Boolean {
+        val required = estimatedBytes.coerceAtLeast(1L) + MIN_STORAGE_MARGIN_BYTES
+        return availableStorageBytes(context) >= required
+    }
+
+    fun validateEditSpec(spec: VideoEditSpec, sourceDurationMs: Long): String? {
+        if (spec.title.trim().isEmpty()) return "Title cannot be empty."
+        if (sourceDurationMs > 0L) {
+            if (spec.trimStartMs < 0L) return "Start time must be 0 or greater."
+            if (spec.trimEndMs <= spec.trimStartMs + 500L) return "Trim range must be at least 0.5 seconds."
+            if (spec.trimEndMs > sourceDurationMs + 500L) return "End time exceeds video duration."
+        }
+        return null
+    }
+
+    /**
+     * Computes normalized device coordinates [-1f, 1f] for Media3 [Crop] effect.
+     * Accounts for 90/270 degree rotation swapping effective width and height.
+     */
+    fun computeCropBoundsNdc(
+        sourceWidth: Int,
+        sourceHeight: Int,
+        rotationDegrees: Int,
+        targetAspect: VideoCropAspect,
+    ): CropBoundsNdc? {
+        val targetRatio = targetAspect.ratio ?: return null
+        if (sourceWidth <= 0 || sourceHeight <= 0) return null
+        val normalizedRot = ((rotationDegrees % 360) + 360) % 360
+        val effectiveW = if (normalizedRot == 90 || normalizedRot == 270) sourceHeight.toFloat() else sourceWidth.toFloat()
+        val effectiveH = if (normalizedRot == 90 || normalizedRot == 270) sourceWidth.toFloat() else sourceHeight.toFloat()
+        val currentRatio = effectiveW / effectiveH
+        if (abs(currentRatio - targetRatio) < 0.02f) return null
+
+        return if (currentRatio > targetRatio) {
+            // Crop horizontally
+            val keepHalfWidth = (targetRatio / currentRatio).coerceIn(0.1f, 1f)
+            CropBoundsNdc(left = -keepHalfWidth, right = keepHalfWidth, bottom = -1f, top = 1f)
+        } else {
+            // Crop vertically
+            val keepHalfHeight = (currentRatio / targetRatio).coerceIn(0.1f, 1f)
+            CropBoundsNdc(left = -1f, right = 1f, bottom = -keepHalfHeight, top = keepHalfHeight)
+        }
+    }
+
+    suspend fun extractAudioToM4a(
+        context: Context,
+        video: LocalVideo,
+        desiredBaseName: String,
+        onProgress: (MediaExportProgress) -> Unit,
+    ): MediaExportResult {
+        val safeBase = sanitizeFileName(
+            desiredBaseName.removeSuffix(".m4a").removeSuffix(".M4A").removeSuffix(".mp3"),
+            fallback = "auvora_audio_${System.currentTimeMillis()}",
+        )
+        val outputFileName = "$safeBase.m4a"
+        val estimatedBytes = (video.sizeBytes / 4L).coerceIn(1L * 1024L * 1024L, 128L * 1024L * 1024L)
+        if (!hasEnoughStorage(context, estimatedBytes)) {
+            return MediaExportResult.Error("Not enough free storage space to export audio.")
+        }
+
+        val tempOut = withContext(Dispatchers.IO) {
+            File(context.cacheDir, "auvora_extract_${System.currentTimeMillis()}.m4a")
+        }
+
+        return try {
+            val sourceUri = Uri.parse(video.uriString)
+            val audioTrackMime = withContext(Dispatchers.IO) {
+                inspectAudioTrackMime(context, sourceUri)
+            }
+            if (audioTrackMime == null) {
+                return MediaExportResult.Error("This video does not contain an audio track.")
+            }
+
+            onProgress(MediaExportProgress(0.05f, "Preparing audio export…"))
+
+            val exportedOk = if (audioTrackMime.equals(MediaFormat.MIMETYPE_AUDIO_AAC, ignoreCase = true)) {
+                val fastOk = withContext(Dispatchers.IO) {
+                    remuxAacTrack(
+                        context = context,
+                        sourceUri = sourceUri,
+                        tempOutput = tempOut,
+                        durationMs = video.durationMs.coerceAtLeast(1L),
+                        onProgress = onProgress,
+                    )
+                }
+                if (fastOk) {
+                    true
+                } else {
+                    withContext(Dispatchers.IO) { tempOut.delete() }
+                    runTransformerAudioExtract(context, sourceUri, tempOut, onProgress)
+                }
+            } else {
+                runTransformerAudioExtract(context, sourceUri, tempOut, onProgress)
+            }
+
+            if (!exportedOk || !tempOut.exists() || tempOut.length() <= 0L) {
+                return MediaExportResult.Error("Could not extract audio stream from this video.")
+            }
+
+            onProgress(MediaExportProgress(0.95f, "Saving to $AUDIO_OUTPUT_FOLDER…"))
+            val savedUri = withContext(Dispatchers.IO) {
+                publishAudioFileToMediaStore(
+                    context = context,
+                    tempFile = tempOut,
+                    fileName = outputFileName,
+                    title = safeBase,
+                    durationMs = video.durationMs,
+                )
+            } ?: return MediaExportResult.Error("Failed to save exported audio to MediaStore.")
+
+            onProgress(MediaExportProgress(1f, "Completed"))
+            MediaExportResult.Success(
+                outputUri = savedUri,
+                outputName = outputFileName,
+                formatLabel = "M4A / AAC",
+                outputFolderLabel = AUDIO_OUTPUT_FOLDER,
+            )
+        } catch (_: CancellationException) {
+            MediaExportResult.Cancelled
+        } catch (t: Throwable) {
+            MediaExportResult.Error(t.message?.takeIf { it.isNotBlank() } ?: "Audio extraction failed.")
+        } finally {
+            withContext(Dispatchers.IO) { runCatching { tempOut.delete() } }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    suspend fun exportEditedVideo(
+        context: Context,
+        video: LocalVideo,
+        spec: VideoEditSpec,
+        onProgress: (MediaExportProgress) -> Unit,
+    ): MediaExportResult {
+        validateEditSpec(spec, video.durationMs)?.let { err ->
+            return MediaExportResult.Error(err)
+        }
+
+        val estimatedBytes = video.sizeBytes.coerceIn(4L * 1024L * 1024L, 512L * 1024L * 1024L)
+        if (!hasEnoughStorage(context, estimatedBytes)) {
+            return MediaExportResult.Error("Not enough free storage space to export edited video.")
+        }
+
+        val safeBase = sanitizeFileName(
+            spec.outputFileName.removeSuffix(".mp4").removeSuffix(".MP4"),
+            fallback = "${video.title}_edited",
+        )
+        val outputFileName = "$safeBase.mp4"
+        val tempOut = withContext(Dispatchers.IO) {
+            File(context.cacheDir, "auvora_edit_${System.currentTimeMillis()}.mp4")
+        }
+
+        return try {
+            onProgress(MediaExportProgress(0.03f, "Preparing video editor export…"))
+            val sourceUri = Uri.parse(video.uriString)
+            val mediaBuilder = MediaItem.Builder().setUri(sourceUri)
+            val shouldClip = video.durationMs > 0L &&
+                (spec.trimStartMs > 200L || spec.trimEndMs < video.durationMs - 200L)
+            if (shouldClip) {
+                mediaBuilder.setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(spec.trimStartMs.coerceAtLeast(0L))
+                        .setEndPositionMs(spec.trimEndMs.coerceAtLeast(spec.trimStartMs + 500L))
+                        .build()
+                )
+            }
+
+            val videoEffects = mutableListOf<Effect>()
+            val rot = ((spec.rotationDegrees % 360) + 360) % 360
+            if (rot != 0) {
+                videoEffects.add(
+                    ScaleAndRotateTransformation.Builder()
+                        .setRotationDegrees(rot.toFloat())
+                        .build()
+                )
+            }
+            computeCropBoundsNdc(video.width, video.height, rot, spec.cropAspect)?.let { bounds ->
+                videoEffects.add(Crop(bounds.left, bounds.right, bounds.bottom, bounds.top))
+            }
+
+            val editedItem = EditedMediaItem.Builder(mediaBuilder.build())
+                .setEffects(Effects(emptyList(), videoEffects))
+                .build()
+
+            val exportOk = runTransformerExport(
+                context = context,
+                editedItem = editedItem,
+                outputPath = tempOut.absolutePath,
+                audioMimeOverride = null,
+                statusPrefix = "Exporting edited video",
+                onProgress = onProgress,
+            )
+
+            if (!exportOk || !tempOut.exists() || tempOut.length() <= 0L) {
+                return MediaExportResult.Error("Video export did not produce an output file.")
+            }
+
+            onProgress(MediaExportProgress(0.95f, "Saving copy to $VIDEO_OUTPUT_FOLDER…"))
+            val outDurationMs = (spec.trimEndMs - spec.trimStartMs).coerceAtLeast(video.durationMs.coerceAtLeast(0L))
+            val savedUri = withContext(Dispatchers.IO) {
+                publishVideoFileToMediaStore(
+                    context = context,
+                    tempFile = tempOut,
+                    fileName = outputFileName,
+                    title = spec.title.trim(),
+                    durationMs = outDurationMs,
+                )
+            } ?: return MediaExportResult.Error("Failed to save edited video copy to MediaStore.")
+
+            onProgress(MediaExportProgress(1f, "Completed"))
+            MediaExportResult.Success(
+                outputUri = savedUri,
+                outputName = outputFileName,
+                formatLabel = "MP4",
+                outputFolderLabel = VIDEO_OUTPUT_FOLDER,
+            )
+        } catch (_: CancellationException) {
+            MediaExportResult.Cancelled
+        } catch (t: Throwable) {
+            MediaExportResult.Error(t.message?.takeIf { it.isNotBlank() } ?: "Video export failed.")
+        } finally {
+            withContext(Dispatchers.IO) { runCatching { tempOut.delete() } }
+        }
+    }
+
+    private fun inspectAudioTrackMime(context: Context, uri: Uri): String? {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, uri, null)
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) return mime
+            }
+            null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
+    private suspend fun remuxAacTrack(
+        context: Context,
+        sourceUri: Uri,
+        tempOutput: File,
+        durationMs: Long,
+        onProgress: (MediaExportProgress) -> Unit,
+    ): Boolean {
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        return try {
+            extractor.setDataSource(context, sourceUri, null)
+            var audioTrackIndex = -1
+            var audioFormat: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.equals(MediaFormat.MIMETYPE_AUDIO_AAC, ignoreCase = true)) {
+                    audioTrackIndex = i
+                    audioFormat = format
+                    break
+                }
+            }
+            if (audioTrackIndex < 0 || audioFormat == null) return false
+
+            extractor.selectTrack(audioTrackIndex)
+            muxer = MediaMuxer(tempOutput.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val muxTrackIndex = muxer.addTrack(audioFormat)
+            muxer.start()
+
+            val bufferSize = if (audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(256 * 1024)
+            } else {
+                256 * 1024
+            }
+            val buffer = ByteBuffer.allocate(bufferSize)
+            val info = MediaCodec.BufferInfo()
+            val durationUs = durationMs * 1000L
+            var lastReported = 0f
+
+            while (true) {
+                kotlin.coroutines.coroutineContext.ensureActive()
+                val sampleSize = extractor.readSampleData(buffer, 0)
+                if (sampleSize < 0) break
+                val sampleTimeUs = extractor.sampleTime
+                info.offset = 0
+                info.size = sampleSize
+                info.presentationTimeUs = sampleTimeUs.coerceAtLeast(0L)
+                info.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                    MediaCodec.BUFFER_FLAG_KEY_FRAME
+                } else 0
+                muxer.writeSampleData(muxTrackIndex, buffer, info)
+                extractor.advance()
+
+                if (durationUs > 0L) {
+                    val frac = (sampleTimeUs.toFloat() / durationUs.toFloat()).coerceIn(0.05f, 0.9f)
+                    if (frac - lastReported >= 0.03f) {
+                        lastReported = frac
+                        onProgress(MediaExportProgress(frac, "Extracting AAC audio…"))
+                    }
+                }
+            }
+            true
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { muxer?.stop() }
+            runCatching { muxer?.release() }
+            runCatching { extractor.release() }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private suspend fun runTransformerAudioExtract(
+        context: Context,
+        sourceUri: Uri,
+        tempOutput: File,
+        onProgress: (MediaExportProgress) -> Unit,
+    ): Boolean {
+        val editedItem = EditedMediaItem.Builder(MediaItem.fromUri(sourceUri))
+            .setRemoveVideo(true)
+            .build()
+        return runTransformerExport(
+            context = context,
+            editedItem = editedItem,
+            outputPath = tempOutput.absolutePath,
+            audioMimeOverride = MimeTypes.AUDIO_AAC,
+            statusPrefix = "Converting audio to AAC",
+            onProgress = onProgress,
+        )
+    }
+
+    @OptIn(UnstableApi::class)
+    private suspend fun runTransformerExport(
+        context: Context,
+        editedItem: EditedMediaItem,
+        outputPath: String,
+        audioMimeOverride: String?,
+        statusPrefix: String,
+        onProgress: (MediaExportProgress) -> Unit,
+    ): Boolean = withContext(Dispatchers.Main) {
+        val holder = ProgressHolder()
+        var transformerRef: Transformer? = null
+        var finished = false
+        try {
+            val result = suspendCancellableCoroutine<Boolean> { cont ->
+                val builder = Transformer.Builder(context)
+                if (audioMimeOverride != null) {
+                    builder.setAudioMimeType(audioMimeOverride)
+                }
+                val listener = object : Transformer.Listener {
+                    override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
+                        finished = true
+                        if (cont.isActive) cont.resume(true)
+                    }
+
+                    override fun onError(
+                        composition: androidx.media3.transformer.Composition,
+                        exportResult: ExportResult,
+                        exportException: ExportException,
+                    ) {
+                        finished = true
+                        if (cont.isActive) cont.resume(false)
+                    }
+                }
+                val transformer = builder.addListener(listener).build()
+                transformerRef = transformer
+                cont.invokeOnCancellation {
+                    runCatching { transformer.cancel() }
+                }
+                transformer.start(editedItem, outputPath)
+                onProgress(MediaExportProgress(0.08f, "$statusPrefix…"))
+
+                // Poll progress on Main while active
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                val poller = object : Runnable {
+                    override fun run() {
+                        if (finished || !cont.isActive) return
+                        val state = runCatching { transformer.getProgress(holder) }.getOrDefault(Transformer.PROGRESS_STATE_UNAVAILABLE)
+                        if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                            val pct = (holder.progress / 100f).coerceIn(0.05f, 0.92f)
+                            onProgress(MediaExportProgress(pct, "$statusPrefix (${holder.progress}%)…"))
+                        }
+                        handler.postDelayed(this, 220L)
+                    }
+                }
+                handler.postDelayed(poller, 220L)
+            }
+            result
+        } catch (ce: CancellationException) {
+            runCatching { transformerRef?.cancel() }
+            throw ce
+        }
+    }
+
+    private fun publishAudioFileToMediaStore(
+        context: Context,
+        tempFile: File,
+        fileName: String,
+        title: String,
+        durationMs: Long,
+    ): Uri? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Audio.Media.TITLE, title)
+                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, AUDIO_OUTPUT_FOLDER)
+                put(MediaStore.Audio.Media.IS_MUSIC, 1)
+                put(MediaStore.Audio.Media.DURATION, durationMs.coerceAtLeast(0L))
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+            runCatching {
+                resolver.openOutputStream(uri)?.use { out ->
+                    FileInputStream(tempFile).use { input -> input.copyTo(out, 16 * 1024) }
+                } ?: error("Null output stream")
+                val finalize = ContentValues().apply {
+                    put(MediaStore.Audio.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, finalize, null, null)
+                uri
+            }.onFailure {
+                runCatching { resolver.delete(uri, null, null) }
+            }.getOrNull()
+        } else {
+            val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir
+            val outDir = File(baseDir, "AUVORA").apply { mkdirs() }
+            val dest = File(outDir, fileName)
+            runCatching {
+                FileInputStream(tempFile).use { input ->
+                    FileOutputStream(dest).use { out -> input.copyTo(out, 16 * 1024) }
+                }
+                MediaScannerConnection.scanFile(context, arrayOf(dest.absolutePath), arrayOf("audio/mp4"), null)
+                Uri.fromFile(dest)
+            }.getOrNull()
+        }
+    }
+
+    private fun publishVideoFileToMediaStore(
+        context: Context,
+        tempFile: File,
+        fileName: String,
+        title: String,
+        durationMs: Long,
+    ): Uri? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Video.Media.TITLE, title)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, VIDEO_OUTPUT_FOLDER)
+                put(MediaStore.Video.Media.DURATION, durationMs.coerceAtLeast(0L))
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+            runCatching {
+                resolver.openOutputStream(uri)?.use { out ->
+                    FileInputStream(tempFile).use { input -> input.copyTo(out, 16 * 1024) }
+                } ?: error("Null output stream")
+                val finalize = ContentValues().apply {
+                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, finalize, null, null)
+                uri
+            }.onFailure {
+                runCatching { resolver.delete(uri, null, null) }
+            }.getOrNull()
+        } else {
+            val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
+            val outDir = File(baseDir, "AUVORA").apply { mkdirs() }
+            val dest = File(outDir, fileName)
+            runCatching {
+                FileInputStream(tempFile).use { input ->
+                    FileOutputStream(dest).use { out -> input.copyTo(out, 16 * 1024) }
+                }
+                MediaScannerConnection.scanFile(context, arrayOf(dest.absolutePath), arrayOf("video/mp4"), null)
+                Uri.fromFile(dest)
+            }.getOrNull()
+        }
+    }
+}

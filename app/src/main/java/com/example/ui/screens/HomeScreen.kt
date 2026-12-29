@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,10 +25,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.Album
@@ -35,27 +37,37 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.Album
 import com.example.model.Artist
 import com.example.model.ArtworkFallbackType
 import com.example.model.AudioPermissionStatus
+import com.example.model.LocalVideo
 import com.example.model.PodcastEpisode
 import com.example.model.VideoPermissionStatus
+import com.example.model.formatVideoDuration
 import com.example.state.SonoraUiState
+import com.example.ui.components.AuvoraFallbackArtworkImage
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
@@ -84,6 +96,14 @@ fun HomeScreen(
     onRefreshMedia: () -> Unit,
     onOpenPermissionSettings: () -> Unit = {},
     moreMenuCallbacks: SonoraMoreMenuCallbacks? = null,
+    pinnedVideos: List<LocalVideo> = emptyList(),
+    continueWatchingVideos: List<LocalVideo> = emptyList(),
+    recentVideos: List<LocalVideo> = emptyList(),
+    favoriteVideos: List<LocalVideo> = emptyList(),
+    videoPositionsMs: Map<String, Long> = emptyMap(),
+    loadVideoThumbnail: (suspend (LocalVideo) -> Bitmap?)? = null,
+    onPlayVideo: (LocalVideo, List<LocalVideo>) -> Unit = { _, _ -> },
+    onUnpinVideo: (LocalVideo) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
 
@@ -265,6 +285,124 @@ fun HomeScreen(
                         )
                     }
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.primary)
+                }
+            }
+        }
+
+        // Pinned Videos on Home (removable via X without deleting original file)
+        if (pinnedVideos.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(22.dp))
+                SectionHeader(
+                    title = "Pinned Videos",
+                    actionLabel = "Videos",
+                    onActionClick = onLocalVideosClick,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.testTag("home_pinned_videos_row"),
+                ) {
+                    items(pinnedVideos, key = { "home_pin_${it.uriString}" }) { video ->
+                        HomeVideoCard(
+                            video = video,
+                            progressFraction = null,
+                            showPinBadge = true,
+                            loadThumbnail = loadVideoThumbnail,
+                            onClick = { onPlayVideo(video, pinnedVideos) },
+                            onUnpin = { onUnpinVideo(video) },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Continue Watching Videos
+        if (continueWatchingVideos.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(22.dp))
+                SectionHeader(
+                    title = "Continue Watching",
+                    actionLabel = "See All",
+                    onActionClick = onLocalVideosClick,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.testTag("home_continue_watching_row"),
+                ) {
+                    items(continueWatchingVideos.take(8), key = { "home_cw_${it.uriString}" }) { video ->
+                        val pos = videoPositionsMs[video.uriString] ?: 0L
+                        val frac = if (video.durationMs > 0L) (pos.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f) else null
+                        HomeVideoCard(
+                            video = video,
+                            progressFraction = frac,
+                            showPinBadge = false,
+                            loadThumbnail = loadVideoThumbnail,
+                            onClick = { onPlayVideo(video, continueWatchingVideos) },
+                            onUnpin = null,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Recently Added Videos
+        if (recentVideos.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(22.dp))
+                SectionHeader(
+                    title = "Recently Added Videos",
+                    actionLabel = "See All",
+                    onActionClick = onLocalVideosClick,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.testTag("home_recent_videos_row"),
+                ) {
+                    items(recentVideos.take(8), key = { "home_rv_${it.uriString}" }) { video ->
+                        HomeVideoCard(
+                            video = video,
+                            progressFraction = null,
+                            showPinBadge = false,
+                            loadThumbnail = loadVideoThumbnail,
+                            onClick = { onPlayVideo(video, recentVideos) },
+                            onUnpin = null,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Favorite Videos
+        if (favoriteVideos.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(22.dp))
+                SectionHeader(
+                    title = "Favorite Videos",
+                    actionLabel = "See All",
+                    onActionClick = onLocalVideosClick,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.testTag("home_favorite_videos_row"),
+                ) {
+                    items(favoriteVideos.take(8), key = { "home_fv_${it.uriString}" }) { video ->
+                        HomeVideoCard(
+                            video = video,
+                            progressFraction = null,
+                            showPinBadge = false,
+                            loadThumbnail = loadVideoThumbnail,
+                            onClick = { onPlayVideo(video, favoriteVideos) },
+                            onUnpin = null,
+                        )
+                    }
                 }
             }
         }
@@ -705,3 +843,123 @@ private fun PodcastHomeCard(
         }
     }
 }
+
+@Composable
+private fun HomeVideoCard(
+    video: LocalVideo,
+    progressFraction: Float?,
+    showPinBadge: Boolean,
+    loadThumbnail: (suspend (LocalVideo) -> Bitmap?)?,
+    onClick: () -> Unit,
+    onUnpin: (() -> Unit)?,
+) {
+    val cs = MaterialTheme.colorScheme
+    val thumb by produceState<Bitmap?>(initialValue = null, video.uriString, video.customThumbnailUriString) {
+        value = loadThumbnail?.invoke(video)
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = cs.surfaceVariant,
+        modifier = Modifier
+            .width(168.dp)
+            .border(0.75.dp, cs.outline.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .testTag("home_video_card_${video.uriString.hashCode()}"),
+    ) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(94.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(Color.Black),
+            ) {
+                val bmp = thumb
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = video.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    AuvoraFallbackArtworkImage(
+                        drawableRes = R.drawable.img_fallback_video,
+                        contentDescription = video.title,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                if (showPinBadge) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.65f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.PushPin, contentDescription = "Pinned", tint = cs.primary, modifier = Modifier.size(13.dp))
+                    }
+                }
+                if (onUnpin != null) {
+                    IconButton(
+                        onClick = onUnpin,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .testTag("home_unpin_video_${video.uriString.hashCode()}"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.72f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Remove from Home", tint = Color.White, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp),
+                ) {
+                    Text(
+                        text = formatVideoDuration(video.durationMs),
+                        style = MaterialTheme.typography.labelSmall.copy(color = Color.White),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                }
+                if (progressFraction != null) {
+                    LinearProgressIndicator(
+                        progress = { progressFraction },
+                        color = cs.primary,
+                        trackColor = Color.White.copy(alpha = 0.25f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(3.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = video.title,
+                style = MaterialTheme.typography.labelLarge.copy(color = cs.onSurface),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${video.resolutionLabel} • ${video.folderName}",
+                style = MaterialTheme.typography.labelSmall.copy(color = cs.onSurfaceVariant),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+

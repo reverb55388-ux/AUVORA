@@ -24,7 +24,10 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
@@ -94,8 +97,11 @@ fun TrackOptionsBottomSheet(
     onShare: () -> Unit,
     onEditTags: (() -> Unit)? = null,
     onHideTrack: (() -> Unit)? = null,
+    onDeleteTrack: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = cs.surfaceContainerLow,
@@ -105,6 +111,7 @@ fun TrackOptionsBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
         ) {
@@ -115,23 +122,40 @@ fun TrackOptionsBottomSheet(
                         onPlayNow()
                         onDismiss()
                     }
-                    .padding(bottom = 16.dp),
+                    .padding(bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SonoraArtwork(
                     artwork = track.artwork,
                     contentDescription = track.title,
                     cornerRadius = 12.dp,
-                    modifier = Modifier.size(54.dp),
+                    modifier = Modifier.size(58.dp),
                 )
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(track.title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${track.artistName} • ${track.albumTitle}", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        track.title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${track.artistName} • ${track.albumTitle}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${formatDuration(track.durationSeconds)} • ${track.genre.ifBlank { "AUDIO" }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                    )
                 }
             }
             HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             SheetActionRow(
                 icon = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
@@ -181,12 +205,85 @@ fun TrackOptionsBottomSheet(
             if (onHideTrack != null) {
                 SheetActionRow(
                     icon = Icons.Filled.VisibilityOff,
-                    iconTint = MaterialTheme.colorScheme.secondary,
+                    iconTint = cs.secondary,
                     label = "Hide in AUVORA (keeps file)",
                     onClick = { onHideTrack(); onDismiss() },
                 )
             }
+            if (onDeleteTrack != null && !track.mediaUriString.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    onClick = { showDeleteConfirm = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = androidx.compose.ui.graphics.Color(0xFFDC2626).copy(alpha = 0.22f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            androidx.compose.ui.graphics.Color(0xFFEF4444).copy(alpha = 0.65f),
+                            RoundedCornerShape(14.dp),
+                        )
+                        .testTag("track_options_delete_button"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = "Delete Audio",
+                            tint = androidx.compose.ui.graphics.Color(0xFFF87171),
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Text(
+                            text = "Delete Audio",
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                color = androidx.compose.ui.graphics.Color(0xFFFCA5A5),
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                color = cs.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .testTag("track_options_cancel_button"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Cancel",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            color = cs.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                }
+            }
         }
+    }
+
+    if (showDeleteConfirm && onDeleteTrack != null) {
+        DeleteSingleMediaConfirmDialog(
+            title = track.title,
+            fileInfo = "${track.artistName} • ${formatDuration(track.durationSeconds)} • ${track.genre.ifBlank { "AUDIO" }}",
+            mediaTypeLabel = "Audio",
+            onConfirm = {
+                showDeleteConfirm = false
+                onDismiss()
+                onDeleteTrack()
+            },
+            onDismiss = { showDeleteConfirm = false },
+        )
     }
 }
 

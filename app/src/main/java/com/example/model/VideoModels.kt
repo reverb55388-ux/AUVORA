@@ -20,6 +20,8 @@ data class LocalVideo(
     val folderName: String,
     val relativePath: String,
     val isPickedExternally: Boolean = false,
+    val customThumbnailUriString: String? = null,
+    val description: String = "",
 ) {
     val formatBadge: String
         get() = when {
@@ -76,6 +78,18 @@ enum class VideoResizeMode(val label: String) {
     FIT("Fit"),
     ZOOM("Crop"),
     FILL("Stretch"),
+}
+
+enum class VideoLoopMode(val label: String) {
+    OFF("Off"),
+    LOOP_ONE("Loop One"),
+    REPEAT_ALL("Repeat All"),
+}
+
+enum class VideoBrightnessMode(val label: String) {
+    AUTO("Auto"),
+    MANUAL("Manual"),
+    FULL("Full"),
 }
 
 enum class VideoPermissionStatus {

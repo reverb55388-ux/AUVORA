@@ -33,14 +33,20 @@ import com.example.media.AuvoraPlaybackService
 import com.example.media.DualAudioEngine
 import com.example.media.DualSide
 import com.example.media.StereoPcmMixer
+import com.example.media.VideoCropAspect
+import com.example.media.VideoEditSpec
+import com.example.media.VideoMediaProcessor
 import com.example.state.DualEarbudViewModel
 import com.example.state.DualEarbudUiState
 import com.example.ui.components.BulkActionsBar
 import com.example.ui.components.DeleteMediaConfirmDialog
+import com.example.ui.components.TrackOptionsBottomSheet
 import com.example.ui.screens.DualEarbudPlayerScreen
 import com.example.ui.screens.EditTagsScreen
+import com.example.ui.screens.VideoOptionsSheet
 import com.example.util.Id3v2TagWriter
 import com.example.util.MediaActionsHelper
+import com.example.util.TagWriteResult
 import com.example.model.AccentPalette
 import com.example.model.AppLanguage
 import com.example.model.AppearanceMode
@@ -1661,6 +1667,253 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("video_library_screen").performScrollToNode(hasTestTag(tag1))
         composeRule.onNodeWithTag(tag1).assertIsDisplayed()
         composeRule.onNodeWithTag(tag2).assertIsDisplayed()
+    }
+
+    @Test
+    fun `music options sheet shows Delete Audio button and confirms deletion with song name`() {
+        val song = unitTestTrack(id = "del_song_1", title = "Dream Big")
+            .copy(mediaUriString = "content://media/external/audio/media/99")
+        var deleteConfirmed = false
+        composeRule.setContent {
+            AuvoraTheme {
+                TrackOptionsBottomSheet(
+                    track = song,
+                    isFavorite = false,
+                    isDownloaded = false,
+                    onDismiss = {},
+                    onPlayNow = {},
+                    onAddToQueue = {},
+                    onAddToPlaylist = {},
+                    onToggleFavorite = {},
+                    onToggleDownload = {},
+                    onViewAlbum = {},
+                    onViewArtist = {},
+                    onShare = {},
+                    onEditTags = {},
+                    onHideTrack = {},
+                    onDeleteTrack = { deleteConfirmed = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("track_options_delete_button").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("\"Dream Big\"", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("delete_single_confirm_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(deleteConfirmed)
+    }
+
+    @Test
+    fun `video options sheet shows Edit Video Video to Audio Play as Audio Add to Home and Delete Video`() {
+        val video = unitTestVideo(id = 42L, title = "Beautiful Nature")
+        var editVideoCalled = false
+        var toAudioCalled = false
+        var playAsAudioCalled = false
+        var pinCalled = false
+        var deleteCalled = false
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoOptionsSheet(
+                    video = video,
+                    isFavorite = false,
+                    isPinnedToHome = false,
+                    savedPositionMs = 0L,
+                    activePlaylistTitle = null,
+                    onDismiss = {},
+                    onPlayResume = {},
+                    onAddToPlaylist = {},
+                    onRemoveFromCurrentPlaylist = null,
+                    onToggleFavorite = {},
+                    onEditVideo = { editVideoCalled = true },
+                    onEditTitle = {},
+                    onVideoToAudio = { toAudioCalled = true },
+                    onPlayAsAudio = { playAsAudioCalled = true },
+                    onTogglePinToHome = { pinCalled = true },
+                    onShowInfo = {},
+                    onShare = {},
+                    onOpenLocation = {},
+                    onRemoveFromLibrary = {},
+                    onDeleteVideo = { deleteCalled = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_options_edit_video").performScrollTo().performClick()
+        assertTrue(editVideoCalled)
+        composeRule.onNodeWithTag("video_options_to_audio").performScrollTo().performClick()
+        assertTrue(toAudioCalled)
+        composeRule.onNodeWithTag("video_options_play_as_audio").performScrollTo().performClick()
+        assertTrue(playAsAudioCalled)
+        composeRule.onNodeWithTag("video_options_add_to_home").performScrollTo().performClick()
+        assertTrue(pinCalled)
+        composeRule.onNodeWithTag("video_options_delete_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("\"Beautiful Nature\"", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("delete_single_confirm_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(deleteCalled)
+    }
+
+    @Test
+    fun `edit tags saving state shows progress indicator and blocks duplicate saves`() {
+        val song = unitTestTrack(id = "anr_song", title = "Long Track")
+        var saveCount = 0
+        composeRule.setContent {
+            AuvoraTheme {
+                EditTagsScreen(
+                    audioTrack = song,
+                    bottomPadding = 0.dp,
+                    isSaving = true,
+                    saveErrorMessage = null,
+                    onCancelSave = {},
+                    onBackClick = {},
+                    onSaveAudioTags = { _, _, _, _ -> saveCount++ },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edit_tags_saving_indicator").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Saving tags...", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_tags_save_button").performClick()
+        assertEquals(0, saveCount)
+    }
+
+    @Test
+    fun `video media processor validates specs and computes rotated crop NDC accurately`() {
+        val badSpec = VideoEditSpec(
+            title = "",
+            description = "",
+            trimStartMs = 0L,
+            trimEndMs = 5_000L,
+            rotationDegrees = 0,
+            cropAspect = VideoCropAspect.ORIGINAL,
+            outputFileName = "out",
+        )
+        assertEquals("Title cannot be empty.", VideoMediaProcessor.validateEditSpec(badSpec, 10_000L))
+
+        val tooShort = badSpec.copy(title = "Ok", trimStartMs = 5_000L, trimEndMs = 5_200L)
+        assertTrue(VideoMediaProcessor.validateEditSpec(tooShort, 10_000L) != null)
+
+        val valid = badSpec.copy(title = "Clip", trimStartMs = 1_000L, trimEndMs = 8_000L)
+        assertNull(VideoMediaProcessor.validateEditSpec(valid, 10_000L))
+
+        // 1920x1080 cropped to 1:1 should trim left/right evenly with full vertical range
+        val squareCrop = VideoMediaProcessor.computeCropBoundsNdc(1920, 1080, 0, VideoCropAspect.RATIO_1_1)
+        assertTrue(squareCrop != null)
+        assertEquals(-1f, squareCrop!!.bottom, 0.001f)
+        assertEquals(1f, squareCrop.top, 0.001f)
+        assertEquals(0.5625f, squareCrop.right, 0.01f)
+        assertEquals(-0.5625f, squareCrop.left, 0.01f)
+
+        // Rotated 90° turns 1920x1080 into 1080x1920; cropping to 16:9 trims top/bottom
+        val rotCrop = VideoMediaProcessor.computeCropBoundsNdc(1920, 1080, 90, VideoCropAspect.RATIO_16_9)
+        assertTrue(rotCrop != null)
+        assertEquals(-1f, rotCrop!!.left, 0.001f)
+        assertEquals(1f, rotCrop.right, 0.001f)
+        assertTrue(rotCrop.top < 0.5f && rotCrop.bottom > -0.5f)
+    }
+
+    @Test
+    fun `dual earbud channel test pcm isolates left and right with zero opposite channel energy`() {
+        val leftPcm = DualAudioEngine.generateChannelTestPcm(DualSide.LEFT, freqHz = 440.0, durationMs = 200)
+        var leftEnergy = 0L
+        var rightBleed = 0
+        for (i in 0 until leftPcm.size step 2) {
+            leftEnergy += kotlin.math.abs(leftPcm[i].toInt())
+            rightBleed += kotlin.math.abs(leftPcm[i + 1].toInt())
+        }
+        assertTrue("Left tone must have signal", leftEnergy > 0L)
+        assertEquals("Right channel must be strictly 0 during Left test", 0, rightBleed)
+
+        val rightPcm = DualAudioEngine.generateChannelTestPcm(DualSide.RIGHT, freqHz = 660.0, durationMs = 200)
+        var rightEnergy = 0L
+        var leftBleed = 0
+        for (i in 0 until rightPcm.size step 2) {
+            leftBleed += kotlin.math.abs(rightPcm[i].toInt())
+            rightEnergy += kotlin.math.abs(rightPcm[i + 1].toInt())
+        }
+        assertTrue("Right tone must have signal", rightEnergy > 0L)
+        assertEquals("Left channel must be strictly 0 during Right test", 0, leftBleed)
+    }
+
+    @Test
+    fun `dual earbud screen removes speaker warning and displays bluetooth settings and channel tests`() {
+        composeRule.setContent {
+            AuvoraTheme {
+                DualEarbudPlayerScreen(
+                    state = DualEarbudUiState(
+                        isDualModeEnabled = true,
+                        audioRoute = AudioRouteMonitor.evaluateSpeakerRoute(),
+                    ),
+                    allTracks = emptyList(),
+                    playlists = emptyList(),
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onRefreshRoute = {},
+                    onSetDualMode = {},
+                    onOpenPicker = {},
+                    onSelectTrack = { _, _, _ -> },
+                    onTogglePlayPause = {},
+                    onSeek = { _, _ -> },
+                    onPrevious = {},
+                    onNext = {},
+                    onCycleRepeat = {},
+                    onToggleShuffle = {},
+                    onVolumeChange = { _, _ -> },
+                    onOpenQueue = {},
+                    onRemoveFromQueue = { _, _ -> },
+                    onOpenPlaylists = {},
+                    onSelectPlaylist = { _, _ -> },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        // Device speaker warning banner must NOT be shown on Dual Earbud screen
+        assertTrue(composeRule.onAllNodesWithTag("dual_compatibility_warning").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Playing on device speaker", substring = true).fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("dual_left_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("dual_right_panel").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("dual_earbud_screen").performScrollToNode(hasTestTag("dual_channel_test_card"))
+        composeRule.onNodeWithTag("dual_left_test_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("dual_right_test_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("dual_separation_test_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("dual_earbud_screen").performScrollToNode(hasTestTag("dual_bluetooth_settings_button"))
+        composeRule.onNodeWithTag("dual_bluetooth_settings_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("dual_exit_mode_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun `home video pinning computes pinned continue watching and favorite sections cleanly`() {
+        val v1 = unitTestVideo(id = 1L, title = "Pinned Clip", durationMs = 60_000L)
+        val v2 = unitTestVideo(id = 2L, title = "Half Watched", durationMs = 60_000L)
+        val v3 = unitTestVideo(id = 3L, title = "Finished", durationMs = 60_000L)
+        val state = VideoLibraryUiState(
+            videos = listOf(v1, v2, v3),
+            pinnedUris = setOf(v1.uriString),
+            favoriteUris = setOf(v1.uriString, v3.uriString),
+            playbackPositionsMs = mapOf(
+                v2.uriString to 25_000L,
+                v3.uriString to 59_500L,
+            ),
+        )
+        assertEquals(listOf(v1), state.pinnedVideos)
+        assertEquals(listOf(v2), state.continueWatching)
+        assertEquals(listOf(v1, v3), state.favoriteVideos)
+    }
+
+    @Test
+    fun `media actions helper returns honest SavedAppSideOnly when uri is missing`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val res = MediaActionsHelper.attemptAudioTagUpdateAsync(
+            context = app,
+            uriString = null,
+            title = "Title",
+            artist = "Artist",
+            album = "Album",
+            coverUriString = null,
+        )
+        assertTrue(res is TagWriteResult.SavedAppSideOnly)
     }
 
     private fun unitTestArtist(id: String, name: String) = Artist(

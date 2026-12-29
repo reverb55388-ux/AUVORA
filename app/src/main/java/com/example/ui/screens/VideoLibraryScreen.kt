@@ -30,16 +30,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
@@ -50,6 +56,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -100,6 +107,7 @@ import com.example.state.VideoLibraryUiState
 import com.example.ui.components.AuvoraFallbackArtworkImage
 import com.example.ui.components.BulkActionsBar
 import com.example.ui.components.DeleteMediaConfirmDialog
+import com.example.ui.components.DeleteSingleMediaConfirmDialog
 import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraFilterPill
@@ -154,6 +162,11 @@ fun VideoLibraryScreen(
     onDeleteSelectedVideos: () -> Unit = {},
     onShareVideo: (LocalVideo) -> Unit = {},
     onEditVideoTags: (LocalVideo) -> Unit = {},
+    onEditVideo: (LocalVideo) -> Unit = {},
+    onVideoToAudio: (LocalVideo) -> Unit = {},
+    onPlayVideoAsAudio: (LocalVideo) -> Unit = {},
+    onTogglePinToHome: (LocalVideo) -> Unit = {},
+    onDeleteVideo: (LocalVideo) -> Unit = {},
     mediaViewStyle: MediaViewStyle = MediaViewStyle.LIST,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -684,6 +697,7 @@ fun VideoLibraryScreen(
         VideoOptionsSheet(
             video = video,
             isFavorite = video.uriString in state.favoriteUris,
+            isPinnedToHome = video.uriString in state.pinnedUris,
             savedPositionMs = state.playbackPositionsMs[video.uriString] ?: 0L,
             activePlaylistTitle = activePlaylist?.title,
             onDismiss = onDismissOptions,
@@ -699,11 +713,27 @@ fun VideoLibraryScreen(
                 }
             } else null,
             onToggleFavorite = { onToggleFavorite(video.uriString) },
-            onShowInfo = { onOpenInfoDialog(video) },
+            onEditVideo = {
+                onDismissOptions()
+                onEditVideo(video)
+            },
             onEditTitle = {
                 onDismissOptions()
                 onEditVideoTags(video)
             },
+            onVideoToAudio = {
+                onDismissOptions()
+                onVideoToAudio(video)
+            },
+            onPlayAsAudio = {
+                onDismissOptions()
+                onPlayVideoAsAudio(video)
+            },
+            onTogglePinToHome = {
+                onDismissOptions()
+                onTogglePinToHome(video)
+            },
+            onShowInfo = { onOpenInfoDialog(video) },
             onShare = {
                 onDismissOptions()
                 onShareVideo(video)
@@ -713,6 +743,10 @@ fun VideoLibraryScreen(
                 onOpenOriginalLocation(video)
             },
             onRemoveFromLibrary = { onRemoveFromLibraryOnly(video) },
+            onDeleteVideo = {
+                onDismissOptions()
+                onDeleteVideo(video)
+            },
         )
     }
 
@@ -767,7 +801,11 @@ fun VideoThumbnailBox(
     showPlayOverlayOnRealThumbnail: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
-    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = video.uriString) {
+    val bitmap by produceState<Bitmap?>(
+        initialValue = null,
+        key1 = video.uriString,
+        key2 = video.customThumbnailUriString,
+    ) {
         value = loadThumbnail(video)
     }
 
@@ -1196,9 +1234,10 @@ private fun VideoListCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun VideoOptionsSheet(
+fun VideoOptionsSheet(
     video: LocalVideo,
     isFavorite: Boolean,
+    isPinnedToHome: Boolean = false,
     savedPositionMs: Long,
     activePlaylistTitle: String?,
     onDismiss: () -> Unit,
@@ -1206,13 +1245,20 @@ private fun VideoOptionsSheet(
     onAddToPlaylist: () -> Unit,
     onRemoveFromCurrentPlaylist: (() -> Unit)?,
     onToggleFavorite: () -> Unit,
-    onShowInfo: () -> Unit,
+    onEditVideo: () -> Unit = {},
     onEditTitle: () -> Unit = {},
+    onVideoToAudio: () -> Unit = {},
+    onPlayAsAudio: () -> Unit = {},
+    onTogglePinToHome: () -> Unit = {},
+    onShowInfo: () -> Unit,
     onShare: () -> Unit = {},
     onOpenLocation: () -> Unit,
     onRemoveFromLibrary: () -> Unit,
+    onDeleteVideo: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = cs.surface,
@@ -1221,12 +1267,18 @@ private fun VideoOptionsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
         ) {
-            Text(video.title, style = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "${video.resolutionLabel} • ${formatVideoDuration(video.durationMs)} • ${formatFileSize(video.sizeBytes)}",
+                video.title,
+                style = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface, fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${video.resolutionLabel} • ${video.formatBadge} • ${formatFileSize(video.sizeBytes)} • ${formatVideoDuration(video.durationMs)}",
                 style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -1235,6 +1287,7 @@ private fun VideoOptionsSheet(
 
             VideoSheetRow(
                 icon = Icons.Filled.PlayArrow,
+                iconTint = cs.primary,
                 label = if (savedPositionMs > 1500L) "Resume (${formatVideoDuration(savedPositionMs)})" else "Play Video",
                 onClick = onPlayResume,
             )
@@ -1260,6 +1313,32 @@ private fun VideoOptionsSheet(
             VideoSheetRow(
                 icon = Icons.Filled.Edit,
                 iconTint = cs.primary,
+                label = "Edit Video",
+                onClick = onEditVideo,
+                modifier = Modifier.testTag("video_options_edit_video"),
+            )
+            VideoSheetRow(
+                icon = Icons.Filled.Audiotrack,
+                iconTint = cs.secondary,
+                label = "Video to Audio",
+                onClick = onVideoToAudio,
+                modifier = Modifier.testTag("video_options_to_audio"),
+            )
+            VideoSheetRow(
+                icon = Icons.Filled.Headphones,
+                label = "Play as Audio",
+                onClick = onPlayAsAudio,
+                modifier = Modifier.testTag("video_options_play_as_audio"),
+            )
+            VideoSheetRow(
+                icon = Icons.Filled.Home,
+                iconTint = if (isPinnedToHome) cs.primary else cs.onSurface,
+                label = if (isPinnedToHome) "Remove from Home" else "Add to Home",
+                onClick = onTogglePinToHome,
+                modifier = Modifier.testTag("video_options_add_to_home"),
+            )
+            VideoSheetRow(
+                icon = Icons.Filled.Edit,
                 label = "Edit Title",
                 onClick = onEditTitle,
             )
@@ -1279,11 +1358,79 @@ private fun VideoOptionsSheet(
                 onClick = onOpenLocation,
             )
             VideoSheetRow(
-                icon = Icons.Filled.DeleteSweep,
+                icon = Icons.Filled.VisibilityOff,
+                iconTint = cs.secondary,
                 label = "Hide in AUVORA (keeps file)",
                 onClick = onRemoveFromLibrary,
             )
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                onClick = { showDeleteConfirm = true },
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFFDC2626).copy(alpha = 0.22f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                    .testTag("video_options_delete_button"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = "Delete Video",
+                        tint = Color(0xFFF87171),
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = "Delete Video",
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            color = Color(0xFFFCA5A5),
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                color = cs.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .testTag("video_options_cancel_button"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Cancel",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            color = cs.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                }
+            }
         }
+    }
+
+    if (showDeleteConfirm) {
+        DeleteSingleMediaConfirmDialog(
+            title = video.title,
+            fileInfo = "${video.resolutionLabel} • ${formatVideoDuration(video.durationMs)} • ${formatFileSize(video.sizeBytes)}",
+            mediaTypeLabel = "Video",
+            onConfirm = {
+                showDeleteConfirm = false
+                onDeleteVideo()
+            },
+            onDismiss = { showDeleteConfirm = false },
+        )
     }
 }
 
@@ -1500,13 +1647,14 @@ private fun VideoSheetRow(
     label: String,
     iconTint: Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 13.dp),
+            .padding(horizontal = 8.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))

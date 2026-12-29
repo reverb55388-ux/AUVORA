@@ -43,6 +43,7 @@ data class VideoLibraryUiState(
     val searchQuery: String = "",
     val favoriteUris: Set<String> = emptySet(),
     val hiddenUris: Set<String> = emptySet(),
+    val pinnedUris: Set<String> = emptySet(),
     val playbackPositionsMs: Map<String, Long> = emptyMap(),
     val history: List<VideoHistoryEntry> = emptyList(),
     val preferredSpeed: Float = 1.0f,
@@ -59,6 +60,20 @@ data class VideoLibraryUiState(
 ) {
     val recentlyAdded: List<LocalVideo>
         get() = videos.sortedByDescending { it.dateAddedSeconds }.take(10)
+
+    val pinnedVideos: List<LocalVideo>
+        get() = videos.filter { it.uriString in pinnedUris }
+
+    val continueWatching: List<LocalVideo>
+        get() = videos.filter { v ->
+            val pos = playbackPositionsMs[v.uriString] ?: 0L
+            pos > 1500L && (v.durationMs <= 0L || pos < v.durationMs - 3000L)
+        }
+            .sortedByDescending { v -> history.firstOrNull { it.uriString == v.uriString }?.playedAtEpochMs ?: 0L }
+            .take(8)
+
+    val favoriteVideos: List<LocalVideo>
+        get() = videos.filter { it.uriString in favoriteUris }
 
     val recentlyPlayed: List<LocalVideo>
         get() = history.mapNotNull { entry -> videos.firstOrNull { it.uriString == entry.uriString } }
@@ -148,6 +163,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                 _uiState.update {
                     it.copy(
                         hiddenUris = prefs.hiddenUris,
+                        pinnedUris = prefs.pinnedUris,
                         playbackPositionsMs = prefs.positionsMs,
                         preferredSpeed = prefs.playbackSpeed,
                     )
@@ -289,11 +305,37 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
 
     private fun applyOverrideToVideo(video: LocalVideo): LocalVideo {
         val ov = latestVideoOverrides[video.uriString] ?: return video
-        val customTitle = ov.title?.takeIf { it.isNotBlank() } ?: return video
-        return video.copy(title = customTitle)
+        val customTitle = ov.title?.takeIf { it.isNotBlank() } ?: video.title
+        val customThumb = ov.coverUriString ?: video.customThumbnailUriString
+        val customDesc = ov.description ?: video.description
+        return video.copy(
+            title = customTitle,
+            customThumbnailUriString = customThumb,
+            description = customDesc,
+        )
     }
 
-    suspend fun loadThumbnail(video: LocalVideo): Bitmap? = repository.loadThumbnail(video)
+    suspend fun loadThumbnail(video: LocalVideo): Bitmap? {
+        val customUri = video.customThumbnailUriString
+        if (!customUri.isNullOrBlank()) {
+            val customBmp = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val uri = android.net.Uri.parse(customUri)
+                    val ctx = getApplication<Application>()
+                    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                    if (uri.scheme == "file" && uri.path != null) {
+                        android.graphics.BitmapFactory.decodeFile(uri.path, opts)
+                    } else {
+                        ctx.contentResolver.openInputStream(uri)?.use {
+                            android.graphics.BitmapFactory.decodeStream(it, null, opts)
+                        }
+                    }
+                }
+            }.getOrNull()
+            if (customBmp != null) return customBmp
+        }
+        return repository.loadThumbnail(video)
+    }
 
     fun selectFilter(filter: VideoLibraryFilter) {
         _uiState.update {
@@ -663,6 +705,27 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         showMessage("Hidden ${uris.size} video${if (uris.size == 1) "" else "s"} in AUVORA (files kept)")
     }
 
+    fun togglePinToHome(uriString: String) {
+        val nowPinned = uriString !in _uiState.value.pinnedUris
+        _uiState.update { state ->
+            state.copy(
+                pinnedUris = if (nowPinned) state.pinnedUris + uriString else state.pinnedUris - uriString,
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.setPinned(uriString, nowPinned)
+        }
+        showMessage(if (nowPinned) "Pinned video to Home" else "Removed video from Home (file kept)")
+    }
+
+    fun removePinnedFromHome(uriString: String) {
+        _uiState.update { state -> state.copy(pinnedUris = state.pinnedUris - uriString) }
+        viewModelScope.launch {
+            prefsStore.setPinned(uriString, false)
+        }
+        showMessage("Removed video from Home (original file kept)")
+    }
+
     fun removeDeletedVideoUris(deletedUris: Set<String>) {
         if (deletedUris.isEmpty()) return
         _uiState.update { state ->
@@ -670,6 +733,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                 videos = state.videos.filterNot { it.uriString in deletedUris },
                 hiddenVideos = state.hiddenVideos.filterNot { it.uriString in deletedUris },
                 hiddenUris = state.hiddenUris - deletedUris,
+                pinnedUris = state.pinnedUris - deletedUris,
                 selectedVideoUris = emptySet(),
                 selectedVideoOrder = emptyList(),
                 isMultiSelectMode = false,
@@ -677,11 +741,45 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         }
         viewModelScope.launch {
             prefsStore.unhideVideos(deletedUris)
+            prefsStore.unpinAll(deletedUris)
         }
     }
 
+    suspend fun copyCustomThumbnail(videoUriString: String, sourceUri: android.net.Uri): String? =
+        metadataOverridesStore.copyCoverToInternalStorage("vid_${videoUriString.hashCode()}", sourceUri)
+
     fun applyVideoTitleOverride(uriString: String, title: String, statusNote: String) {
-        val ov = MediaTagOverride(title = title.trim())
+        val existing = latestVideoOverrides[uriString]
+        val ov = MediaTagOverride(
+            title = title.trim(),
+            coverUriString = existing?.coverUriString,
+            description = existing?.description,
+        )
+        latestVideoOverrides = latestVideoOverrides + (uriString to ov)
+        _uiState.update { state ->
+            state.copy(
+                videos = state.videos.map(::applyOverrideToVideo),
+                hiddenVideos = state.hiddenVideos.map(::applyOverrideToVideo),
+            )
+        }
+        viewModelScope.launch {
+            metadataOverridesStore.saveVideoOverride(uriString, ov)
+        }
+        showMessage(statusNote)
+    }
+
+    fun applyVideoMetadataOverride(
+        uriString: String,
+        title: String,
+        description: String,
+        customThumbnailUri: String?,
+        statusNote: String,
+    ) {
+        val ov = MediaTagOverride(
+            title = title.trim(),
+            description = description.trim(),
+            coverUriString = customThumbnailUri,
+        )
         latestVideoOverrides = latestVideoOverrides + (uriString to ov)
         _uiState.update { state ->
             state.copy(

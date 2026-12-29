@@ -12,8 +12,15 @@ import android.provider.MediaStore
 import com.example.model.LocalVideo
 import com.example.model.Track
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
+
 sealed class TagWriteResult {
     data object UpdatedInMediaStore : TagWriteResult()
+    data class UpdatedMediaStoreOnly(val reason: String) : TagWriteResult()
     data class NeedsPermission(val intentSender: IntentSender) : TagWriteResult()
     data class SavedAppSideOnly(val reason: String) : TagWriteResult()
 }
@@ -160,9 +167,41 @@ object MediaActionsHelper {
         return DeleteBatchResult(deleted, failed)
     }
 
+    suspend fun attemptAudioTagUpdateAsync(
+        context: Context,
+        uriString: String?,
+        title: String,
+        artist: String,
+        album: String,
+        coverUriString: String? = null,
+    ): TagWriteResult {
+        val ctx = currentCoroutineContext()
+        return withContext(Dispatchers.IO) {
+            attemptAudioTagUpdate(
+                context = context,
+                uriString = uriString,
+                title = title,
+                artist = artist,
+                album = album,
+                coverUriString = coverUriString,
+                onCheckActive = { ctx.ensureActive() },
+            )
+        }
+    }
+
+    suspend fun attemptVideoTitleUpdateAsync(
+        context: Context,
+        uriString: String,
+        title: String,
+    ): TagWriteResult = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
+        attemptVideoTitleUpdate(context, uriString, title)
+    }
+
     /**
      * Attempts to write audio TITLE/ARTIST/ALBUM back into MediaStore and MP3 ID3v2 tags when writable.
-     * Falls back cleanly to [TagWriteResult.SavedAppSideOnly] when Android scoped storage denies direct edits.
+     * Falls back honestly to [TagWriteResult.SavedAppSideOnly] or [TagWriteResult.UpdatedMediaStoreOnly]
+     * so AUVORA never claims original embedded file metadata changed when it did not.
      */
     fun attemptAudioTagUpdate(
         context: Context,
@@ -171,12 +210,13 @@ object MediaActionsHelper {
         artist: String,
         album: String,
         coverUriString: String? = null,
+        onCheckActive: () -> Unit = {},
     ): TagWriteResult {
         if (uriString.isNullOrBlank()) {
-            return TagWriteResult.SavedAppSideOnly("No MediaStore URI — saved inside AUVORA")
+            return TagWriteResult.SavedAppSideOnly("Saved in AUVORA only (no device file URI)")
         }
         val uri = runCatching { Uri.parse(uriString) }.getOrNull()
-            ?: return TagWriteResult.SavedAppSideOnly("Invalid URI — saved inside AUVORA")
+            ?: return TagWriteResult.SavedAppSideOnly("Saved in AUVORA only (invalid URI)")
 
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.TITLE, title)
@@ -185,8 +225,10 @@ object MediaActionsHelper {
         }
 
         return try {
+            onCheckActive()
             val updated = context.contentResolver.update(uri, values, null, null)
-            val id3Written = runCatching {
+            onCheckActive()
+            val id3Outcome = runCatching {
                 Id3v2TagWriter.attemptWriteToUri(
                     context = context,
                     uri = uri,
@@ -194,16 +236,25 @@ object MediaActionsHelper {
                     artist = artist,
                     album = album,
                     coverUriString = coverUriString,
+                    onCheckActive = onCheckActive,
                 )
             }.getOrElse { err ->
-                if (err is SecurityException) throw err
-                false
+                if (err is SecurityException || err is CancellationException) throw err
+                Id3WriteOutcome.FAILED
             }
-            if (updated > 0 || id3Written) {
-                TagWriteResult.UpdatedInMediaStore
-            } else {
-                TagWriteResult.SavedAppSideOnly("Device declined direct tag write — saved inside AUVORA")
+            when {
+                id3Outcome == Id3WriteOutcome.WRITTEN -> TagWriteResult.UpdatedInMediaStore
+                updated > 0 && id3Outcome == Id3WriteOutcome.FILE_TOO_LARGE ->
+                    TagWriteResult.UpdatedMediaStoreOnly("Updated MediaStore & AUVORA (file too large for safe ID3 rewrite)")
+                updated > 0 && id3Outcome == Id3WriteOutcome.UNSUPPORTED_FORMAT ->
+                    TagWriteResult.UpdatedMediaStoreOnly("Updated MediaStore & AUVORA (original file tags unchanged for this format)")
+                updated > 0 ->
+                    TagWriteResult.UpdatedMediaStoreOnly("Updated MediaStore & AUVORA (embedded file tags could not be rewritten)")
+                else ->
+                    TagWriteResult.SavedAppSideOnly("Saved in AUVORA only (original file unchanged)")
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (sec: SecurityException) {
             when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
@@ -211,15 +262,15 @@ object MediaActionsHelper {
                         MediaStore.createWriteRequest(context.contentResolver, listOf(uri)).intentSender
                     }.getOrNull()
                     if (sender != null) TagWriteResult.NeedsPermission(sender)
-                    else TagWriteResult.SavedAppSideOnly("Scoped storage blocked direct tag write — saved inside AUVORA")
+                    else TagWriteResult.SavedAppSideOnly("Saved in AUVORA only (scoped storage blocked device edit)")
                 }
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sec is RecoverableSecurityException -> {
                     TagWriteResult.NeedsPermission(sec.userAction.actionIntent.intentSender)
                 }
-                else -> TagWriteResult.SavedAppSideOnly("Storage permission denied direct edit — saved inside AUVORA")
+                else -> TagWriteResult.SavedAppSideOnly("Saved in AUVORA only (storage permission denied)")
             }
         } catch (t: Throwable) {
-            TagWriteResult.SavedAppSideOnly(t.message ?: "Saved inside AUVORA only")
+            TagWriteResult.SavedAppSideOnly("Saved in AUVORA only (${t.message ?: "write failed"})")
         }
     }
 
@@ -232,14 +283,14 @@ object MediaActionsHelper {
         title: String,
     ): TagWriteResult {
         val uri = runCatching { Uri.parse(uriString) }.getOrNull()
-            ?: return TagWriteResult.SavedAppSideOnly("Invalid URI — saved inside AUVORA")
+            ?: return TagWriteResult.SavedAppSideOnly("Saved in AUVORA only (invalid URI)")
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.TITLE, title)
         }
         return try {
             val updated = context.contentResolver.update(uri, values, null, null)
-            if (updated > 0) TagWriteResult.UpdatedInMediaStore
-            else TagWriteResult.SavedAppSideOnly("Device declined direct edit — title saved inside AUVORA")
+            if (updated > 0) TagWriteResult.UpdatedMediaStoreOnly("Updated video title in MediaStore & AUVORA")
+            else TagWriteResult.SavedAppSideOnly("Title saved in AUVORA only (original file unchanged)")
         } catch (sec: SecurityException) {
             when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
@@ -247,15 +298,15 @@ object MediaActionsHelper {
                         MediaStore.createWriteRequest(context.contentResolver, listOf(uri)).intentSender
                     }.getOrNull()
                     if (sender != null) TagWriteResult.NeedsPermission(sender)
-                    else TagWriteResult.SavedAppSideOnly("Scoped storage blocked direct edit — title saved inside AUVORA")
+                    else TagWriteResult.SavedAppSideOnly("Title saved in AUVORA only (scoped storage blocked edit)")
                 }
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sec is RecoverableSecurityException -> {
                     TagWriteResult.NeedsPermission(sec.userAction.actionIntent.intentSender)
                 }
-                else -> TagWriteResult.SavedAppSideOnly("Storage permission denied direct edit — title saved inside AUVORA")
+                else -> TagWriteResult.SavedAppSideOnly("Title saved in AUVORA only (permission denied)")
             }
         } catch (t: Throwable) {
-            TagWriteResult.SavedAppSideOnly(t.message ?: "Saved inside AUVORA only")
+            TagWriteResult.SavedAppSideOnly("Title saved in AUVORA only (${t.message ?: "write failed"})")
         }
     }
 }

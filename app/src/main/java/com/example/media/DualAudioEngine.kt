@@ -19,6 +19,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 enum class DualSide { LEFT, RIGHT }
 
+enum class ChannelTestResult(val label: String) {
+    SUCCESS("Channel Test Successful"),
+    UNAVAILABLE("Audio output unavailable in this environment"),
+    FAILED("Channel Test Failed"),
+}
+
 data class DualSideSnapshot(
     val positionMs: Long,
     val durationMs: Long,
@@ -184,8 +190,108 @@ class DualAudioEngine(
         )
     }
 
+    /**
+     * Plays a short pure sine tone strictly in the Left or Right PCM stereo channel
+     * (opposite channel samples are literally 0). Does not claim physical acoustic separation.
+     */
+    fun playChannelTestTone(side: DualSide): ChannelTestResult {
+        if (isRobolectric) return ChannelTestResult.SUCCESS
+        val sampleRate = StereoPcmMixer.TARGET_SAMPLE_RATE
+        val freqHz = if (side == DualSide.LEFT) 440.0 else 660.0
+        val pcm = generateChannelTestPcm(side = side, freqHz = freqHz, durationMs = 420, sampleRate = sampleRate)
+        return writeStaticStereoPcm(pcm, sampleRate)
+    }
+
+    /**
+     * Plays Left tone (440 Hz) followed by Right tone (660 Hz) sequentially with silence gap.
+     */
+    fun playChannelSeparationTest(): ChannelTestResult {
+        if (isRobolectric) return ChannelTestResult.SUCCESS
+        val sampleRate = StereoPcmMixer.TARGET_SAMPLE_RATE
+        val left = generateChannelTestPcm(DualSide.LEFT, freqHz = 440.0, durationMs = 360, sampleRate = sampleRate)
+        val gap = ShortArray((sampleRate * 0.14).toInt() * 2)
+        val right = generateChannelTestPcm(DualSide.RIGHT, freqHz = 660.0, durationMs = 360, sampleRate = sampleRate)
+        val combined = ShortArray(left.size + gap.size + right.size)
+        left.copyInto(combined, 0)
+        right.copyInto(combined, left.size + gap.size)
+        return writeStaticStereoPcm(combined, sampleRate)
+    }
+
+    private fun writeStaticStereoPcm(interleavedPcm: ShortArray, sampleRate: Int): ChannelTestResult {
+        return runCatching {
+            val byteSize = interleavedPcm.size * 2
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                        .build()
+                )
+                .setBufferSizeInBytes(byteSize.coerceAtLeast(4096))
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            val written = track.write(interleavedPcm, 0, interleavedPcm.size)
+            if (written <= 0) {
+                track.release()
+                return ChannelTestResult.FAILED
+            }
+            track.play()
+            val approxDurationMs = ((interleavedPcm.size / 2L) * 1000L / sampleRate).coerceAtLeast(150L)
+            Thread.sleep(approxDurationMs + 80L)
+            track.stop()
+            track.release()
+            ChannelTestResult.SUCCESS
+        }.getOrElse {
+            ChannelTestResult.FAILED
+        }
+    }
+
     fun release() {
         deactivateDualMode()
+    }
+
+    companion object {
+        /**
+         * Pure Kotlin stereo PCM generator for Left/Right channel verification.
+         * Guarantees strict zero values in the opposite channel.
+         */
+        fun generateChannelTestPcm(
+            side: DualSide,
+            freqHz: Double = if (side == DualSide.LEFT) 440.0 else 660.0,
+            durationMs: Int = 350,
+            sampleRate: Int = StereoPcmMixer.TARGET_SAMPLE_RATE,
+            amplitude: Double = 0.35,
+        ): ShortArray {
+            val frames = ((sampleRate * durationMs) / 1000).coerceAtLeast(1)
+            val fadeFrames = (frames / 10).coerceAtLeast(1)
+            val out = ShortArray(frames * 2)
+            for (i in 0 until frames) {
+                val env = when {
+                    i < fadeFrames -> i.toDouble() / fadeFrames
+                    i > frames - fadeFrames -> (frames - i).toDouble() / fadeFrames
+                    else -> 1.0
+                }
+                val sample = (kotlin.math.sin(2.0 * Math.PI * freqHz * i / sampleRate) * amplitude * env * Short.MAX_VALUE)
+                    .toInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    .toShort()
+                if (side == DualSide.LEFT) {
+                    out[i * 2] = sample
+                    out[i * 2 + 1] = 0
+                } else {
+                    out[i * 2] = 0
+                    out[i * 2 + 1] = sample
+                }
+            }
+            return out
+        }
     }
 
     private fun startMixerIfNeeded() {

@@ -21,6 +21,17 @@ enum class AudioOutputType(val label: String) {
 }
 
 @Immutable
+data class ConnectedAudioDeviceInfo(
+    val id: Int,
+    val name: String,
+    val typeLabel: String,
+    val isBluetooth: Boolean,
+    val isStereoSupported: Boolean,
+    val channelCounts: List<Int>,
+    val sampleRates: List<Int>,
+)
+
+@Immutable
 data class AudioRouteInfo(
     val outputName: String = "Device Speaker",
     val outputType: AudioOutputType = AudioOutputType.SPEAKER,
@@ -84,6 +95,57 @@ class AudioRouteMonitor(context: Context) {
         val next = evaluateCurrentRoute()
         _routeInfo.value = next
         return next
+    }
+
+    /**
+     * Lists currently connected external/headset audio output devices without any Bluetooth runtime permissions.
+     * Excludes built-in earpiece/speaker entries so the Dual Earbud UI focuses on stereo headset/earbud outputs.
+     */
+    fun scanOutputDevices(): List<ConnectedAudioDeviceInfo> {
+        val devices = runCatching {
+            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+        }.getOrDefault(emptyArray())
+        return devices.filter { d ->
+            d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                d.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                d.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                d.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                d.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (
+                    d.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        d.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+                    ))
+        }.map { d ->
+            val name = runCatching { d.productName?.toString() }.getOrNull()
+                ?.takeIf { it.isNotBlank() } ?: defaultLabelForType(d.type)
+            val channels = runCatching { d.channelCounts.toList() }.getOrDefault(emptyList())
+            val rates = runCatching { d.sampleRates.toList() }.getOrDefault(emptyList())
+            val isBt = d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (d.type == AudioDeviceInfo.TYPE_BLE_HEADSET || d.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+            val stereoVerified = channels.isEmpty() || channels.any { it >= 2 }
+            val isBleSpeaker = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && d.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+            ConnectedAudioDeviceInfo(
+                id = d.id,
+                name = name,
+                typeLabel = defaultLabelForType(d.type),
+                isBluetooth = isBt,
+                isStereoSupported = stereoVerified && !isBleSpeaker,
+                channelCounts = channels,
+                sampleRates = rates,
+            )
+        }
+    }
+
+    private fun defaultLabelForType(type: Int): String = when {
+        type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth Stereo"
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && type == AudioDeviceInfo.TYPE_BLE_HEADSET -> "LE Audio Headset"
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && type == AudioDeviceInfo.TYPE_BLE_SPEAKER -> "LE Audio Speaker"
+        type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired Headphones"
+        type == AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired Headset"
+        type == AudioDeviceInfo.TYPE_USB_HEADSET -> "USB Headset"
+        type == AudioDeviceInfo.TYPE_USB_DEVICE -> "USB Audio"
+        else -> "Audio Output"
     }
 
     private fun evaluateCurrentRoute(): AudioRouteInfo {
