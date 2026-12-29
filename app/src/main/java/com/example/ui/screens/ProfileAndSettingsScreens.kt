@@ -334,6 +334,7 @@ fun SettingsScreen(
     onShowBanner: (String) -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDualEarbudPlayer: () -> Unit = {},
+    onOpenVideoPlayerSettings: () -> Unit = {},
     onOpenTheme: () -> Unit = {},
     onOpenLanguage: () -> Unit = {},
     onOpenHiddenFiles: () -> Unit = {},
@@ -387,6 +388,32 @@ fun SettingsScreen(
                             )
                         }
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.primary)
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenVideoPlayerSettings,
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .testTag("settings_video_player_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.VideoLibrary, contentDescription = null, tint = cs.primary, modifier = Modifier.size(21.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Video Player Settings", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(
+                                "Speed, aspect ratio, gestures, subtitles, HDR & PiP",
+                                style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant)
                     }
                 }
 

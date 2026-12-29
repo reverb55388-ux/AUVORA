@@ -1,7 +1,11 @@
 package com.example.media
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -13,12 +17,17 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.MediaStore
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Crop
 import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.transformer.AudioEncoderSettings
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
@@ -26,6 +35,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.example.model.LocalVideo
+import com.example.model.VideoAudioQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -58,6 +68,8 @@ sealed class MediaExportResult {
         val outputName: String,
         val formatLabel: String,
         val outputFolderLabel: String,
+        val outputSizeBytes: Long = 0L,
+        val usedLosslessCopy: Boolean = false,
     ) : MediaExportResult()
 
     data object Cancelled : MediaExportResult()
@@ -93,6 +105,38 @@ object VideoMediaProcessor {
     const val AUDIO_OUTPUT_FOLDER = "Music/AUVORA"
     const val VIDEO_OUTPUT_FOLDER = "Movies/AUVORA"
     private const val MIN_STORAGE_MARGIN_BYTES = 8L * 1024L * 1024L
+    private const val EXPORT_CHANNEL_ID = "auvora_media_exports"
+    private const val EXPORT_NOTIFICATION_ID = 4201
+
+    fun postExportNotification(context: Context, title: String, body: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = context.getSystemService(NotificationManager::class.java)
+                val channel = NotificationChannel(
+                    EXPORT_CHANNEL_ID,
+                    "AUVORA Media Exports",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = "Completion updates for video editing and video-to-audio conversions"
+                }
+                nm?.createNotificationChannel(channel)
+            }
+            val notification = NotificationCompat.Builder(context, EXPORT_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+            NotificationManagerCompat.from(context).notify(EXPORT_NOTIFICATION_ID, notification)
+        }
+    }
 
     fun sanitizeFileName(raw: String, fallback: String): String {
         val cleaned = raw.trim()
@@ -155,6 +199,8 @@ object VideoMediaProcessor {
         context: Context,
         video: LocalVideo,
         desiredBaseName: String,
+        audioQuality: VideoAudioQuality = VideoAudioQuality.HIGH_192,
+        preferLosslessCopy: Boolean = true,
         onProgress: (MediaExportProgress) -> Unit,
     ): MediaExportResult {
         val safeBase = sanitizeFileName(
@@ -182,7 +228,8 @@ object VideoMediaProcessor {
 
             onProgress(MediaExportProgress(0.05f, "Preparing audio export…"))
 
-            val exportedOk = if (audioTrackMime.equals(MediaFormat.MIMETYPE_AUDIO_AAC, ignoreCase = true)) {
+            var usedCopy = false
+            val exportedOk = if (preferLosslessCopy && audioTrackMime.equals(MediaFormat.MIMETYPE_AUDIO_AAC, ignoreCase = true)) {
                 val fastOk = withContext(Dispatchers.IO) {
                     remuxAacTrack(
                         context = context,
@@ -193,19 +240,21 @@ object VideoMediaProcessor {
                     )
                 }
                 if (fastOk) {
+                    usedCopy = true
                     true
                 } else {
                     withContext(Dispatchers.IO) { tempOut.delete() }
-                    runTransformerAudioExtract(context, sourceUri, tempOut, onProgress)
+                    runTransformerAudioExtract(context, sourceUri, tempOut, audioQuality, onProgress)
                 }
             } else {
-                runTransformerAudioExtract(context, sourceUri, tempOut, onProgress)
+                runTransformerAudioExtract(context, sourceUri, tempOut, audioQuality, onProgress)
             }
 
             if (!exportedOk || !tempOut.exists() || tempOut.length() <= 0L) {
                 return MediaExportResult.Error("Could not extract audio stream from this video.")
             }
 
+            val exportedSizeBytes = tempOut.length()
             onProgress(MediaExportProgress(0.95f, "Saving to $AUDIO_OUTPUT_FOLDER…"))
             val savedUri = withContext(Dispatchers.IO) {
                 publishAudioFileToMediaStore(
@@ -217,12 +266,24 @@ object VideoMediaProcessor {
                 )
             } ?: return MediaExportResult.Error("Failed to save exported audio to MediaStore.")
 
+            val formatSummary = if (usedCopy) {
+                "M4A / AAC (Lossless Copy)"
+            } else {
+                "M4A / AAC • ${audioQuality.label}"
+            }
             onProgress(MediaExportProgress(1f, "Completed"))
+            postExportNotification(
+                context = context,
+                title = "Audio Export Complete",
+                body = "Saved $outputFileName ($formatSummary) to $AUDIO_OUTPUT_FOLDER",
+            )
             MediaExportResult.Success(
                 outputUri = savedUri,
                 outputName = outputFileName,
-                formatLabel = "M4A / AAC",
+                formatLabel = formatSummary,
                 outputFolderLabel = AUDIO_OUTPUT_FOLDER,
+                outputSizeBytes = exportedSizeBytes,
+                usedLosslessCopy = usedCopy,
             )
         } catch (_: CancellationException) {
             MediaExportResult.Cancelled
@@ -303,6 +364,7 @@ object VideoMediaProcessor {
                 return MediaExportResult.Error("Video export did not produce an output file.")
             }
 
+            val exportedSizeBytes = tempOut.length()
             onProgress(MediaExportProgress(0.95f, "Saving copy to $VIDEO_OUTPUT_FOLDER…"))
             val outDurationMs = (spec.trimEndMs - spec.trimStartMs).coerceAtLeast(video.durationMs.coerceAtLeast(0L))
             val savedUri = withContext(Dispatchers.IO) {
@@ -316,11 +378,17 @@ object VideoMediaProcessor {
             } ?: return MediaExportResult.Error("Failed to save edited video copy to MediaStore.")
 
             onProgress(MediaExportProgress(1f, "Completed"))
+            postExportNotification(
+                context = context,
+                title = "Video Export Complete",
+                body = "Saved $outputFileName to $VIDEO_OUTPUT_FOLDER",
+            )
             MediaExportResult.Success(
                 outputUri = savedUri,
                 outputName = outputFileName,
                 formatLabel = "MP4",
                 outputFolderLabel = VIDEO_OUTPUT_FOLDER,
+                outputSizeBytes = exportedSizeBytes,
             )
         } catch (_: CancellationException) {
             MediaExportResult.Cancelled
@@ -426,6 +494,7 @@ object VideoMediaProcessor {
         context: Context,
         sourceUri: Uri,
         tempOutput: File,
+        audioQuality: VideoAudioQuality,
         onProgress: (MediaExportProgress) -> Unit,
     ): Boolean {
         val editedItem = EditedMediaItem.Builder(MediaItem.fromUri(sourceUri))
@@ -436,7 +505,8 @@ object VideoMediaProcessor {
             editedItem = editedItem,
             outputPath = tempOutput.absolutePath,
             audioMimeOverride = MimeTypes.AUDIO_AAC,
-            statusPrefix = "Converting audio to AAC",
+            audioBitrateBps = audioQuality.bitrateBps,
+            statusPrefix = "Converting audio (${audioQuality.label})",
             onProgress = onProgress,
         )
     }
@@ -447,6 +517,7 @@ object VideoMediaProcessor {
         editedItem: EditedMediaItem,
         outputPath: String,
         audioMimeOverride: String?,
+        audioBitrateBps: Int? = null,
         statusPrefix: String,
         onProgress: (MediaExportProgress) -> Unit,
     ): Boolean = withContext(Dispatchers.Main) {
@@ -458,6 +529,16 @@ object VideoMediaProcessor {
                 val builder = Transformer.Builder(context)
                 if (audioMimeOverride != null) {
                     builder.setAudioMimeType(audioMimeOverride)
+                }
+                if (audioBitrateBps != null) {
+                    val encoderFactory = DefaultEncoderFactory.Builder(context)
+                        .setRequestedAudioEncoderSettings(
+                            AudioEncoderSettings.Builder()
+                                .setBitrate(audioBitrateBps)
+                                .build(),
+                        )
+                        .build()
+                    builder.setEncoderFactory(encoderFactory)
                 }
                 val listener = object : Transformer.Listener {
                     override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {

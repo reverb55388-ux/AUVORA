@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,12 +50,14 @@ import androidx.compose.ui.unit.dp
 import com.example.media.MediaExportResult
 import com.example.media.VideoMediaProcessor
 import com.example.model.LocalVideo
+import com.example.model.VideoAudioQuality
 import com.example.model.formatFileSize
 import com.example.model.formatVideoDuration
+import com.example.ui.components.SonoraFilterPill
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun VideoToAudioSheet(
     video: LocalVideo,
@@ -70,6 +74,8 @@ fun VideoToAudioSheet(
                 .ifBlank { "auvora_audio" }
         )
     }
+    var selectedQuality by remember(video.uriString) { mutableStateOf(VideoAudioQuality.HIGH_192) }
+    var preferLosslessCopy by remember(video.uriString) { mutableStateOf(true) }
     var isExporting by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var statusLabel by remember { mutableStateOf("Ready to extract audio") }
@@ -138,9 +144,41 @@ fun VideoToAudioSheet(
                         }
                     }
                     Text(
-                        text = "Extracts native AAC audio or converts to M4A/AAC. Original video file is preserved untouched. MP3 encoding is not bundled in this offline build.",
+                        text = "Extracts native AAC audio losslessly into M4A, or transcodes to your selected bitrate. Original video file stays untouched. MP3 encoding is not bundled offline.",
                         style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                     )
+                }
+            }
+
+            // Audio Quality & Copy/Transcode selector
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Audio Quality",
+                    style = MaterialTheme.typography.labelLarge.copy(color = cs.onSurface),
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SonoraFilterPill(
+                        label = "Original AAC",
+                        selected = preferLosslessCopy,
+                        onClick = { if (!isExporting) preferLosslessCopy = true },
+                        modifier = Modifier.testTag("video_to_audio_quality_lossless"),
+                    )
+                    VideoAudioQuality.entries.forEach { q ->
+                        SonoraFilterPill(
+                            label = q.label,
+                            selected = !preferLosslessCopy && selectedQuality == q,
+                            onClick = {
+                                if (!isExporting) {
+                                    preferLosslessCopy = false
+                                    selectedQuality = q
+                                }
+                            },
+                            modifier = Modifier.testTag("video_to_audio_quality_${q.name}"),
+                        )
+                    }
                 }
             }
 
@@ -211,8 +249,9 @@ fun VideoToAudioSheet(
                         ) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
+                            val sizeSuffix = if (res.outputSizeBytes > 0L) " • ${formatFileSize(res.outputSizeBytes)}" else ""
                             Text(
-                                text = "Saved ${res.outputName} (${res.formatLabel}) to ${res.outputFolderLabel}",
+                                text = "Saved ${res.outputName} (${res.formatLabel}$sizeSuffix) to ${res.outputFolderLabel}",
                                 style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFDCFCE7)),
                             )
                         }
@@ -285,6 +324,8 @@ fun VideoToAudioSheet(
                                     context = context,
                                     video = video,
                                     desiredBaseName = fileName,
+                                    audioQuality = selectedQuality,
+                                    preferLosslessCopy = preferLosslessCopy,
                                     onProgress = { p ->
                                         progress = p.fraction
                                         statusLabel = p.statusLabel

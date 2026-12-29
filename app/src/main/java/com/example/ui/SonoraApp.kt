@@ -112,6 +112,7 @@ import com.example.ui.screens.ThemeScreen
 import com.example.ui.screens.VideoEditorScreen
 import com.example.ui.screens.VideoLibraryScreen
 import com.example.ui.screens.VideoPlayerScreen
+import com.example.ui.screens.VideoPlayerSettingsScreen
 import com.example.ui.screens.VideoToAudioSheet
 import com.example.ui.theme.AuvoraIsDark
 import com.example.ui.theme.AuvoraTheme
@@ -152,6 +153,7 @@ object SonoraRoutes {
     const val EDIT_AUDIO_TAGS = "edit_audio_tags/{trackId}"
     const val EDIT_VIDEO_TAGS = "edit_video_tags"
     const val VIDEO_EDITOR = "video_editor"
+    const val VIDEO_PLAYER_SETTINGS = "video_player_settings"
     const val PLAYER = "player"
     const val VIDEOS = "videos"
     const val VIDEO_PLAYER = "video_player"
@@ -258,7 +260,8 @@ fun SonoraApp(
         currentRoute == SonoraRoutes.DUAL_EARBUD ||
         currentRoute == SonoraRoutes.EDIT_AUDIO_TAGS ||
         currentRoute == SonoraRoutes.EDIT_VIDEO_TAGS ||
-        currentRoute == SonoraRoutes.VIDEO_EDITOR
+        currentRoute == SonoraRoutes.VIDEO_EDITOR ||
+        currentRoute == SonoraRoutes.VIDEO_PLAYER_SETTINGS
 
     val appScope = rememberCoroutineScope()
     val pipFlow = remember(context) { (context as? MainActivity)?.isInPipMode ?: MutableStateFlow(false) }
@@ -951,6 +954,7 @@ fun SonoraApp(
                             onShowBanner = viewModel::showBanner,
                             onOpenAbout = { navController.navigate(SonoraRoutes.ABOUT) },
                             onOpenDualEarbudPlayer = { navController.navigate(SonoraRoutes.DUAL_EARBUD) },
+                            onOpenVideoPlayerSettings = { navController.navigate(SonoraRoutes.VIDEO_PLAYER_SETTINGS) },
                             onOpenTheme = { navController.navigate(SonoraRoutes.THEME) },
                             onOpenLanguage = { navController.navigate(SonoraRoutes.LANGUAGE) },
                             onOpenHiddenFiles = { navController.navigate(SonoraRoutes.HIDDEN_FILES) },
@@ -1369,6 +1373,15 @@ fun SonoraApp(
                         )
                     }
 
+                    composable(SonoraRoutes.VIDEO_PLAYER_SETTINGS) {
+                        VideoPlayerSettingsScreen(
+                            settings = videoState.playerSettings,
+                            bottomPadding = 0.dp,
+                            onUpdateSettings = videoViewModel::updatePlayerSettings,
+                            onBackClick = { navController.popBackStack() },
+                        )
+                    }
+
                     composable(SonoraRoutes.VIDEO_PLAYER) {
                         val activeVideo = videoState.activeVideo
                         if (activeVideo != null) {
@@ -1382,6 +1395,9 @@ fun SonoraApp(
                                 initialSpeed = videoState.preferredSpeed,
                                 isFavorite = activeVideo.uriString in videoState.favoriteUris,
                                 isInPipMode = isInPipMode,
+                                playerSettings = videoState.playerSettings,
+                                videoPlaylists = videoState.videoPlaylists,
+                                isPinnedToHome = activeVideo.uriString in videoState.pinnedUris,
                                 onBackClick = { navController.popBackStack() },
                                 onSelectVideo = { nextVideo ->
                                     videoViewModel.prepareVideoPlayback(nextVideo, playlistVideos)
@@ -1394,6 +1410,27 @@ fun SonoraApp(
                                     viewModel.playVideoAsAudio(v)
                                     navController.popBackStack()
                                 },
+                                onOpenEditor = { v ->
+                                    videoForEditor = v
+                                    navController.navigate(SonoraRoutes.VIDEO_EDITOR)
+                                },
+                                onOpenVideoToAudio = { v ->
+                                    videoForToAudio = v
+                                },
+                                onTogglePinToHome = { v ->
+                                    videoViewModel.togglePinToHome(v.uriString)
+                                },
+                                onAddVideoToPlaylist = { uri, plId ->
+                                    videoViewModel.addVideoToPlaylist(uri, plId)
+                                },
+                                onDeleteVideo = { v ->
+                                    requestMediaDeletion(isVideo = true, uriStrings = listOf(v.uriString))
+                                    navController.popBackStack()
+                                },
+                                onOpenSettings = {
+                                    navController.navigate(SonoraRoutes.VIDEO_PLAYER_SETTINGS)
+                                },
+                                onUpdatePlayerSettings = videoViewModel::updatePlayerSettings,
                             )
                         } else {
                             LaunchedEffect(Unit) {

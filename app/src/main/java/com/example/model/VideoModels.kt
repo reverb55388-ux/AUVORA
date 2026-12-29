@@ -74,10 +74,14 @@ enum class VideoLibraryFilter(val label: String) {
     HISTORY("History"),
 }
 
-enum class VideoResizeMode(val label: String) {
+enum class VideoResizeMode(val label: String, val targetAspectRatio: Float? = null) {
     FIT("Fit"),
-    ZOOM("Crop"),
-    FILL("Stretch"),
+    FILL("Fill"),
+    CROP("Crop"),
+    ORIGINAL("Original"),
+    RATIO_16_9("16:9", 16f / 9f),
+    RATIO_4_3("4:3", 4f / 3f),
+    RATIO_21_9("21:9", 21f / 9f),
 }
 
 enum class VideoLoopMode(val label: String) {
@@ -91,6 +95,52 @@ enum class VideoBrightnessMode(val label: String) {
     MANUAL("Manual"),
     FULL("Full"),
 }
+
+enum class SubtitleSizeOption(val label: String, val fractionalSize: Float) {
+    SMALL("Small", 0.040f),
+    MEDIUM("Medium", 0.0533f),
+    LARGE("Large", 0.068f),
+    EXTRA_LARGE("XL", 0.084f),
+}
+
+enum class SubtitleColorOption(val label: String, val argb: Int) {
+    WHITE("White", 0xFFFFFFFF.toInt()),
+    YELLOW("Yellow", 0xFFFFEA00.toInt()),
+    CYAN("Cyan", 0xFF00E5FF.toInt()),
+    GREEN("Green", 0xFF69F0AE.toInt()),
+}
+
+enum class SubtitlePositionOption(val label: String, val bottomPaddingFraction: Float) {
+    BOTTOM("Bottom", 0.08f),
+    MIDDLE("Middle", 0.35f),
+    TOP("Top", 0.68f),
+}
+
+enum class VideoAudioQuality(val label: String, val bitrateBps: Int) {
+    STANDARD_128("128 kbps", 128_000),
+    HIGH_192("192 kbps", 192_000),
+    STUDIO_256("256 kbps", 256_000),
+    ULTRA_320("320 kbps", 320_000),
+}
+
+@Immutable
+data class VideoPlayerSettings(
+    val defaultSpeed: Float = 1.0f,
+    val defaultAspectRatio: VideoResizeMode = VideoResizeMode.FIT,
+    val gesturesEnabled: Boolean = true,
+    val doubleTapSeekEnabled: Boolean = true,
+    val seekDurationSeconds: Int = 10,
+    val brightnessGestureEnabled: Boolean = true,
+    val volumeGestureEnabled: Boolean = true,
+    val autoRotationEnabled: Boolean = true,
+    val keepScreenOn: Boolean = true,
+    val resumePlaybackEnabled: Boolean = true,
+    val subtitleSize: SubtitleSizeOption = SubtitleSizeOption.MEDIUM,
+    val subtitleColor: SubtitleColorOption = SubtitleColorOption.WHITE,
+    val subtitlePosition: SubtitlePositionOption = SubtitlePositionOption.BOTTOM,
+    val backgroundPlaybackEnabled: Boolean = true,
+    val pipEnabled: Boolean = true,
+)
 
 enum class VideoPermissionStatus {
     UNKNOWN,
@@ -108,6 +158,9 @@ data class VideoTrackOption(
     val isSelected: Boolean,
     val isSupported: Boolean,
 )
+
+val SUPPORTED_VIDEO_SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 3.0f, 4.0f)
+val SUPPORTED_SEEK_DURATIONS_SEC = listOf(5, 10, 15, 30)
 
 fun formatVideoDuration(durationMs: Long): String {
     val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)

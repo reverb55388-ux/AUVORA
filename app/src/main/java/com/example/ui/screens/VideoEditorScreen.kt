@@ -33,7 +33,9 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -47,6 +49,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,6 +61,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -79,8 +89,10 @@ import com.example.ui.components.AuvoraFallbackArtworkImage
 import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.SonoraSubTopBar
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VideoEditorScreen(
@@ -115,6 +127,41 @@ fun VideoEditorScreen(
     var exportJob by remember { mutableStateOf<Job?>(null) }
     var validationError by remember { mutableStateOf<String?>(null) }
     var isCopyingThumb by remember { mutableStateOf(false) }
+    var isPreviewingSelection by remember(video.uriString) { mutableStateOf(false) }
+
+    var previewPlayer by remember(video.uriString) { mutableStateOf<ExoPlayer?>(null) }
+
+    DisposableEffect(isPreviewingSelection, video.uriString) {
+        if (!isPreviewingSelection) {
+            previewPlayer?.release()
+            previewPlayer = null
+            onDispose {}
+        } else {
+            val player = ExoPlayer.Builder(context).build().apply {
+                setMediaItem(MediaItem.fromUri(Uri.parse(video.uriString)), trimRange.start.toLong())
+                prepare()
+                playWhenReady = true
+            }
+            previewPlayer = player
+            onDispose {
+                player.release()
+                if (previewPlayer === player) previewPlayer = null
+            }
+        }
+    }
+
+    LaunchedEffect(isPreviewingSelection, trimRange, previewPlayer) {
+        val player = previewPlayer ?: return@LaunchedEffect
+        val startMs = trimRange.start.toLong().coerceAtLeast(0L)
+        val endMs = trimRange.endInclusive.toLong().coerceAtLeast(startMs + 500L)
+        while (isPreviewingSelection) {
+            val pos = player.currentPosition
+            if (pos >= endMs) {
+                player.seekTo(startMs)
+            }
+            delay(180L)
+        }
+    }
 
     val thumbPreview by produceState<Bitmap?>(initialValue = null, video.uriString, customThumbUri) {
         value = loadThumbnail(video.copy(customThumbnailUriString = customThumbUri))
@@ -183,7 +230,23 @@ fun VideoEditorScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     val bmp = thumbPreview
-                    if (bmp != null) {
+                    val activePreview = previewPlayer
+                    if (isPreviewingSelection && activePreview != null) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    player = activePreview
+                                    useController = false
+                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
+                            },
+                            update = { it.player = activePreview },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = rotationDegrees.toFloat() }
+                                .testTag("video_editor_preview_player"),
+                        )
+                    } else if (bmp != null) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = video.title,
@@ -216,22 +279,45 @@ fun VideoEditorScreen(
                     }
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        thumbPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            if (!isExporting) isPreviewingSelection = !isPreviewingSelection
+                        },
+                        enabled = !isExporting,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("video_editor_preview_toggle_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (isPreviewingSelection) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(18.dp),
                         )
-                    },
-                    enabled = !isExporting && !isCopyingThumb,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("video_editor_change_thumbnail_button"),
-                ) {
-                    Icon(Icons.Filled.Image, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (isCopyingThumb) "Updating Thumbnail…" else "Change Thumbnail (App Display)")
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isPreviewingSelection) "Stop Preview" else "Preview Clip")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            thumbPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !isExporting && !isCopyingThumb,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("video_editor_change_thumbnail_button"),
+                    ) {
+                        Icon(Icons.Filled.Image, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isCopyingThumb) "Updating…" else "Thumbnail")
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))
@@ -447,8 +533,9 @@ fun VideoEditorScreen(
                                 Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
+                                    val sizeNote = if (res.outputSizeBytes > 0L) " (${formatFileSize(res.outputSizeBytes)})" else ""
                                     Text(
-                                        text = "Exported ${res.outputName} to ${res.outputFolderLabel}",
+                                        text = "Exported ${res.outputName}$sizeNote to ${res.outputFolderLabel} • ${res.formatLabel}",
                                         style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFDCFCE7)),
                                     )
                                 }
@@ -511,6 +598,7 @@ fun VideoEditorScreen(
                                         validationError = err
                                         return@Button
                                     }
+                                    isPreviewingSelection = false
                                     validationError = null
                                     exportResult = null
                                     isExporting = true

@@ -19,6 +19,7 @@ import com.example.model.VideoFolder
 import com.example.model.VideoHistoryEntry
 import com.example.model.VideoLibraryFilter
 import com.example.model.VideoPermissionStatus
+import com.example.model.VideoPlayerSettings
 import com.example.model.VideoPlaylist
 import com.example.model.VideoSortOption
 import com.example.util.MediaPermissions
@@ -47,6 +48,7 @@ data class VideoLibraryUiState(
     val playbackPositionsMs: Map<String, Long> = emptyMap(),
     val history: List<VideoHistoryEntry> = emptyList(),
     val preferredSpeed: Float = 1.0f,
+    val playerSettings: VideoPlayerSettings = VideoPlayerSettings(),
     val activeVideoUri: String? = null,
     val activePlaylistUris: List<String> = emptyList(),
     val videoForOptionsSheet: LocalVideo? = null,
@@ -166,6 +168,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                         pinnedUris = prefs.pinnedUris,
                         playbackPositionsMs = prefs.positionsMs,
                         preferredSpeed = prefs.playbackSpeed,
+                        playerSettings = prefs.playerSettings,
                     )
                 }
                 if (hiddenChanged) {
@@ -489,8 +492,27 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun savePreferredSpeed(speed: Float) {
+        _uiState.update { state ->
+            state.copy(
+                preferredSpeed = speed,
+                playerSettings = state.playerSettings.copy(defaultSpeed = speed),
+            )
+        }
         viewModelScope.launch {
             prefsStore.savePlaybackSpeed(speed)
+        }
+    }
+
+    fun updatePlayerSettings(transform: (VideoPlayerSettings) -> VideoPlayerSettings) {
+        val updated = transform(_uiState.value.playerSettings)
+        _uiState.update {
+            it.copy(
+                preferredSpeed = updated.defaultSpeed,
+                playerSettings = updated,
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.savePlayerSettings(updated)
         }
     }
 

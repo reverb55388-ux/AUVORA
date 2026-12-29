@@ -4,11 +4,19 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.example.model.SubtitleColorOption
+import com.example.model.SubtitlePositionOption
+import com.example.model.SubtitleSizeOption
 import com.example.model.VideoHistoryEntry
+import com.example.model.VideoPlayerSettings
+import com.example.model.VideoResizeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.concurrent.ConcurrentHashMap
@@ -31,6 +39,7 @@ data class PersistedVideoPrefs(
     val positionsMs: Map<String, Long> = emptyMap(),
     val history: List<VideoHistoryEntry> = emptyList(),
     val playbackSpeed: Float = 1.0f,
+    val playerSettings: VideoPlayerSettings = VideoPlayerSettings(),
 )
 
 class VideoPreferencesStore(context: Context) {
@@ -45,6 +54,22 @@ class VideoPreferencesStore(context: Context) {
         val POSITIONS = stringSetPreferencesKey("video_positions_ms")
         val HISTORY = stringSetPreferencesKey("video_history")
         val PLAYBACK_SPEED = floatPreferencesKey("video_playback_speed")
+
+        // Advanced Video Player Settings
+        val DEFAULT_ASPECT = stringPreferencesKey("video_default_aspect")
+        val GESTURES_ENABLED = booleanPreferencesKey("video_gestures_enabled")
+        val DOUBLE_TAP_SEEK = booleanPreferencesKey("video_double_tap_seek")
+        val SEEK_DURATION_SEC = intPreferencesKey("video_seek_duration_sec")
+        val BRIGHTNESS_GESTURE = booleanPreferencesKey("video_brightness_gesture")
+        val VOLUME_GESTURE = booleanPreferencesKey("video_volume_gesture")
+        val AUTO_ROTATION = booleanPreferencesKey("video_auto_rotation")
+        val KEEP_SCREEN_ON = booleanPreferencesKey("video_keep_screen_on")
+        val RESUME_PLAYBACK = booleanPreferencesKey("video_resume_playback")
+        val SUBTITLE_SIZE = stringPreferencesKey("video_subtitle_size")
+        val SUBTITLE_COLOR = stringPreferencesKey("video_subtitle_color")
+        val SUBTITLE_POSITION = stringPreferencesKey("video_subtitle_position")
+        val BACKGROUND_PLAYBACK = booleanPreferencesKey("video_background_playback")
+        val PIP_ENABLED = booleanPreferencesKey("video_pip_enabled")
     }
 
     val prefsFlow: Flow<PersistedVideoPrefs> = dataStore.data.map { prefs ->
@@ -72,6 +97,38 @@ class VideoPreferencesStore(context: Context) {
             }
             .sortedByDescending { it.playedAtEpochMs }
 
+        val speed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f
+        val aspect = runCatching {
+            VideoResizeMode.valueOf(prefs[Keys.DEFAULT_ASPECT] ?: VideoResizeMode.FIT.name)
+        }.getOrDefault(VideoResizeMode.FIT)
+        val subSize = runCatching {
+            SubtitleSizeOption.valueOf(prefs[Keys.SUBTITLE_SIZE] ?: SubtitleSizeOption.MEDIUM.name)
+        }.getOrDefault(SubtitleSizeOption.MEDIUM)
+        val subColor = runCatching {
+            SubtitleColorOption.valueOf(prefs[Keys.SUBTITLE_COLOR] ?: SubtitleColorOption.WHITE.name)
+        }.getOrDefault(SubtitleColorOption.WHITE)
+        val subPos = runCatching {
+            SubtitlePositionOption.valueOf(prefs[Keys.SUBTITLE_POSITION] ?: SubtitlePositionOption.BOTTOM.name)
+        }.getOrDefault(SubtitlePositionOption.BOTTOM)
+
+        val settings = VideoPlayerSettings(
+            defaultSpeed = speed,
+            defaultAspectRatio = aspect,
+            gesturesEnabled = prefs[Keys.GESTURES_ENABLED] ?: true,
+            doubleTapSeekEnabled = prefs[Keys.DOUBLE_TAP_SEEK] ?: true,
+            seekDurationSeconds = (prefs[Keys.SEEK_DURATION_SEC] ?: 10).coerceIn(5, 30),
+            brightnessGestureEnabled = prefs[Keys.BRIGHTNESS_GESTURE] ?: true,
+            volumeGestureEnabled = prefs[Keys.VOLUME_GESTURE] ?: true,
+            autoRotationEnabled = prefs[Keys.AUTO_ROTATION] ?: true,
+            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
+            resumePlaybackEnabled = prefs[Keys.RESUME_PLAYBACK] ?: true,
+            subtitleSize = subSize,
+            subtitleColor = subColor,
+            subtitlePosition = subPos,
+            backgroundPlaybackEnabled = prefs[Keys.BACKGROUND_PLAYBACK] ?: true,
+            pipEnabled = prefs[Keys.PIP_ENABLED] ?: true,
+        )
+
         PersistedVideoPrefs(
             favoriteUris = prefs[Keys.FAVORITES] ?: emptySet(),
             hiddenUris = prefs[Keys.HIDDEN] ?: emptySet(),
@@ -79,7 +136,8 @@ class VideoPreferencesStore(context: Context) {
             pinnedUris = prefs[Keys.PINNED] ?: emptySet(),
             positionsMs = posMap,
             history = historyList,
-            playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
+            playbackSpeed = speed,
+            playerSettings = settings,
         )
     }
 
@@ -151,7 +209,6 @@ class VideoPreferencesStore(context: Context) {
                 .filterNot { it.startsWith("$uriString|") }
                 .toMutableList()
             updated.add("$uriString|$now")
-            // Keep most recent 40 history entries
             val trimmed = updated.sortedByDescending { entry ->
                 entry.substringAfterLast('|').toLongOrNull() ?: 0L
             }.take(40).toSet()
@@ -168,6 +225,26 @@ class VideoPreferencesStore(context: Context) {
     suspend fun savePlaybackSpeed(speed: Float) {
         dataStore.edit { prefs ->
             prefs[Keys.PLAYBACK_SPEED] = speed
+        }
+    }
+
+    suspend fun savePlayerSettings(settings: VideoPlayerSettings) {
+        dataStore.edit { prefs ->
+            prefs[Keys.PLAYBACK_SPEED] = settings.defaultSpeed
+            prefs[Keys.DEFAULT_ASPECT] = settings.defaultAspectRatio.name
+            prefs[Keys.GESTURES_ENABLED] = settings.gesturesEnabled
+            prefs[Keys.DOUBLE_TAP_SEEK] = settings.doubleTapSeekEnabled
+            prefs[Keys.SEEK_DURATION_SEC] = settings.seekDurationSeconds
+            prefs[Keys.BRIGHTNESS_GESTURE] = settings.brightnessGestureEnabled
+            prefs[Keys.VOLUME_GESTURE] = settings.volumeGestureEnabled
+            prefs[Keys.AUTO_ROTATION] = settings.autoRotationEnabled
+            prefs[Keys.KEEP_SCREEN_ON] = settings.keepScreenOn
+            prefs[Keys.RESUME_PLAYBACK] = settings.resumePlaybackEnabled
+            prefs[Keys.SUBTITLE_SIZE] = settings.subtitleSize.name
+            prefs[Keys.SUBTITLE_COLOR] = settings.subtitleColor.name
+            prefs[Keys.SUBTITLE_POSITION] = settings.subtitlePosition.name
+            prefs[Keys.BACKGROUND_PLAYBACK] = settings.backgroundPlaybackEnabled
+            prefs[Keys.PIP_ENABLED] = settings.pipEnabled
         }
     }
 

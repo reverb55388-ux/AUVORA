@@ -85,7 +85,20 @@ import com.example.ui.screens.HiddenFilesScreen
 import com.example.ui.screens.LanguageScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ThemeScreen
+import com.example.data.VideoPreferencesStore
+import com.example.media.FloatingVideoService
+import com.example.media.VideoCapabilities
+import com.example.model.SUPPORTED_VIDEO_SPEEDS
+import com.example.model.SubtitleColorOption
+import com.example.model.SubtitlePositionOption
+import com.example.model.SubtitleSizeOption
+import com.example.model.VideoAudioQuality
+import com.example.model.VideoPlayerSettings
+import com.example.model.VideoResizeMode
 import com.example.ui.screens.VideoLibraryScreen
+import com.example.ui.screens.VideoPlayerScreen
+import com.example.ui.screens.VideoPlayerSettingsScreen
+import com.example.ui.screens.VideoToAudioSheet
 import com.example.ui.theme.AuvoraIsDark
 import com.example.ui.theme.AuvoraTheme
 import com.example.util.MediaPermissions
@@ -1914,6 +1927,201 @@ class ExampleRobolectricTest {
             coverUriString = null,
         )
         assertTrue(res is TagWriteResult.SavedAppSideOnly)
+    }
+
+    @Test
+    fun `advanced video player settings persist all fields via datastore`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val store = VideoPreferencesStore(app)
+        val initial = store.prefsFlow.first().playerSettings
+
+        val custom = VideoPlayerSettings(
+            defaultSpeed = 1.75f,
+            defaultAspectRatio = VideoResizeMode.RATIO_21_9,
+            gesturesEnabled = false,
+            doubleTapSeekEnabled = false,
+            seekDurationSeconds = 30,
+            brightnessGestureEnabled = false,
+            volumeGestureEnabled = true,
+            autoRotationEnabled = false,
+            keepScreenOn = false,
+            resumePlaybackEnabled = false,
+            subtitleSize = SubtitleSizeOption.EXTRA_LARGE,
+            subtitleColor = SubtitleColorOption.CYAN,
+            subtitlePosition = SubtitlePositionOption.TOP,
+            backgroundPlaybackEnabled = false,
+            pipEnabled = false,
+        )
+        store.savePlayerSettings(custom)
+        val loaded = store.prefsFlow.first().playerSettings
+        assertEquals(custom, loaded)
+
+        // Restore defaults cleanly
+        store.savePlayerSettings(initial)
+    }
+
+    @Test
+    fun `hdr capability inspector and floating video service handle environment safely`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val hdrInfo = VideoCapabilities.inspectHdrCapabilities(app)
+        assertTrue(hdrInfo.statusSummary.isNotBlank())
+
+        // Robolectric returns false for overlay permission without throwing
+        assertFalse(FloatingVideoService.canDrawOverlays(app))
+        val permIntent = FloatingVideoService.buildOverlayPermissionIntent(app)
+        assertEquals(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, permIntent.action)
+    }
+
+    @Test
+    fun `video player screen renders reference controls all 7 aspect ratios speeds and two column more options`() {
+        val video = unitTestVideo(id = 501L, title = "Beautiful Nature")
+        var editedVideo: LocalVideo? = null
+        var audioVideo: LocalVideo? = null
+        var openedSettings = false
+        var deletedVideo: LocalVideo? = null
+
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoPlayerScreen(
+                    video = video,
+                    playlist = listOf(video),
+                    savedPositionMs = 0L,
+                    initialSpeed = 1.0f,
+                    isFavorite = false,
+                    playerSettings = VideoPlayerSettings(),
+                    onBackClick = {},
+                    onSelectVideo = {},
+                    onToggleFavorite = {},
+                    onSavePosition = { _, _, _ -> },
+                    onSaveSpeed = {},
+                    onPauseMusicPlayback = {},
+                    onOpenEditor = { editedVideo = it },
+                    onOpenVideoToAudio = { audioVideo = it },
+                    onOpenSettings = { openedSettings = true },
+                    onDeleteVideo = { deletedVideo = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Verify reference top bar icons & left/right vertical sliders
+        composeRule.onNodeWithTag("video_player_back").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_favorite_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_audio_track_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_subtitle_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_settings_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_more_menu_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_brightness_vertical_slider").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_volume_vertical_slider").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_play_pause_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_seek_bar").assertIsDisplayed()
+
+        // Verify Speed sheet includes 0.25x .. 4.0x
+        assertEquals(10, SUPPORTED_VIDEO_SPEEDS.size)
+        assertTrue(SUPPORTED_VIDEO_SPEEDS.contains(0.25f))
+        assertTrue(SUPPORTED_VIDEO_SPEEDS.contains(3.0f))
+        assertTrue(SUPPORTED_VIDEO_SPEEDS.contains(4.0f))
+
+        // Verify Aspect Ratio sheet includes all 7 modes
+        composeRule.onNodeWithTag("video_resize_button").performClick()
+        composeRule.waitForIdle()
+        VideoResizeMode.entries.forEach { mode ->
+            composeRule.onNodeWithTag("video_aspect_option_${mode.name}").assertIsDisplayed()
+        }
+        composeRule.onNodeWithTag("video_aspect_option_CROP").performClick()
+        composeRule.waitForIdle()
+
+        // Open Two-Column More Options panel and verify key actions + Delete Video
+        composeRule.onNodeWithTag("video_more_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_more_options_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_video_editor").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_video_to_audio").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_floating_window").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_pin_home").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_add_playlist").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_favorite").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_audio_track").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_subtitle").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_speed").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_aspect_ratio").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_rotation").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_keep_screen_on").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_delete_video").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_delete_video_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(video.uriString, deletedVideo?.uriString)
+
+        // Verify Video Editor click action
+        composeRule.onNodeWithTag("video_more_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("more_opt_video_editor").performClick()
+        composeRule.waitForIdle()
+        assertEquals(video.uriString, editedVideo?.uriString)
+
+        // Verify Video to Audio click action
+        composeRule.onNodeWithTag("video_more_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("more_opt_video_to_audio").performClick()
+        composeRule.waitForIdle()
+        assertEquals(video.uriString, audioVideo?.uriString)
+
+        // Verify Settings gear click action
+        composeRule.onNodeWithTag("video_settings_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedSettings)
+    }
+
+    @Test
+    fun `video player settings screen renders hdr card and updates preferences`() {
+        var current by mutableStateOf(VideoPlayerSettings())
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoPlayerSettingsScreen(
+                    settings = current,
+                    bottomPadding = 0.dp,
+                    onUpdateSettings = { transform -> current = transform(current) },
+                    onBackClick = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_player_settings_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_settings_hdr_status").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_player_settings_screen")
+            .performScrollToNode(hasTestTag("video_settings_speed_2.0"))
+        composeRule.onNodeWithTag("video_settings_speed_2.0").performClick()
+        assertEquals(2.0f, current.defaultSpeed, 0.001f)
+        composeRule.onNodeWithTag("video_player_settings_screen")
+            .performScrollToNode(hasTestTag("video_settings_seek_15"))
+        composeRule.onNodeWithTag("video_settings_seek_15").performClick()
+        assertEquals(15, current.seekDurationSeconds)
+        composeRule.onNodeWithTag("video_player_settings_screen")
+            .performScrollToNode(hasTestTag("video_settings_sub_color_YELLOW"))
+        composeRule.onNodeWithTag("video_settings_sub_color_YELLOW").performClick()
+        assertEquals(SubtitleColorOption.YELLOW, current.subtitleColor)
+    }
+
+    @Test
+    fun `video to audio sheet shows audio quality selector and honest aac mp3 notice`() {
+        val video = unitTestVideo(id = 602L, title = "Concert Clip")
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoToAudioSheet(
+                    video = video,
+                    onDismiss = {},
+                    onExportSuccess = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_to_audio_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_to_audio_quality_lossless").assertIsDisplayed()
+        VideoAudioQuality.entries.forEach { q ->
+            composeRule.onNodeWithTag("video_to_audio_quality_${q.name}").assertIsDisplayed()
+        }
+        composeRule.onNodeWithText("M4A / AAC").assertIsDisplayed()
     }
 
     private fun unitTestArtist(id: String, name: String) = Artist(
