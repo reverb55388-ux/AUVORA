@@ -2,10 +2,12 @@ package com.example.ui.screens
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,9 +31,11 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -40,9 +44,11 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
@@ -90,6 +96,8 @@ import com.example.model.formatFileSize
 import com.example.model.formatVideoDuration
 import com.example.state.VideoLibraryUiState
 import com.example.ui.components.AuvoraFallbackArtworkImage
+import com.example.ui.components.BulkActionsBar
+import com.example.ui.components.DeleteMediaConfirmDialog
 import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraFilterPill
@@ -146,15 +154,29 @@ fun VideoLibraryScreen(
     onSearchClick: () -> Unit = {},
     onNotificationsClick: () -> Unit = {},
     moreMenuCallbacks: SonoraMoreMenuCallbacks? = null,
+    onToggleVideoSelection: (String) -> Unit = {},
+    onSelectAllVideos: () -> Unit = {},
+    onDeselectAllVideos: () -> Unit = {},
+    onClearVideoSelection: () -> Unit = {},
+    onAddSelectedVideosToPlaylist: () -> Unit = {},
+    onShareSelectedVideos: () -> Unit = {},
+    onHideSelectedVideos: () -> Unit = {},
+    onDeleteSelectedVideos: () -> Unit = {},
+    onShareVideo: (LocalVideo) -> Unit = {},
+    onEditVideoTags: (LocalVideo) -> Unit = {},
 ) {
     var showSearchBar by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val activeFolder = state.folders.firstOrNull { it.id == state.selectedFolderId }
     val activePlaylist = state.activePlaylist
+    val allVisibleSelected = state.filteredVideos.isNotEmpty() &&
+        state.filteredVideos.all { it.uriString in state.selectedVideoUris }
 
-    BackHandler(enabled = activePlaylist != null || activeFolder != null) {
+    BackHandler(enabled = state.isMultiSelectMode || activePlaylist != null || activeFolder != null) {
         when {
+            state.isMultiSelectMode -> onClearVideoSelection()
             activePlaylist != null -> onSelectPlaylist(null)
             activeFolder != null -> onSelectFolder(null)
         }
@@ -271,6 +293,27 @@ fun VideoLibraryScreen(
                         Icon(Icons.Filled.Refresh, contentDescription = "Refresh library", tint = TextPrimary)
                     }
                 }
+            }
+        }
+
+        // Multi-Select Bulk Actions Bar
+        if (state.isMultiSelectMode) {
+            item {
+                BulkActionsBar(
+                    selectedCount = state.selectedVideoUris.size,
+                    allSelected = allVisibleSelected,
+                    showPlayNext = false,
+                    onSelectAllToggle = {
+                        if (allVisibleSelected) onDeselectAllVideos() else onSelectAllVideos()
+                    },
+                    onAddToPlaylist = onAddSelectedVideosToPlaylist,
+                    onShare = onShareSelectedVideos,
+                    onHide = onHideSelectedVideos,
+                    onDelete = { if (state.selectedVideoUris.isNotEmpty()) showDeleteConfirm = true },
+                    onCancel = onClearVideoSelection,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    testTagPrefix = "video_bulk",
+                )
             }
         }
 
@@ -596,8 +639,14 @@ fun VideoLibraryScreen(
                         video = video,
                         isFavorite = video.uriString in state.favoriteUris,
                         savedPositionMs = state.playbackPositionsMs[video.uriString] ?: 0L,
+                        isMultiSelectMode = state.isMultiSelectMode,
+                        isSelected = video.uriString in state.selectedVideoUris,
                         loadThumbnail = loadThumbnail,
-                        onClick = { onPlayVideo(video, listVideos) },
+                        onClick = {
+                            if (state.isMultiSelectMode) onToggleVideoSelection(video.uriString)
+                            else onPlayVideo(video, listVideos)
+                        },
+                        onLongClick = { onToggleVideoSelection(video.uriString) },
                         onToggleFavorite = { onToggleFavorite(video.uriString) },
                         onMoreClick = { onOpenOptions(video) },
                     )
@@ -627,6 +676,14 @@ fun VideoLibraryScreen(
             } else null,
             onToggleFavorite = { onToggleFavorite(video.uriString) },
             onShowInfo = { onOpenInfoDialog(video) },
+            onEditTitle = {
+                onDismissOptions()
+                onEditVideoTags(video)
+            },
+            onShare = {
+                onDismissOptions()
+                onShareVideo(video)
+            },
             onOpenLocation = {
                 onDismissOptions()
                 onOpenOriginalLocation(video)
@@ -662,6 +719,18 @@ fun VideoLibraryScreen(
         VideoInfoDialog(
             video = video,
             onDismiss = onDismissInfoDialog,
+        )
+    }
+
+    if (showDeleteConfirm) {
+        DeleteMediaConfirmDialog(
+            count = state.selectedVideoUris.size,
+            mediaTypeLabel = "video",
+            onConfirm = {
+                showDeleteConfirm = false
+                onDeleteSelectedVideos()
+            },
+            onDismiss = { showDeleteConfirm = false },
         )
     }
 }
@@ -837,13 +906,17 @@ private fun VideoFolderRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VideoListCard(
     video: LocalVideo,
     isFavorite: Boolean,
     savedPositionMs: Long,
+    isMultiSelectMode: Boolean = false,
+    isSelected: Boolean = false,
     loadThumbnail: suspend (LocalVideo) -> Bitmap?,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
     onToggleFavorite: () -> Unit,
     onMoreClick: () -> Unit,
 ) {
@@ -852,18 +925,34 @@ private fun VideoListCard(
     } else 0f
 
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceCard,
+        color = if (isSelected) VioletPrimary.copy(alpha = 0.22f) else SurfaceCard,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 5.dp)
-            .border(0.75.dp, GlassStroke.copy(alpha = 0.65f), RoundedCornerShape(18.dp)),
+            .clip(RoundedCornerShape(18.dp))
+            .border(
+                width = if (isSelected) 1.25.dp else 0.75.dp,
+                color = if (isSelected) VioletBright else GlassStroke.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(18.dp),
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .testTag("video_item_${video.uriString.hashCode()}"),
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (isMultiSelectMode) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                    tint = if (isSelected) VioletBright else TextSecondary,
+                    modifier = Modifier
+                        .padding(end = 10.dp)
+                        .size(22.dp),
+                )
+            }
             Box(
                 modifier = Modifier
                     .width(118.dp)
@@ -956,6 +1045,8 @@ private fun VideoOptionsSheet(
     onRemoveFromCurrentPlaylist: (() -> Unit)?,
     onToggleFavorite: () -> Unit,
     onShowInfo: () -> Unit,
+    onEditTitle: () -> Unit = {},
+    onShare: () -> Unit = {},
     onOpenLocation: () -> Unit,
     onRemoveFromLibrary: () -> Unit,
 ) {
@@ -1002,6 +1093,17 @@ private fun VideoOptionsSheet(
                 iconTint = if (isFavorite) VioletBright else TextPrimary,
                 label = if (isFavorite) "Remove from Favorites" else "Add to Favorites",
                 onClick = { onToggleFavorite(); onDismiss() },
+            )
+            VideoSheetRow(
+                icon = Icons.Filled.Edit,
+                iconTint = LavenderAccent,
+                label = "Edit Title",
+                onClick = onEditTitle,
+            )
+            VideoSheetRow(
+                icon = Icons.Filled.Share,
+                label = "Share Video",
+                onClick = onShare,
             )
             VideoSheetRow(
                 icon = Icons.Filled.Info,

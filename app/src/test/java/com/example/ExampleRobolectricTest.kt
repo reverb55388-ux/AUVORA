@@ -5,22 +5,37 @@ import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
+import android.content.Intent
+import android.net.Uri
 import com.example.data.AudioPreferencesStore
+import com.example.data.MediaTagOverride
+import com.example.data.MetadataOverridesStore
 import com.example.data.db.AuvoraDatabase
 import com.example.data.db.AuvoraLibraryRepository
+import com.example.media.AudioRouteMonitor
 import com.example.media.AuvoraPlaybackService
+import com.example.media.DualSide
+import com.example.media.StereoPcmMixer
+import com.example.state.DualEarbudViewModel
+import com.example.ui.components.BulkActionsBar
+import com.example.ui.components.DeleteMediaConfirmDialog
+import com.example.ui.screens.DualEarbudPlayerScreen
+import com.example.ui.screens.EditTagsScreen
+import com.example.util.MediaActionsHelper
 import com.example.model.AccentPalette
 import com.example.model.AppLanguage
 import com.example.model.AppearanceMode
@@ -560,7 +575,8 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("profile_settings_row").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_media_permissions_row").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("settings_media_permissions_row"))
+        composeRule.onNodeWithTag("settings_media_permissions_row").assertIsDisplayed()
 
         // Playing a real-shaped track makes MiniPlayer appear and open Full Player
         val activeTrack = unitTestTrack(id = "local_test_track", title = "Test Audio File")
@@ -749,7 +765,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("menu_select_multiple").performClick()
         composeRule.waitForIdle()
         assertTrue(vm.uiState.value.isMultiSelectMode)
-        composeRule.onNodeWithTag("music_multi_select_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("music_bulk_actions_bar").assertIsDisplayed()
 
         // Recently Played, Favorites, Settings, About navigate to real screens
         composeRule.onNodeWithTag("topbar_more_button").performClick()
@@ -796,7 +812,8 @@ class ExampleRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("settings_hidden_artists_row").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("settings_hidden_artists_row"))
+        composeRule.onNodeWithTag("settings_hidden_artists_row").assertIsDisplayed()
         composeRule.onNodeWithText("1 hidden • Tap to restore").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_hidden_artists_row").performClick()
         composeRule.waitForIdle()
@@ -1116,6 +1133,280 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("nav_music").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_library").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_profile").assertIsDisplayed()
+    }
+
+    @Test
+    fun `dual earbud stereo pcm mixer isolates left and right channels with zero crossbleed and soft limits`() {
+        val left = shortArrayOf(10_000, -12_000, 30_000, -30_000)
+        val right = shortArrayOf(5_000, 8_000, -25_000, 25_000)
+
+        // Both playing at independent gains -> L only at even indices, R only at odd indices
+        val mixed = StereoPcmMixer.mixStereoPcm(
+            left = left,
+            right = right,
+            leftGain = 0.5f,
+            rightGain = 1.0f,
+            leftPlaying = true,
+            rightPlaying = true,
+        )
+        assertEquals(8, mixed.size)
+        assertEquals(5_000, mixed[0].toInt())
+        assertEquals(5_000, mixed[1].toInt())
+        assertEquals(-6_000, mixed[2].toInt())
+        assertEquals(8_000, mixed[3].toInt())
+
+        // Pausing Left MUST silence ONLY even indices while Right stays active untouched
+        val onlyRight = StereoPcmMixer.mixStereoPcm(
+            left = left,
+            right = right,
+            leftGain = 1.0f,
+            rightGain = 1.0f,
+            leftPlaying = false,
+            rightPlaying = true,
+        )
+        assertEquals(0, onlyRight[0].toInt())
+        assertEquals(5_000, onlyRight[1].toInt())
+        assertEquals(0, onlyRight[2].toInt())
+        assertEquals(8_000, onlyRight[3].toInt())
+
+        // Pausing Right MUST silence ONLY odd indices while Left stays active untouched
+        val onlyLeft = StereoPcmMixer.mixStereoPcm(
+            left = left,
+            right = right,
+            leftGain = 1.0f,
+            rightGain = 0.5f,
+            leftPlaying = true,
+            rightPlaying = false,
+        )
+        assertEquals(10_000, onlyLeft[0].toInt())
+        assertEquals(0, onlyLeft[1].toInt())
+        assertEquals(-12_000, onlyLeft[2].toInt())
+        assertEquals(0, onlyLeft[3].toInt())
+
+        // Soft limiter prevents overflow clipping at high gain
+        val clipped = StereoPcmMixer.mixStereoPcm(
+            left = shortArrayOf(32_767),
+            right = shortArrayOf(-32_768),
+            leftGain = 1.5f,
+            rightGain = 1.5f,
+            leftPlaying = true,
+            rightPlaying = true,
+        )
+        assertTrue(clipped[0].toInt() in 0..32_767)
+        assertTrue(clipped[1].toInt() in -32_768..0)
+
+        // Linear resampler preserves duration ratio between 48kHz -> 44.1kHz
+        val src48k = ShortArray(480) { 1_000 }
+        val resampled = StereoPcmMixer.resampleLinear(src48k, 48_000, 44_100)
+        assertEquals(441, resampled.size)
+    }
+
+    @Test
+    fun `dual earbud player is secret inside settings only and handles independent LR playback`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_MEDIA_VIDEO,
+        )
+        MediaPermissions.refresh(app)
+        val vm = SonoraViewModel(app)
+        val videoVm = VideoLibraryViewModel(app)
+        val dualVm = DualEarbudViewModel(app)
+        vm.dismissSplash()
+
+        val trackA = unitTestTrack(id = "dual_a", title = "Left Song")
+        val trackB = unitTestTrack(id = "dual_b", title = "Right Song")
+
+        // Verify Home and Bottom Nav NEVER expose Dual Earbud Player
+        composeRule.setContent {
+            AuvoraTheme {
+                SonoraApp(viewModel = vm, videoViewModel = videoVm, dualViewModel = dualVm)
+            }
+        }
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithText("Dual Earbud Player").fetchSemanticsNodes().isEmpty())
+
+        // Navigate Profile -> Settings -> Dual Earbud Player
+        composeRule.onNodeWithTag("nav_profile").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_screen").performTouchInput { swipeUp(startY = centerY, endY = top) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_settings_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_dual_earbud_row").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dual_earbud_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("dual_left_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("dual_right_panel").performScrollTo().assertIsDisplayed()
+
+        // Verify activating Dual Mode pauses normal single player cleanly
+        vm.playTrack(trackA, listOf(trackA))
+        assertTrue(vm.uiState.value.isPlaying)
+        dualVm.selectTrackForSide(
+            side = DualSide.LEFT,
+            track = trackA,
+            queue = listOf(trackA, trackB),
+            autoPlay = true,
+            onPauseSinglePlayer = vm::pauseIfPlaying,
+        )
+        dualVm.selectTrackForSide(
+            side = DualSide.RIGHT,
+            track = trackB,
+            queue = listOf(trackB, trackA),
+            autoPlay = true,
+            onPauseSinglePlayer = vm::pauseIfPlaying,
+        )
+        assertTrue(dualVm.uiState.value.isDualModeEnabled)
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals("dual_a", dualVm.uiState.value.left.selectedTrack?.id)
+        assertEquals("dual_b", dualVm.uiState.value.right.selectedTrack?.id)
+
+        // Pausing Left MUST NOT pause Right
+        dualVm.togglePlayPause(DualSide.LEFT)
+        assertFalse(dualVm.uiState.value.left.isPlaying)
+        assertTrue(dualVm.uiState.value.right.isPlaying)
+
+        // Independent seek and volume
+        dualVm.seekTo(DualSide.LEFT, 42)
+        dualVm.seekTo(DualSide.RIGHT, 115)
+        dualVm.setVolume(DualSide.LEFT, 0.35f)
+        dualVm.setVolume(DualSide.RIGHT, 0.90f)
+        assertEquals(42, dualVm.uiState.value.left.positionSeconds)
+        assertEquals(115, dualVm.uiState.value.right.positionSeconds)
+        assertEquals(0.35f, dualVm.uiState.value.left.volume, 0.001f)
+        assertEquals(0.90f, dualVm.uiState.value.right.volume, 0.001f)
+
+        // Single Mode releases Dual Mode cleanly
+        dualVm.setDualMode(false)
+        assertFalse(dualVm.uiState.value.isDualModeEnabled)
+        assertFalse(dualVm.uiState.value.left.isPlaying)
+        assertFalse(dualVm.uiState.value.right.isPlaying)
+    }
+
+    @Test
+    fun `audio route monitor emits honest compatibility warnings for speaker and mono bluetooth`() {
+        val speaker = AudioRouteMonitor.evaluateSpeakerRoute()
+        assertFalse(speaker.isStereoReliable)
+        assertTrue(speaker.compatibilityWarning?.contains("speaker", ignoreCase = true) == true)
+
+        val monoBt = AudioRouteMonitor.evaluateScoOrMonoWarning("Call Headset")
+        assertFalse(monoBt.isStereoReliable)
+        assertTrue(monoBt.isBluetoothConnected)
+        assertTrue(monoBt.compatibilityWarning?.contains("mono", ignoreCase = true) == true)
+    }
+
+    @Test
+    fun `bulk actions play next preserves selection order and share intent has proper mime and flags`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = SonoraViewModel(app)
+        val t1 = unitTestTrack(id = "t1", title = "First")
+        val t2 = unitTestTrack(id = "t2", title = "Second")
+        val t3 = unitTestTrack(id = "t3", title = "Third")
+        val t4 = unitTestTrack(id = "t4", title = "Fourth")
+
+        // Play t1 while hiding/restoring tracks list so VM has t1..t4 in state
+        vm.playTrack(t1, listOf(t1, t4))
+        vm.hideTrack(t2)
+        vm.hideTrack(t3)
+        vm.unhideTracks(listOf(t2.id, t3.id))
+
+        // Select t3 THEN t2 -> Play Next must insert [t3, t2] right after t1 without interrupting t1
+        vm.toggleTrackSelection(t3.id)
+        vm.toggleTrackSelection(t2.id)
+        assertEquals(listOf(t3.id, t2.id), vm.uiState.value.selectedTrackOrder)
+        vm.playSelectedTracksNext()
+
+        assertEquals(t1.id, vm.uiState.value.currentTrack?.id)
+        assertTrue(vm.uiState.value.isPlaying)
+        assertEquals(listOf(t1.id, t3.id, t2.id, t4.id), vm.uiState.value.queue.map { it.id })
+        assertFalse(vm.uiState.value.isMultiSelectMode)
+
+        // Verify Share Intent builder for single & multiple URIs
+        val single = MediaActionsHelper.buildShareIntent(
+            uris = listOf(Uri.parse("content://media/external/audio/media/1")),
+            mimeTypes = listOf("audio/mpeg"),
+            subject = "Track",
+        )!!
+        assertEquals(Intent.ACTION_SEND, single.action)
+        assertEquals("audio/mpeg", single.type)
+        assertTrue((single.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+
+        val multi = MediaActionsHelper.buildShareIntent(
+            uris = listOf(
+                Uri.parse("content://media/external/video/media/1"),
+                Uri.parse("content://media/external/video/media/2"),
+            ),
+            mimeTypes = listOf("video/mp4", "video/webm"),
+            subject = "2 videos",
+        )!!
+        assertEquals(Intent.ACTION_SEND_MULTIPLE, multi.action)
+        assertEquals("video/*", multi.type)
+        assertTrue((multi.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+
+        // Verify Delete confirmation dialog displays exact count
+        var confirmed = false
+        composeRule.setContent {
+            AuvoraTheme {
+                DeleteMediaConfirmDialog(
+                    count = 3,
+                    mediaTypeLabel = "audio file",
+                    onConfirm = { confirmed = true },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Delete 3 audio files?").assertIsDisplayed()
+        composeRule.onNodeWithTag("delete_confirm_button").performClick()
+        assertTrue(confirmed)
+    }
+
+    @Test
+    fun `edit tags saves audio metadata and video title locally and persists across store reloads`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val store = MetadataOverridesStore(app)
+        val audioId = "edit_audio_1"
+        val videoUri = "content://media/external/video/media/99"
+
+        store.saveAudioOverride(
+            audioId,
+            MediaTagOverride(
+                title = "Edited Title",
+                artist = "Edited Artist",
+                album = "Edited Album",
+                coverUriString = "file:///tmp/custom_cover.jpg",
+            ),
+        )
+        store.saveVideoOverride(videoUri, MediaTagOverride(title = "Edited Clip"))
+
+        val reloadedAudio = store.audioOverridesFlow.first()[audioId]
+        assertEquals("Edited Title", reloadedAudio?.title)
+        assertEquals("Edited Artist", reloadedAudio?.artist)
+        assertEquals("Edited Album", reloadedAudio?.album)
+        assertEquals("file:///tmp/custom_cover.jpg", reloadedAudio?.coverUriString)
+
+        val reloadedVideo = store.videoOverridesFlow.first()[videoUri]
+        assertEquals("Edited Clip", reloadedVideo?.title)
+
+        // Verify EditTagsScreen UI for Audio shows Name/Artist/Album/Cover & hides Artist/Album for Video
+        var savedTitle = ""
+        composeRule.setContent {
+            AuvoraTheme {
+                EditTagsScreen(
+                    audioTrack = unitTestTrack(id = audioId, title = "Old Name"),
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onSaveAudioTags = { t, _, _, _ -> savedTitle = t },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edit_tags_name_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_tags_artist_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_tags_album_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_tags_change_cover_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("edit_tags_save_button").performClick()
+        assertEquals("Old Name", savedTitle)
     }
 
     private fun unitTestArtist(id: String, name: String) = Artist(

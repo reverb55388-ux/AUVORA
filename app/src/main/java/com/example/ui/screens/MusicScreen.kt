@@ -1,8 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +61,8 @@ import com.example.model.MediaViewStyle
 import com.example.model.Track
 import com.example.state.SonoraUiState
 import com.example.state.formatDuration
+import com.example.ui.components.BulkActionsBar
+import com.example.ui.components.DeleteMediaConfirmDialog
 import com.example.ui.components.SonoraArtwork
 import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
@@ -64,6 +71,7 @@ import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.auvoraString
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MusicScreen(
     state: SonoraUiState,
@@ -78,9 +86,14 @@ fun MusicScreen(
     onTrackOptionsClick: (Track) -> Unit,
     onToggleTrackSelection: (String) -> Unit,
     onSelectAllTracks: () -> Unit,
+    onDeselectAllTracks: () -> Unit = {},
     onClearSelection: () -> Unit,
     onFavoriteSelected: () -> Unit,
     onAddSelectedToPlaylist: () -> Unit,
+    onPlaySelectedNext: () -> Unit = {},
+    onShareSelected: () -> Unit = {},
+    onHideSelected: () -> Unit = {},
+    onDeleteSelected: () -> Unit = {},
     onRefreshMedia: () -> Unit,
     onOpenPermissionSettings: () -> Unit,
 ) {
@@ -88,6 +101,8 @@ fun MusicScreen(
     val displayedTracks = state.filteredAndSortedTracks
     val audioDenied = state.audioPermissionStatus == AudioPermissionStatus.DENIED
     val viewStyle = state.settings.mediaViewStyle
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    val allSelected = displayedTracks.isNotEmpty() && displayedTracks.all { it.id in state.selectedTrackIds }
 
     LazyColumn(
         modifier = Modifier
@@ -160,66 +175,25 @@ fun MusicScreen(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        // Multi-Select Action Bar
+        // Contextual Multi-Select Bulk Actions Panel
         if (state.isMultiSelectMode) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = cs.secondaryContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                        .border(0.8.dp, cs.primary.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                        .testTag("music_multi_select_bar"),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = onClearSelection,
-                            modifier = Modifier.testTag("multi_select_close_button"),
-                        ) {
-                            Icon(Icons.Filled.Close, contentDescription = "Exit multi-select", tint = cs.onSurface)
-                        }
-                        Text(
-                            text = "${state.selectedTrackIds.size} selected",
-                            style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface),
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                        )
-                        TextButton(
-                            onClick = onSelectAllTracks,
-                            modifier = Modifier.testTag("multi_select_all_button"),
-                        ) {
-                            Text("All", color = cs.primary)
-                        }
-                        IconButton(
-                            onClick = onFavoriteSelected,
-                            enabled = state.selectedTrackIds.isNotEmpty(),
-                            modifier = Modifier.testTag("multi_select_favorite_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Favorite,
-                                contentDescription = "Favorite selected",
-                                tint = if (state.selectedTrackIds.isNotEmpty()) cs.primary else cs.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(
-                            onClick = onAddSelectedToPlaylist,
-                            enabled = state.selectedTrackIds.isNotEmpty(),
-                            modifier = Modifier.testTag("multi_select_playlist_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                contentDescription = "Add selected to playlist",
-                                tint = if (state.selectedTrackIds.isNotEmpty()) cs.secondary else cs.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+                BulkActionsBar(
+                    selectedCount = state.selectedTrackIds.size,
+                    allSelected = allSelected,
+                    showPlayNext = true,
+                    onSelectAllToggle = {
+                        if (allSelected) onDeselectAllTracks() else onSelectAllTracks()
+                    },
+                    onAddToPlaylist = onAddSelectedToPlaylist,
+                    onPlayNext = onPlaySelectedNext,
+                    onShare = onShareSelected,
+                    onHide = onHideSelected,
+                    onDelete = { if (state.selectedTrackIds.isNotEmpty()) showDeleteConfirm = true },
+                    onCancel = onClearSelection,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    testTagPrefix = "music_bulk",
+                )
                 Spacer(modifier = Modifier.height(10.dp))
             }
         }
@@ -286,6 +260,7 @@ fun MusicScreen(
                                 if (state.isMultiSelectMode) onToggleTrackSelection(track.id)
                                 else onPlayTrack(track, displayedTracks)
                             },
+                            onLongClick = { onToggleTrackSelection(track.id) },
                             onMoreClick = { onTrackOptionsClick(track) },
                         )
                     }
@@ -311,13 +286,27 @@ fun MusicScreen(
                         if (state.isMultiSelectMode) onToggleTrackSelection(track.id)
                         else onPlayTrack(track, displayedTracks)
                     },
+                    onLongClick = { onToggleTrackSelection(track.id) },
                     onMoreClick = { onTrackOptionsClick(track) },
                 )
             }
         }
     }
+
+    if (showDeleteConfirm) {
+        DeleteMediaConfirmDialog(
+            count = state.selectedTrackIds.size,
+            mediaTypeLabel = "audio file",
+            onConfirm = {
+                showDeleteConfirm = false
+                onDeleteSelected()
+            },
+            onDismiss = { showDeleteConfirm = false },
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MusicTrackListRow(
     track: Track,
@@ -327,6 +316,7 @@ private fun MusicTrackListRow(
     isSelected: Boolean,
     compact: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onMoreClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -341,7 +331,7 @@ private fun MusicTrackListRow(
                 color = if (isSelected || isCurrent) cs.primary.copy(alpha = 0.65f) else cs.outline.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 6.dp else 10.dp)
             .testTag("music_track_${track.id}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -414,6 +404,7 @@ private fun MusicTrackListRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MusicTrackGridCard(
     track: Track,
@@ -423,6 +414,7 @@ private fun MusicTrackGridCard(
     isSelected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onMoreClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -435,7 +427,7 @@ private fun MusicTrackGridCard(
                 color = if (isSelected || isCurrent) cs.primary else cs.outline.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(16.dp),
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(10.dp)
             .testTag("music_track_grid_${track.id}"),
     ) {

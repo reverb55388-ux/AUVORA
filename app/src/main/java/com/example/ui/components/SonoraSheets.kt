@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
@@ -103,6 +104,7 @@ fun TrackOptionsBottomSheet(
     onViewAlbum: () -> Unit,
     onViewArtist: () -> Unit,
     onShare: () -> Unit,
+    onEditTags: (() -> Unit)? = null,
     onHideTrack: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(
@@ -174,9 +176,17 @@ fun TrackOptionsBottomSheet(
                 label = "Go to Artist",
                 onClick = { onViewArtist(); onDismiss() },
             )
+            if (onEditTags != null) {
+                SheetActionRow(
+                    icon = Icons.Filled.Edit,
+                    iconTint = LavenderAccent,
+                    label = "Edit Tags",
+                    onClick = { onEditTags(); onDismiss() },
+                )
+            }
             SheetActionRow(
                 icon = Icons.Filled.Share,
-                label = "Share Track Link",
+                label = "Share Audio",
                 onClick = { onShare(); onDismiss() },
             )
             if (onHideTrack != null) {

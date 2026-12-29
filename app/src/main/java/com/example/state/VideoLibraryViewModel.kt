@@ -6,6 +6,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.LocalVideoRepository
+import com.example.data.MediaTagOverride
+import com.example.data.MetadataOverridesStore
 import com.example.data.PersistedVideoPrefs
 import com.example.data.VideoPreferencesStore
 import com.example.data.db.AuvoraDatabase
@@ -50,6 +52,8 @@ data class VideoLibraryUiState(
     val videoForInfoDialog: LocalVideo? = null,
     val videoForAddToPlaylist: LocalVideo? = null,
     val showNewPlaylistDialog: Boolean = false,
+    val isMultiSelectMode: Boolean = false,
+    val selectedVideoUris: Set<String> = emptySet(),
     val statusMessage: String? = null,
 ) {
     val recentlyAdded: List<LocalVideo>
@@ -111,12 +115,14 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
 
     private val repository = LocalVideoRepository(application)
     private val prefsStore = VideoPreferencesStore(application)
+    private val metadataOverridesStore = MetadataOverridesStore(application)
     private val libraryRepository = AuvoraLibraryRepository(AuvoraDatabase.getInstance(application).auvoraDao())
 
     private val _uiState = MutableStateFlow(VideoLibraryUiState())
     val uiState: StateFlow<VideoLibraryUiState> = _uiState.asStateFlow()
 
     private var latestPrefs = PersistedVideoPrefs()
+    private var latestVideoOverrides: Map<String, MediaTagOverride> = emptyMap()
     private val refreshTrigger = MutableStateFlow(0)
     private var observerJob: Job? = null
 
@@ -195,6 +201,18 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
             }
         }
 
+        viewModelScope.launch {
+            metadataOverridesStore.videoOverridesFlow.collect { overrides ->
+                latestVideoOverrides = overrides
+                _uiState.update { state ->
+                    state.copy(
+                        videos = state.videos.map(::applyOverrideToVideo),
+                        hiddenVideos = state.hiddenVideos.map(::applyOverrideToVideo),
+                    )
+                }
+            }
+        }
+
         // MediaStore observer started/restarted when permission is granted via startMediaObserver()
     }
 
@@ -247,11 +265,17 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         val scanned = repository.scanVideosWithHidden(hiddenUris = prefs.hiddenUris)
         _uiState.update {
             it.copy(
-                videos = scanned.videos,
-                hiddenVideos = scanned.hiddenVideos,
+                videos = scanned.videos.map(::applyOverrideToVideo),
+                hiddenVideos = scanned.hiddenVideos.map(::applyOverrideToVideo),
                 isLoading = false,
             )
         }
+    }
+
+    private fun applyOverrideToVideo(video: LocalVideo): LocalVideo {
+        val ov = latestVideoOverrides[video.uriString] ?: return video
+        val customTitle = ov.title?.takeIf { it.isNotBlank() } ?: return video
+        return video.copy(title = customTitle)
     }
 
     suspend fun loadThumbnail(video: LocalVideo): Bitmap? = repository.loadThumbnail(video)
@@ -490,6 +514,95 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
 
     fun clearStatusMessage() {
         _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    fun setMultiSelectMode(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                isMultiSelectMode = enabled,
+                selectedVideoUris = if (enabled) it.selectedVideoUris else emptySet(),
+            )
+        }
+    }
+
+    fun toggleVideoSelection(uriString: String) {
+        _uiState.update { state ->
+            val updated = if (uriString in state.selectedVideoUris) {
+                state.selectedVideoUris - uriString
+            } else {
+                state.selectedVideoUris + uriString
+            }
+            state.copy(selectedVideoUris = updated, isMultiSelectMode = true)
+        }
+    }
+
+    fun selectAllFilteredVideos() {
+        _uiState.update { state ->
+            val all = state.filteredVideos.map { it.uriString }.toSet()
+            state.copy(selectedVideoUris = all, isMultiSelectMode = true)
+        }
+    }
+
+    fun deselectAllVideos() {
+        _uiState.update { it.copy(selectedVideoUris = emptySet()) }
+    }
+
+    fun clearVideoSelection() {
+        _uiState.update { it.copy(selectedVideoUris = emptySet(), isMultiSelectMode = false) }
+    }
+
+    fun addSelectedVideosToPlaylist(playlistId: String) {
+        val uris = _uiState.value.selectedVideoUris.toList()
+        if (uris.isEmpty()) return
+        uris.forEach { uri -> addVideoToPlaylist(uri, playlistId) }
+        _uiState.update { it.copy(isMultiSelectMode = false, selectedVideoUris = emptySet()) }
+        showMessage("Added ${uris.size} video${if (uris.size == 1) "" else "s"} to playlist")
+    }
+
+    fun hideSelectedVideos() {
+        val uris = _uiState.value.selectedVideoUris.toSet()
+        if (uris.isEmpty()) return
+        val toHide = _uiState.value.videos.filter { it.uriString in uris }
+        _uiState.update { state ->
+            state.copy(
+                hiddenUris = state.hiddenUris + uris,
+                videos = state.videos.filterNot { it.uriString in uris },
+                hiddenVideos = toHide + state.hiddenVideos.filterNot { it.uriString in uris },
+                selectedVideoUris = emptySet(),
+                isMultiSelectMode = false,
+            )
+        }
+        viewModelScope.launch {
+            uris.forEach { prefsStore.hideFromLibrary(it) }
+        }
+        showMessage("Hidden ${uris.size} video${if (uris.size == 1) "" else "s"} in AUVORA (files kept)")
+    }
+
+    fun removeDeletedVideoUris(deletedUris: Set<String>) {
+        if (deletedUris.isEmpty()) return
+        _uiState.update { state ->
+            state.copy(
+                videos = state.videos.filterNot { it.uriString in deletedUris },
+                hiddenVideos = state.hiddenVideos.filterNot { it.uriString in deletedUris },
+                selectedVideoUris = emptySet(),
+                isMultiSelectMode = false,
+            )
+        }
+    }
+
+    fun applyVideoTitleOverride(uriString: String, title: String, statusNote: String) {
+        val ov = MediaTagOverride(title = title.trim())
+        latestVideoOverrides = latestVideoOverrides + (uriString to ov)
+        _uiState.update { state ->
+            state.copy(
+                videos = state.videos.map(::applyOverrideToVideo),
+                hiddenVideos = state.hiddenVideos.map(::applyOverrideToVideo),
+            )
+        }
+        viewModelScope.launch {
+            metadataOverridesStore.saveVideoOverride(uriString, ov)
+        }
+        showMessage(statusNote)
     }
 
     private fun showMessage(msg: String) {

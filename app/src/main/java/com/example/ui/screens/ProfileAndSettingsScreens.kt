@@ -23,14 +23,18 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Nightlight
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -333,22 +337,142 @@ fun SettingsScreen(
     onClearHistory: () -> Unit,
     onShowBanner: (String) -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenDualEarbudPlayer: () -> Unit = {},
+    onOpenTheme: () -> Unit = {},
+    onOpenLanguage: () -> Unit = {},
+    onOpenHiddenFiles: () -> Unit = {},
     onRestoreArtist: (String) -> Unit = {},
     onRestoreAllHiddenArtists: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
     val s = state.settings
     var showHiddenArtistsDialog by remember { mutableStateOf(false) }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(cs.background)
             .sonoraRadialGlow(enabled = s.ambientGlowEnabled, centerFractionY = 0.14f, alpha = 0.2f)
             .testTag("settings_screen"),
         contentPadding = PaddingValues(bottom = bottomPadding + 24.dp),
     ) {
         item {
             SonoraSubTopBar(title = "Settings", onBackClick = onBackClick)
+        }
+
+        // Secret Feature & Personalization Quick Links
+        item {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Appearance & Audio Features", style = MaterialTheme.typography.titleMedium.copy(color = cs.onBackground))
+
+                Surface(
+                    onClick = onOpenDualEarbudPlayer,
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.85.dp, cs.primary.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .testTag("settings_dual_earbud_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Headphones, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Dual Earbud Player", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(
+                                "Play different audio in left and right earbuds.",
+                                style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.primary)
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenTheme,
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .testTag("settings_theme_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Palette, contentDescription = null, tint = cs.secondary, modifier = Modifier.size(21.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Theme & Appearance", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(
+                                "${s.appearanceMode.label} • ${s.mediaViewStyle.label} • ${s.accentPalette.label}",
+                                style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenLanguage,
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .testTag("settings_language_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Language, contentDescription = null, tint = cs.secondary, modifier = Modifier.size(21.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Language", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(
+                                "Change app display language",
+                                style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenHiddenFiles,
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .testTag("settings_hidden_files_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = cs.secondary, modifier = Modifier.size(21.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Hidden Files", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(
+                                "View or unhide hidden audio & video",
+                                style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(22.dp))
         }
 
         // Streaming Quality
@@ -487,80 +611,100 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
-                Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    onClick = {
-                        onClearHistory()
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    color = SurfaceCard,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+        // Storage & App Management (individual LazyColumn items for reliable scrolling & accessibility)
+        item {
+            val cs = MaterialTheme.colorScheme
+            Surface(
+                onClick = { onClearHistory() },
+                shape = RoundedCornerShape(16.dp),
+                color = cs.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 5.dp)
+                    .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .testTag("settings_clear_history_row"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Clear Listening History", style = MaterialTheme.typography.titleSmall)
-                        Text("Reset", style = MaterialTheme.typography.labelMedium.copy(color = LavenderAccent))
-                    }
+                    Text("Clear Listening History", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                    Text("Reset", style = MaterialTheme.typography.labelMedium.copy(color = cs.primary))
                 }
-                Surface(
-                    onClick = { showHiddenArtistsDialog = true },
-                    shape = RoundedCornerShape(16.dp),
-                    color = SurfaceCard,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                        .testTag("settings_hidden_artists_row"),
+            }
+        }
+
+        item {
+            val cs = MaterialTheme.colorScheme
+            Surface(
+                onClick = { showHiddenArtistsDialog = true },
+                shape = RoundedCornerShape(16.dp),
+                color = cs.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 5.dp)
+                    .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .testTag("settings_hidden_artists_row"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Hidden Artists", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = if (state.hiddenArtists.isEmpty()) "No hidden artists"
-                                else "${state.hiddenArtists.size} hidden • Tap to restore",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LavenderAccent)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Hidden Artists", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                        Text(
+                            text = if (state.hiddenArtists.isEmpty()) "No hidden artists"
+                            else "${state.hiddenArtists.size} hidden • Tap to restore",
+                            style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                        )
                     }
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.primary)
                 }
-                Surface(
-                    onClick = { MediaPermissions.openAppPermissionSettings(context) },
-                    shape = RoundedCornerShape(16.dp),
-                    color = SurfaceCard,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                        .testTag("settings_media_permissions_row"),
+            }
+        }
+
+        item {
+            val cs = MaterialTheme.colorScheme
+            Surface(
+                onClick = { MediaPermissions.openAppPermissionSettings(context) },
+                shape = RoundedCornerShape(16.dp),
+                color = cs.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 5.dp)
+                    .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .testTag("settings_media_permissions_row"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Media Permissions", style = MaterialTheme.typography.titleSmall)
-                            Text("Manage Android audio & video access", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LavenderAccent)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Media Permissions", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                        Text("Manage Android audio & video access", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                     }
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.primary)
                 }
+            }
+        }
+
+        item {
+            val cs = MaterialTheme.colorScheme
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) {
                 Surface(
                     onClick = onOpenAbout,
                     shape = RoundedCornerShape(16.dp),
-                    color = SurfaceCard,
+                    color = cs.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(0.75.dp, GlassStroke.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                        .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                         .testTag("settings_about_row"),
                 ) {
                     Row(
@@ -569,16 +713,16 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column {
-                            Text("About AUVORA", style = MaterialTheme.typography.titleSmall)
-                            Text("Your Sound. Your Screen.", style = MaterialTheme.typography.bodySmall)
+                            Text("About AUVORA", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text("Your Sound. Your Screen.", style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant))
                         }
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LavenderAccent)
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.primary)
                     }
                 }
                 Text(
                     text = "AUVORA • Your Sound. Your Screen. • v2.4.0",
-                    style = MaterialTheme.typography.labelSmall.copy(color = TextMuted),
-                    modifier = Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(color = cs.onSurfaceVariant),
+                    modifier = Modifier.padding(top = 10.dp),
                 )
             }
         }

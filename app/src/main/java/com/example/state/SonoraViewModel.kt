@@ -14,6 +14,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.data.AudioPreferencesStore
 import com.example.data.LocalAudioRepository
+import com.example.data.MediaTagOverride
+import com.example.data.MetadataOverridesStore
 import com.example.data.PersistedAudioPrefs
 import com.example.data.db.AuvoraDatabase
 import com.example.data.db.AuvoraLibraryRepository
@@ -121,6 +123,7 @@ data class SonoraUiState(
     val audioFilterOption: AudioFilterOption = AudioFilterOption.ALL,
     val isMultiSelectMode: Boolean = false,
     val selectedTrackIds: Set<String> = emptySet(),
+    val selectedTrackOrder: List<String> = emptyList(),
     val searchQuery: String = "",
     val selectedSearchFilter: SearchFilter = SearchFilter.ALL,
     val recentSearches: List<String> = emptyList(),
@@ -176,6 +179,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     private val audioRepository = LocalAudioRepository(application)
     private val audioPrefsStore = AudioPreferencesStore(application)
+    private val metadataOverridesStore = MetadataOverridesStore(application)
     private val libraryRepository = AuvoraLibraryRepository(AuvoraDatabase.getInstance(application).auvoraDao())
     private val refreshTrigger = MutableStateFlow(0)
 
@@ -183,6 +187,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<SonoraUiState> = _uiState.asStateFlow()
 
     private var latestPrefs = PersistedAudioPrefs()
+    private var latestAudioOverrides: Map<String, MediaTagOverride> = emptyMap()
     private var allScannedTracks: List<Track> = emptyList()
     private var allScannedArtists: List<Artist> = emptyList()
     private var observerJob: Job? = null
@@ -348,6 +353,15 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             refreshTrigger.collect {
                 performAudioScan()
+            }
+        }
+
+        viewModelScope.launch {
+            metadataOverridesStore.audioOverridesFlow.collect { overrides ->
+                latestAudioOverrides = overrides
+                if (allScannedTracks.isNotEmpty() || _uiState.value.tracks.isNotEmpty()) {
+                    applyHiddenAudioPartition(_uiState.value.hiddenAudioIds)
+                }
             }
         }
     }
@@ -533,10 +547,25 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         merged
     }
 
+    private fun applyOverrideToTrack(track: Track): Track {
+        val ov = latestAudioOverrides[track.id] ?: return track
+        val updatedArt = if (!ov.coverUriString.isNullOrBlank()) {
+            track.artwork.copy(artworkUriString = ov.coverUriString)
+        } else track.artwork
+        val updatedArtist = ov.artist?.takeIf { it.isNotBlank() } ?: track.artistName
+        val updatedAlbum = ov.album?.takeIf { it.isNotBlank() } ?: track.albumTitle
+        return track.copy(
+            title = ov.title?.takeIf { it.isNotBlank() } ?: track.title,
+            artistName = updatedArtist,
+            albumTitle = updatedAlbum,
+            artwork = updatedArt,
+        )
+    }
+
     private fun applyHiddenAudioPartition(hiddenIds: Set<String>) {
         if (allScannedTracks.isEmpty()) {
             _uiState.update { state ->
-                val combined = (state.tracks + state.hiddenTracks).distinctBy { it.id }
+                val combined = (state.tracks + state.hiddenTracks).distinctBy { it.id }.map(::applyOverrideToTrack)
                 if (combined.isEmpty()) {
                     state.copy(hiddenAudioIds = hiddenIds)
                 } else {
@@ -549,12 +578,15 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                         localTracks = visibleList,
                         localAudioCount = visibleList.size,
                         hiddenTracks = hiddenList,
+                        currentTrack = state.currentTrack?.let(::applyOverrideToTrack),
+                        queue = state.queue.map(::applyOverrideToTrack),
                     )
                 }
             }
             return
         }
-        val (hiddenList, visibleList) = allScannedTracks.partition { tr ->
+        val mappedAll = allScannedTracks.map(::applyOverrideToTrack)
+        val (hiddenList, visibleList) = mappedAll.partition { tr ->
             tr.id in hiddenIds || (tr.mediaUriString != null && tr.mediaUriString in hiddenIds)
         }
         val albums = buildAlbumsFromTracks(visibleList)
@@ -571,6 +603,8 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 albums = albums,
                 artists = artists.filterNot { it.id in state.hiddenArtistIds },
                 categories = categories,
+                currentTrack = state.currentTrack?.let(::applyOverrideToTrack),
+                queue = state.queue.map(::applyOverrideToTrack),
             )
         }
     }
@@ -653,7 +687,12 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         val currentHidden = _uiState.value.hiddenAudioIds
         val scan = audioRepository.scanLocalAudio(hiddenAudioIds = currentHidden)
         allScannedTracks = scan.tracks + scan.hiddenTracks
-        allScannedArtists = scan.artists
+        val mappedVisible = scan.tracks.map(::applyOverrideToTrack)
+        val mappedHidden = scan.hiddenTracks.map(::applyOverrideToTrack)
+        val mappedAlbums = buildAlbumsFromTracks(mappedVisible)
+        val mappedArtists = buildArtistsFromTracks(mappedVisible)
+        val mappedCategories = buildCategoriesFromTracks(mappedVisible)
+        allScannedArtists = mappedArtists
         val realShows = if (scan.podcastEpisodes.isNotEmpty()) {
             listOf(
                 PodcastShow(
@@ -674,22 +713,23 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { state ->
             val validCurrent = state.currentTrack?.takeIf { cur ->
                 cur.mediaUriString == null ||
-                    scan.tracks.any { it.id == cur.id } ||
-                    scan.hiddenTracks.any { it.id == cur.id } ||
+                    mappedVisible.any { it.id == cur.id } ||
+                    mappedHidden.any { it.id == cur.id } ||
                     scan.podcastEpisodes.any { it.id == cur.id }
-            }
+            }?.let(::applyOverrideToTrack)
             state.copy(
                 isScanningLocalAudio = false,
-                localAudioCount = scan.tracks.size,
-                localTracks = scan.tracks,
-                tracks = scan.tracks,
-                hiddenTracks = scan.hiddenTracks,
-                albums = scan.albums,
-                artists = scan.artists.filterNot { it.id in state.hiddenArtistIds },
+                localAudioCount = mappedVisible.size,
+                localTracks = mappedVisible,
+                tracks = mappedVisible,
+                hiddenTracks = mappedHidden,
+                albums = mappedAlbums,
+                artists = mappedArtists.filterNot { it.id in state.hiddenArtistIds },
                 podcastEpisodes = scan.podcastEpisodes,
                 podcastShows = realShows,
-                categories = scan.categories,
+                categories = mappedCategories,
                 currentTrack = validCurrent,
+                queue = state.queue.map(::applyOverrideToTrack),
                 isPlaying = if (validCurrent == null) false else state.isPlaying,
             )
         }
@@ -934,30 +974,51 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 isMultiSelectMode = enabled,
                 selectedTrackIds = if (enabled) it.selectedTrackIds else emptySet(),
+                selectedTrackOrder = if (enabled) it.selectedTrackOrder else emptyList(),
             )
         }
     }
 
     fun toggleTrackSelection(trackId: String) {
         _uiState.update { state ->
-            val updated = if (trackId in state.selectedTrackIds) {
-                state.selectedTrackIds - trackId
+            val removing = trackId in state.selectedTrackIds
+            val updatedIds = if (removing) state.selectedTrackIds - trackId else state.selectedTrackIds + trackId
+            val updatedOrder = if (removing) {
+                state.selectedTrackOrder.filterNot { it == trackId }
             } else {
-                state.selectedTrackIds + trackId
+                state.selectedTrackOrder.filterNot { it == trackId } + trackId
             }
-            state.copy(selectedTrackIds = updated, isMultiSelectMode = true)
+            state.copy(
+                selectedTrackIds = updatedIds,
+                selectedTrackOrder = updatedOrder,
+                isMultiSelectMode = true,
+            )
         }
     }
 
     fun selectAllFilteredTracks() {
         _uiState.update { state ->
-            val allIds = state.filteredAndSortedTracks.map { it.id }.toSet()
-            state.copy(selectedTrackIds = allIds, isMultiSelectMode = true)
+            val allOrdered = state.filteredAndSortedTracks.map { it.id }
+            state.copy(
+                selectedTrackIds = allOrdered.toSet(),
+                selectedTrackOrder = allOrdered,
+                isMultiSelectMode = true,
+            )
         }
     }
 
+    fun deselectAllTracks() {
+        _uiState.update { it.copy(selectedTrackIds = emptySet(), selectedTrackOrder = emptyList()) }
+    }
+
     fun clearTrackSelection() {
-        _uiState.update { it.copy(selectedTrackIds = emptySet(), isMultiSelectMode = false) }
+        _uiState.update {
+            it.copy(
+                selectedTrackIds = emptySet(),
+                selectedTrackOrder = emptyList(),
+                isMultiSelectMode = false,
+            )
+        }
     }
 
     fun favoriteSelectedTracks() {
@@ -978,6 +1039,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 favoriteTrackIds = updatedFavs,
                 isMultiSelectMode = false,
                 selectedTrackIds = emptySet(),
+                selectedTrackOrder = emptyList(),
             )
         }
         viewModelScope.launch {
@@ -992,13 +1054,139 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun addSelectedTracksToPlaylist(playlistId: String) {
-        val selected = _uiState.value.selectedTrackIds.toList()
-        if (selected.isEmpty()) return
-        selected.forEach { trackId ->
+        val state = _uiState.value
+        val orderedIds = state.selectedTrackOrder.filter { it in state.selectedTrackIds }
+            .ifEmpty { state.selectedTrackIds.toList() }
+        if (orderedIds.isEmpty()) return
+        orderedIds.forEach { trackId ->
             addTrackToPlaylist(trackId, playlistId)
         }
-        _uiState.update { it.copy(isMultiSelectMode = false, selectedTrackIds = emptySet()) }
-        showBanner("Added ${selected.size} track${if (selected.size == 1) "" else "s"} to playlist")
+        _uiState.update {
+            it.copy(isMultiSelectMode = false, selectedTrackIds = emptySet(), selectedTrackOrder = emptyList())
+        }
+        showBanner("Added ${orderedIds.size} track${if (orderedIds.size == 1) "" else "s"} to playlist")
+    }
+
+    /**
+     * Inserts selected tracks directly after the currently playing track preserving selection order
+     * without interrupting active playback.
+     */
+    fun playSelectedTracksNext() {
+        val state = _uiState.value
+        val orderedIds = state.selectedTrackOrder.filter { it in state.selectedTrackIds }
+            .ifEmpty { state.selectedTrackIds.toList() }
+        val toInsert = orderedIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
+        if (toInsert.isEmpty()) return
+
+        val insertIds = toInsert.map { it.id }.toSet()
+        val current = state.currentTrack
+        val updatedQueue = if (current == null || state.queue.isEmpty()) {
+            toInsert
+        } else {
+            val baseWithoutDuplicates = state.queue.filterNot { it.id in insertIds && it.id != current.id }
+            val currentIdx = baseWithoutDuplicates.indexOfFirst { it.id == current.id }
+            if (currentIdx >= 0) {
+                val filteredInsert = toInsert.filterNot { it.id == current.id }
+                buildList {
+                    addAll(baseWithoutDuplicates.subList(0, currentIdx + 1))
+                    addAll(filteredInsert)
+                    addAll(baseWithoutDuplicates.subList(currentIdx + 1, baseWithoutDuplicates.size))
+                }
+            } else {
+                listOf(current) + toInsert.filterNot { it.id == current.id } + baseWithoutDuplicates.filterNot { it.id == current.id }
+            }
+        }
+
+        _uiState.update {
+            it.copy(
+                queue = updatedQueue,
+                isMultiSelectMode = false,
+                selectedTrackIds = emptySet(),
+                selectedTrackOrder = emptyList(),
+            )
+        }
+        // Sync Media3 queue without interrupting current playback when active
+        val controller = mediaController
+        if (current != null && controller != null) {
+            runCatching {
+                val playable = updatedQueue.filter { it.mediaUriString != null }
+                val curIdx = playable.indexOfFirst { it.id == current.id }
+                if (curIdx >= 0) {
+                    val before = playable.subList(0, curIdx)
+                    val after = playable.subList(curIdx + 1, playable.size)
+                    val ctrlIdx = controller.currentMediaItemIndex
+                    if (ctrlIdx >= 0) {
+                        if (ctrlIdx + 1 < controller.mediaItemCount) {
+                            controller.removeMediaItems(ctrlIdx + 1, controller.mediaItemCount)
+                        }
+                        if (after.isNotEmpty()) {
+                            controller.addMediaItems(ctrlIdx + 1, after.map { it.toMediaItem() })
+                        }
+                        if (before.isNotEmpty() && ctrlIdx == 0) {
+                            controller.addMediaItems(0, before.map { it.toMediaItem() })
+                        }
+                    }
+                }
+            }
+        }
+        showBanner("Queued ${toInsert.size} track${if (toInsert.size == 1) "" else "s"} to play next")
+    }
+
+    fun hideSelectedTracks() {
+        val ids = _uiState.value.selectedTrackIds.toList()
+        if (ids.isEmpty()) return
+        hideTracks(ids)
+    }
+
+    fun removeDeletedTrackIds(deletedUris: Set<String>) {
+        if (deletedUris.isEmpty()) return
+        allScannedTracks = allScannedTracks.filterNot { tr ->
+            tr.id in deletedUris || (tr.mediaUriString != null && tr.mediaUriString in deletedUris)
+        }
+        _uiState.update { state ->
+            val keep: (Track) -> Boolean = { tr ->
+                tr.id !in deletedUris && (tr.mediaUriString == null || tr.mediaUriString !in deletedUris)
+            }
+            val visible = state.tracks.filter(keep)
+            val cur = state.currentTrack?.takeIf(keep)
+            state.copy(
+                tracks = visible,
+                localTracks = visible,
+                localAudioCount = visible.size,
+                hiddenTracks = state.hiddenTracks.filter(keep),
+                queue = state.queue.filter(keep),
+                currentTrack = cur,
+                isPlaying = if (cur == null) false else state.isPlaying,
+                selectedTrackIds = emptySet(),
+                selectedTrackOrder = emptyList(),
+                isMultiSelectMode = false,
+            )
+        }
+    }
+
+    suspend fun copyCustomCover(trackId: String, sourceUri: Uri): String? =
+        metadataOverridesStore.copyCoverToInternalStorage(trackId, sourceUri)
+
+    fun applyAudioTagOverride(
+        trackId: String,
+        title: String,
+        artist: String,
+        album: String,
+        coverUriString: String?,
+        statusNote: String,
+    ) {
+        val ov = MediaTagOverride(
+            title = title.trim(),
+            artist = artist.trim(),
+            album = album.trim(),
+            coverUriString = coverUriString,
+        )
+        latestAudioOverrides = latestAudioOverrides + (trackId to ov)
+        applyHiddenAudioPartition(_uiState.value.hiddenAudioIds)
+        viewModelScope.launch {
+            metadataOverridesStore.saveAudioOverride(trackId, ov)
+        }
+        showBanner(statusNote)
     }
 
     fun seekTo(seconds: Int) {
