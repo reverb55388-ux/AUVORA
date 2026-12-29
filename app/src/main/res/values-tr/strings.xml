@@ -4,6 +4,7 @@
     <string name="brand_tagline">Your Sound. Your Screen.</string>
     <string name="nav_home">Ana Sayfa</string>
     <string name="nav_video">Video</string>
+    <string name="nav_audio">Ses</string>
     <string name="nav_music">Müzik</string>
     <string name="nav_library">Kitaplık</string>
     <string name="nav_profile">Profil</string>

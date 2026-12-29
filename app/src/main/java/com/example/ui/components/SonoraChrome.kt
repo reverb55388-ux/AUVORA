@@ -39,7 +39,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -56,7 +55,6 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
@@ -118,8 +116,7 @@ enum class MainNavTab(
 ) {
     HOME("home", "Home", R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
     VIDEO("video", "Video", R.string.nav_video, Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, "nav_video"),
-    MUSIC("music", "Music", R.string.nav_music, Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_music"),
-    LIBRARY("library", "Library", R.string.nav_library, Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_library"),
+    AUDIO("audio", "Audio", R.string.nav_audio, Icons.Filled.MusicNote, Icons.Outlined.MusicNote, "nav_audio"),
     PROFILE("profile", "Profile", R.string.nav_profile, Icons.Filled.Person, Icons.Outlined.Person, "nav_profile"),
 }
 

@@ -32,11 +32,15 @@ import com.example.data.db.AuvoraLibraryRepository
 import com.example.media.AudioRouteMonitor
 import com.example.media.AuvoraPlaybackService
 import com.example.media.DualAudioEngine
+import com.example.media.DualMediaSessionPlayer
+import com.example.media.DualPlaybackCoordinator
+import com.example.media.DualPlaybackService
 import com.example.media.DualSide
 import com.example.media.StereoPcmMixer
 import com.example.media.VideoCropAspect
 import com.example.media.VideoEditSpec
 import com.example.media.VideoMediaProcessor
+import com.example.media.VideoRotationHelper
 import com.example.state.DualEarbudViewModel
 import com.example.state.DualEarbudUiState
 import com.example.ui.components.BulkActionsBar
@@ -96,6 +100,7 @@ import com.example.model.SubtitleColorOption
 import com.example.model.SubtitlePositionOption
 import com.example.model.SubtitleSizeOption
 import com.example.model.VideoAudioQuality
+import com.example.model.VideoOrientationMode
 import com.example.model.VideoPlayerSettings
 import com.example.model.VideoResizeMode
 import com.example.ui.screens.VideoLibraryScreen
@@ -296,11 +301,10 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("nav_home").performClick()
         composeRule.waitForIdle()
 
-        // Music Library tab: no Open Settings button or Allow Audio Access button
-        composeRule.onNodeWithTag("nav_library").performClick()
+        // Audio tab: no Open Settings button or Allow Audio Access button
+        composeRule.onNodeWithTag("nav_audio").performClick()
         composeRule.waitForIdle()
-        vm.selectLibraryTab(LibraryTab.MUSIC)
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("music_screen").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithTag("library_music_open_settings_button").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("Allow Audio Access").fetchSemanticsNodes().isEmpty())
     }
@@ -552,39 +556,27 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("nav_home").performClick()
         composeRule.waitForIdle()
 
-        // Verify EXACT 5 bottom navigation tabs and NO Explore tab
+        // Verify EXACT 4 bottom navigation tabs: Home, Video, Audio, Profile (NO Music, Library, or Explore)
         composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_video").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_music").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_library").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_audio").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_profile").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("nav_music").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("nav_library").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("nav_explore").fetchSemanticsNodes().isEmpty())
 
-        // Navigate to Music tab
-        composeRule.onNodeWithTag("nav_music").performClick()
+        // Navigate to Audio tab
+        composeRule.onNodeWithTag("nav_audio").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("music_screen").assertIsDisplayed()
-
-        // Navigate to Library & verify Music tab uses Open Settings (NO Allow Audio Access / manual picker button)
-        composeRule.onNodeWithTag("nav_library").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("library_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("library_music_device_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("library_music_open_settings_button").assertIsDisplayed()
-        assertTrue(composeRule.onAllNodesWithTag("library_music_pick_button").fetchSemanticsNodes().isEmpty())
+        assertEquals(2, composeRule.onAllNodesWithText("Audio").fetchSemanticsNodes().size)
+        composeRule.onAllNodesWithText("Audio")[0].assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("Allow Audio Access").fetchSemanticsNodes().isEmpty())
 
-        composeRule.onNodeWithTag("library_tab_playlists").performClick()
-        composeRule.waitForIdle()
-        assertEquals(LibraryTab.PLAYLISTS, vm.uiState.value.selectedLibraryTab)
-        composeRule.onNodeWithTag("new_playlist_button").assertIsDisplayed()
+        // Verify playlist creation in ViewModel remains working
         vm.createPlaylist("My Local Mix", "Saved tracks")
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("My Local Mix").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("library_tab_videos").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        assertEquals(LibraryTab.VIDEOS, vm.uiState.value.selectedLibraryTab)
+        assertTrue(vm.uiState.value.playlists.any { it.title == "My Local Mix" })
 
         // Navigate to Profile -> About AUVORA & Settings
         composeRule.onNodeWithTag("nav_profile").performClick()
@@ -1155,12 +1147,13 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("sub_topbar_back").performClick()
         composeRule.waitForIdle()
 
-        // Confirm 5 bottom navigation tabs remain completely unchanged
+        // Confirm exact 4 bottom navigation tabs remain intact
         composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_video").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_music").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_library").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_audio").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_profile").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("nav_music").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("nav_library").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -1239,6 +1232,7 @@ class ExampleRobolectricTest {
         MediaPermissions.refresh(app)
         val vm = SonoraViewModel(app)
         val videoVm = VideoLibraryViewModel(app)
+        DualPlaybackCoordinator.getInstance(app).resetForTest()
         val dualVm = DualEarbudViewModel(app)
         vm.dismissSplash()
 
@@ -2347,6 +2341,237 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("video_folder_f_wa").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals("f_wa", clickedFolderId)
+    }
+
+    @Test
+    fun `video rotation helper handles 360 degree cycle sensor hysteresis and aspect ratio preservation`() {
+        // 90 -> 180 -> 270 -> 0 (360° cycle back to original)
+        var angle = 0
+        angle = VideoRotationHelper.nextClockwiseRotation(angle)
+        assertEquals(90, angle)
+        angle = VideoRotationHelper.nextClockwiseRotation(angle)
+        assertEquals(180, angle)
+        angle = VideoRotationHelper.nextClockwiseRotation(angle)
+        assertEquals(270, angle)
+        angle = VideoRotationHelper.nextClockwiseRotation(angle)
+        assertEquals(0, angle)
+
+        // Portrait 9:16 video (e.g., TikTok 1080x1920) inside 1080x2400 viewport under FIT:
+        // No stretching (scaleX == scaleY) and no cropping (renderedWidth <= 1080, renderedHeight <= 2400)
+        val p0 = VideoRotationHelper.computeTransformParams(
+            viewWidth = 1080f,
+            viewHeight = 2400f,
+            videoWidth = 1080,
+            videoHeight = 1920,
+            rotationDegrees = 0,
+            resizeMode = VideoResizeMode.FIT,
+        )
+        assertEquals(p0.scaleX, p0.scaleY, 0.0001f)
+        assertEquals(1080f, p0.renderedWidth, 0.5f)
+        assertEquals(1920f, p0.renderedHeight, 0.5f)
+
+        val p90 = VideoRotationHelper.computeTransformParams(
+            viewWidth = 1080f,
+            viewHeight = 2400f,
+            videoWidth = 1080,
+            videoHeight = 1920,
+            rotationDegrees = 90,
+            resizeMode = VideoResizeMode.FIT,
+        )
+        assertEquals(p90.scaleX, p90.scaleY, 0.0001f)
+        assertEquals(1080f, p90.renderedWidth, 0.5f)
+        assertEquals(607.5f, p90.renderedHeight, 0.5f)
+
+        val p180 = VideoRotationHelper.computeTransformParams(
+            viewWidth = 1080f,
+            viewHeight = 2400f,
+            videoWidth = 1080,
+            videoHeight = 1920,
+            rotationDegrees = 180,
+            resizeMode = VideoResizeMode.FIT,
+        )
+        assertEquals(1080f, p180.renderedWidth, 0.5f)
+        assertEquals(1920f, p180.renderedHeight, 0.5f)
+
+        val p270 = VideoRotationHelper.computeTransformParams(
+            viewWidth = 1080f,
+            viewHeight = 2400f,
+            videoWidth = 1080,
+            videoHeight = 1920,
+            rotationDegrees = 270,
+            resizeMode = VideoResizeMode.FIT,
+        )
+        assertEquals(1080f, p270.renderedWidth, 0.5f)
+        assertEquals(607.5f, p270.renderedHeight, 0.5f)
+
+        // Sensor hysteresis
+        assertNull(VideoRotationHelper.resolveSensorLandscape(-1, currentIsLandscape = false))
+        assertEquals(true, VideoRotationHelper.resolveSensorLandscape(90, currentIsLandscape = false))
+        assertEquals(true, VideoRotationHelper.resolveSensorLandscape(270, currentIsLandscape = false))
+        assertEquals(false, VideoRotationHelper.resolveSensorLandscape(5, currentIsLandscape = true))
+        assertEquals(false, VideoRotationHelper.resolveSensorLandscape(180, currentIsLandscape = true))
+        assertEquals(true, VideoRotationHelper.resolveSensorLandscape(45, currentIsLandscape = true))
+    }
+
+    @Test
+    fun `video player screen supports 90 180 270 360 rotation reset and orientation lock modes`() {
+        val video = unitTestVideo(id = 701L, title = "TikTok Clip", width = 1080, height = 1920)
+        var settings by mutableStateOf(VideoPlayerSettings(autoRotationEnabled = true))
+
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoPlayerScreen(
+                    video = video,
+                    playlist = listOf(video),
+                    savedPositionMs = 0L,
+                    initialSpeed = 1.0f,
+                    isFavorite = false,
+                    playerSettings = settings,
+                    onBackClick = {},
+                    onSelectVideo = {},
+                    onToggleFavorite = {},
+                    onSavePosition = { _, _, _ -> },
+                    onSaveSpeed = {},
+                    onPauseMusicPlayback = {},
+                    onUpdatePlayerSettings = { transform -> settings = transform(settings) },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Quick Rotate pill steps 0 -> 90 -> 180 -> 270 -> 0 (360° completion)
+        composeRule.onNodeWithTag("video_rotate_quick_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("90°").assertIsDisplayed()
+
+        // Open Screen Rotation Sheet via More Options
+        composeRule.onNodeWithTag("video_more_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("more_opt_rotation").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_rotation_sheet").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("video_rotate_90_cw_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("180° • Auto Rotate").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("video_rotate_90_cw_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("270° • Auto Rotate").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("video_rotate_90_cw_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("0° • Auto Rotate").assertIsDisplayed()
+
+        // Select 270° preset and verify Reset returns to 0°
+        composeRule.onNodeWithTag("video_rotate_angle_270").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("270° • Auto Rotate").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_rotate_reset_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("0° • Auto Rotate").assertIsDisplayed()
+
+        // Portrait Lock -> Landscape Lock -> Auto Rotate
+        composeRule.onNodeWithTag("video_orientation_${VideoOrientationMode.PORTRAIT_LOCK.name}").performClick()
+        composeRule.waitForIdle()
+        assertFalse(settings.autoRotationEnabled)
+        composeRule.onNodeWithTag("video_orientation_${VideoOrientationMode.LANDSCAPE_LOCK.name}").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("0° • Landscape Lock").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_orientation_${VideoOrientationMode.AUTO.name}").performClick()
+        composeRule.waitForIdle()
+        assertTrue(settings.autoRotationEnabled)
+        composeRule.onNodeWithTag("video_sensor_status_text").assertIsDisplayed()
+    }
+
+    @Test
+    fun `dual earbud playback continues across tab navigation and responds to media session controls`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_MEDIA_VIDEO,
+        )
+        MediaPermissions.refresh(app)
+        val coordinator = DualPlaybackCoordinator.getInstance(app)
+        coordinator.resetForTest()
+
+        val vm = SonoraViewModel(app)
+        val videoVm = VideoLibraryViewModel(app)
+        val dualVm = DualEarbudViewModel(app)
+        vm.dismissSplash()
+
+        val trackA1 = unitTestTrack(id = "bg_a1", title = "Left One")
+        val trackA2 = unitTestTrack(id = "bg_a2", title = "Left Two")
+        val trackB1 = unitTestTrack(id = "bg_b1", title = "Right One")
+        val trackB2 = unitTestTrack(id = "bg_b2", title = "Right Two")
+
+        composeRule.setContent {
+            AuvoraTheme {
+                SonoraApp(viewModel = vm, videoViewModel = videoVm, dualViewModel = dualVm)
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Start Dual playback
+        dualVm.selectTrackForSide(DualSide.LEFT, trackA1, listOf(trackA1, trackA2), autoPlay = true)
+        dualVm.selectTrackForSide(DualSide.RIGHT, trackB1, listOf(trackB1, trackB2), autoPlay = true)
+        dualVm.seekTo(DualSide.LEFT, 37)
+        dualVm.seekTo(DualSide.RIGHT, 64)
+        composeRule.waitForIdle()
+
+        // Navigate across ALL 4 main tabs (Video -> Audio -> Profile -> Home)
+        // Dual playback & positions MUST continue uninterrupted!
+        composeRule.onNodeWithTag("nav_video").performClick()
+        composeRule.waitForIdle()
+        assertTrue(dualVm.uiState.value.isDualModeEnabled)
+        assertTrue(dualVm.uiState.value.left.isPlaying)
+        assertTrue(dualVm.uiState.value.right.isPlaying)
+        assertEquals(37, dualVm.uiState.value.left.positionSeconds)
+
+        composeRule.onNodeWithTag("nav_audio").performClick()
+        composeRule.waitForIdle()
+        assertTrue(dualVm.uiState.value.left.isPlaying)
+        assertTrue(dualVm.uiState.value.right.isPlaying)
+
+        composeRule.onNodeWithTag("nav_profile").performClick()
+        composeRule.waitForIdle()
+        assertTrue(dualVm.uiState.value.left.isPlaying)
+        assertEquals(64, dualVm.uiState.value.right.positionSeconds)
+
+        composeRule.onNodeWithTag("nav_home").performClick()
+        composeRule.waitForIdle()
+        assertTrue(dualVm.uiState.value.isDualModeEnabled)
+
+        // Verify MediaSession SimpleBasePlayer transport controls (Pause, Play, Next, Previous, Stop)
+        assertTrue(DualPlaybackService.ACTION_STOP_DUAL_MODE.isNotBlank())
+        val mediaPlayer = DualMediaSessionPlayer(android.os.Looper.getMainLooper(), coordinator)
+        assertTrue(mediaPlayer.isPlaying)
+
+        mediaPlayer.pause()
+        composeRule.waitForIdle()
+        assertFalse(dualVm.uiState.value.left.isPlaying)
+        assertFalse(dualVm.uiState.value.right.isPlaying)
+
+        mediaPlayer.play()
+        composeRule.waitForIdle()
+        assertTrue(dualVm.uiState.value.left.isPlaying)
+        assertTrue(dualVm.uiState.value.right.isPlaying)
+
+        mediaPlayer.seekToNext()
+        composeRule.waitForIdle()
+        assertEquals("bg_a2", dualVm.uiState.value.left.selectedTrack?.id)
+        assertEquals("bg_b2", dualVm.uiState.value.right.selectedTrack?.id)
+
+        mediaPlayer.seekToPrevious()
+        composeRule.waitForIdle()
+        assertEquals("bg_a1", dualVm.uiState.value.left.selectedTrack?.id)
+        assertEquals("bg_b1", dualVm.uiState.value.right.selectedTrack?.id)
+
+        mediaPlayer.stop()
+        composeRule.waitForIdle()
+        assertFalse(dualVm.uiState.value.isDualModeEnabled)
+        mediaPlayer.release()
+        coordinator.resetForTest()
     }
 
     private fun unitTestArtist(id: String, name: String) = Artist(

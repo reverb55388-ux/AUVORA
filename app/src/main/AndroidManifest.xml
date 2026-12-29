@@ -51,6 +51,15 @@
         </service>
 
         <service
+            android:name=".media.DualPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".media.FloatingVideoService"
             android:exported="false" />
     </application>

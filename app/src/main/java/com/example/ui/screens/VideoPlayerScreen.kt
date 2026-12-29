@@ -6,10 +6,13 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
+import android.graphics.Matrix
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.util.Rational
+import android.view.OrientationEventListener
+import android.view.TextureView
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -33,7 +36,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,9 +77,11 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
@@ -95,6 +99,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -108,6 +113,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,6 +131,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -138,17 +145,20 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
-import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import com.example.R
 import com.example.media.FloatingVideoService
 import com.example.media.VideoCapabilities
+import com.example.media.VideoRotationHelper
 import com.example.model.LocalVideo
 import com.example.model.SUPPORTED_VIDEO_SPEEDS
 import com.example.model.SubtitleColorOption
@@ -156,11 +166,13 @@ import com.example.model.SubtitlePositionOption
 import com.example.model.SubtitleSizeOption
 import com.example.model.VideoBrightnessMode
 import com.example.model.VideoLoopMode
+import com.example.model.VideoOrientationMode
 import com.example.model.VideoPlayerSettings
 import com.example.model.VideoPlaylist
 import com.example.model.VideoResizeMode
 import com.example.model.VideoTrackOption
 import com.example.model.formatVideoDuration
+import kotlin.math.roundToInt
 import com.example.ui.components.AuvoraFallbackArtworkImage
 import com.example.ui.components.SonoraFilterPill
 import kotlinx.coroutines.delay
@@ -214,9 +226,23 @@ fun VideoPlayerScreen(
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
     val hdrInfo = remember(context, view) { VideoCapabilities.inspectHdrCapabilities(context, view) }
+    val isRobolectric = remember { Build.FINGERPRINT.equals("robolectric", ignoreCase = true) }
 
     var isFullscreen by remember { mutableStateOf(true) }
-    var isLandscape by remember { mutableStateOf(false) }
+    var rotationDegrees by remember { mutableIntStateOf(0) }
+    var orientationMode by remember(playerSettings.autoRotationEnabled) {
+        mutableStateOf(
+            if (playerSettings.autoRotationEnabled) VideoOrientationMode.AUTO else VideoOrientationMode.PORTRAIT_LOCK,
+        )
+    }
+    var sensorDetectedLandscape by remember { mutableStateOf(false) }
+    var videoPixelWidth by remember(video.uriString) {
+        mutableIntStateOf(video.width.takeIf { it > 0 } ?: 16)
+    }
+    var videoPixelHeight by remember(video.uriString) {
+        mutableIntStateOf(video.height.takeIf { it > 0 } ?: 9)
+    }
+    var subtitleCues by remember(video.uriString) { mutableStateOf<List<Cue>>(emptyList()) }
     var showControls by remember { mutableStateOf(true) }
     var isControlsLocked by remember { mutableStateOf(false) }
     var resizeMode by remember(playerSettings.defaultAspectRatio) { mutableStateOf(playerSettings.defaultAspectRatio) }
@@ -249,6 +275,7 @@ fun VideoPlayerScreen(
     var showMoreOptionsSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showAspectSheet by remember { mutableStateOf(false) }
+    var showRotationSheet by remember { mutableStateOf(false) }
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var showAudioTrackSheet by remember { mutableStateOf(false) }
     var showPlaylistSheet by remember { mutableStateOf(false) }
@@ -432,6 +459,20 @@ fun VideoPlayerScreen(
                 hasRenderedFirstFrame = true
             }
 
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    val sarAdjustedW = (videoSize.width * videoSize.pixelWidthHeightRatio)
+                        .roundToInt()
+                        .coerceAtLeast(1)
+                    videoPixelWidth = sarAdjustedW
+                    videoPixelHeight = videoSize.height.coerceAtLeast(1)
+                }
+            }
+
+            override fun onCues(cueGroup: CueGroup) {
+                subtitleCues = cueGroup.cues
+            }
+
             override fun onTracksChanged(tracks: Tracks) {
                 extractTrackOptions(tracks)
             }
@@ -468,7 +509,7 @@ fun VideoPlayerScreen(
 
     // Auto-hide overlay controls when playing and no sheet open
     val anySheetOpen = showMoreOptionsSheet || showSpeedSheet || showAspectSheet ||
-        showSubtitleSheet || showAudioTrackSheet || showPlaylistSheet ||
+        showRotationSheet || showSubtitleSheet || showAudioTrackSheet || showPlaylistSheet ||
         showDeleteConfirm || showOverlayPermissionDialog
     LaunchedEffect(showControls, isPlaying, anySheetOpen) {
         if (showControls && isPlaying && !anySheetOpen) {
@@ -544,8 +585,27 @@ fun VideoPlayerScreen(
         window.attributes = lp
     }
 
-    // Handle fullscreen system bars & orientation cleanly
-    DisposableEffect(isFullscreen, isLandscape, playerSettings.autoRotationEnabled) {
+    // Automatic device orientation detection when Auto Rotate mode is active
+    DisposableEffect(context, orientationMode) {
+        val listener = if (orientationMode == VideoOrientationMode.AUTO && !isRobolectric) {
+            object : OrientationEventListener(context) {
+                override fun onOrientationChanged(orientation: Int) {
+                    val resolved = VideoRotationHelper.resolveSensorLandscape(orientation, sensorDetectedLandscape)
+                    if (resolved != null && resolved != sensorDetectedLandscape) {
+                        sensorDetectedLandscape = resolved
+                    }
+                }
+            }.apply {
+                if (canDetectOrientation()) enable()
+            }
+        } else null
+        onDispose {
+            listener?.disable()
+        }
+    }
+
+    // Handle fullscreen system bars & orientation lock/auto mode cleanly without recreating ExoPlayer
+    DisposableEffect(isFullscreen, orientationMode) {
         val window = activity?.window
         if (window != null) {
             val controller = WindowCompat.getInsetsController(window, view)
@@ -557,10 +617,10 @@ fun VideoPlayerScreen(
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
-        activity?.requestedOrientation = when {
-            isLandscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            playerSettings.autoRotationEnabled -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        activity?.requestedOrientation = when (orientationMode) {
+            VideoOrientationMode.PORTRAIT_LOCK -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            VideoOrientationMode.LANDSCAPE_LOCK -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            VideoOrientationMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         }
 
         onDispose {
@@ -642,66 +702,118 @@ fun VideoPlayerScreen(
         }
     }
 
+    fun rotateClockwise90() {
+        val next = VideoRotationHelper.nextClockwiseRotation(rotationDegrees)
+        rotationDegrees = next
+        hudLabel = if (next == 0) "Rotation 360° → 0°" else "Rotated ${next}°"
+    }
+
+    fun resetRotation() {
+        rotationDegrees = 0
+        hudLabel = "Rotation Reset (0°)"
+    }
+
+    fun applyOrientationMode(mode: VideoOrientationMode) {
+        orientationMode = mode
+        if (mode == VideoOrientationMode.AUTO) {
+            onUpdatePlayerSettings { it.copy(autoRotationEnabled = true) }
+        } else if (mode == VideoOrientationMode.PORTRAIT_LOCK) {
+            onUpdatePlayerSettings { it.copy(autoRotationEnabled = false) }
+        }
+        hudLabel = mode.label
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
             .testTag("video_player_screen"),
     ) {
-        // Real Media3 Video Surface with all 7 Aspect Ratios & Live Subtitle Styling
-        val fixedRatio = resizeMode.targetAspectRatio
-        val playerContainerModifier = if (fixedRatio != null) {
-            Modifier
-                .align(Alignment.Center)
-                .aspectRatio(fixedRatio)
+        // Aspect-Ratio-Preserving TextureView + 360° Matrix Transform + Live Subtitle Overlay
+        Box(
+            modifier = Modifier
                 .fillMaxSize()
-        } else {
-            Modifier.fillMaxSize()
-        }
+                .testTag("video_surface_container"),
+        ) {
+            var surfaceSizePx by remember { mutableStateOf(IntSize.Zero) }
+            var boundTextureView by remember { mutableStateOf<TextureView?>(null) }
 
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
-                    keepScreenOn = keepScreenOn
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                }
-            },
-            update = { playerView ->
-                playerView.player = exoPlayer
-                playerView.keepScreenOn = keepScreenOn
-                playerView.resizeMode = when (resizeMode) {
-                    VideoResizeMode.FIT, VideoResizeMode.ORIGINAL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    VideoResizeMode.FILL,
-                    VideoResizeMode.RATIO_16_9,
-                    VideoResizeMode.RATIO_4_3,
-                    VideoResizeMode.RATIO_21_9,
-                    -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                    VideoResizeMode.CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                }
-                playerView.subtitleView?.let { subView ->
-                    subView.setStyle(
-                        CaptionStyleCompat(
-                            playerSettings.subtitleColor.argb,
-                            AndroidColor.argb(145, 0, 0, 0),
-                            AndroidColor.TRANSPARENT,
-                            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                            AndroidColor.BLACK,
-                            null,
-                        ),
-                    )
-                    subView.setFractionalTextSize(playerSettings.subtitleSize.fractionalSize)
-                    subView.setBottomPaddingFraction(playerSettings.subtitlePosition.bottomPaddingFraction)
-                    subView.setApplyEmbeddedStyles(false)
-                }
-            },
-            modifier = playerContainerModifier,
-        )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { surfaceSizePx = it },
+                contentAlignment = Alignment.Center,
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        TextureView(ctx).apply {
+                            keepScreenOn = keepScreenOn
+                            isOpaque = false
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                        }
+                    },
+                    update = { textureView ->
+                        textureView.keepScreenOn = keepScreenOn
+                        if (boundTextureView !== textureView) {
+                            exoPlayer.setVideoTextureView(textureView)
+                            boundTextureView = textureView
+                        }
+                        val vw = if (surfaceSizePx.width > 0) surfaceSizePx.width.toFloat() else textureView.width.toFloat()
+                        val vh = if (surfaceSizePx.height > 0) surfaceSizePx.height.toFloat() else textureView.height.toFloat()
+                        if (vw > 0f && vh > 0f) {
+                            val matrix = VideoRotationHelper.buildTextureTransformMatrix(
+                                viewWidth = vw,
+                                viewHeight = vh,
+                                videoWidth = videoPixelWidth,
+                                videoHeight = videoPixelHeight,
+                                rotationDegrees = rotationDegrees,
+                                resizeMode = resizeMode,
+                                outMatrix = Matrix(),
+                            )
+                            textureView.setTransform(matrix)
+                        }
+                    },
+                    onRelease = { textureView ->
+                        exoPlayer.clearVideoTextureView(textureView)
+                        if (boundTextureView === textureView) {
+                            boundTextureView = null
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                AndroidView(
+                    factory = { ctx ->
+                        SubtitleView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                        }
+                    },
+                    update = { subView ->
+                        subView.setStyle(
+                            CaptionStyleCompat(
+                                playerSettings.subtitleColor.argb,
+                                AndroidColor.argb(145, 0, 0, 0),
+                                AndroidColor.TRANSPARENT,
+                                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                                AndroidColor.BLACK,
+                                null,
+                            ),
+                        )
+                        subView.setFractionalTextSize(playerSettings.subtitleSize.fractionalSize)
+                        subView.setBottomPaddingFraction(playerSettings.subtitlePosition.bottomPaddingFraction)
+                        subView.setApplyEmbeddedStyles(false)
+                        subView.setCues(if (subtitlesEnabled) subtitleCues else emptyList())
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
 
         if (!hasRenderedFirstFrame && playbackErrorMessage == null) {
             AuvoraFallbackArtworkImage(
@@ -1157,6 +1269,13 @@ fun VideoPlayerScreen(
                             modifier = Modifier.testTag("video_loop_button"),
                         )
                         PlayerQuickPill(
+                            icon = Icons.AutoMirrored.Filled.RotateRight,
+                            label = if (rotationDegrees == 0) "Rotate" else "${rotationDegrees}°",
+                            active = rotationDegrees != 0,
+                            onClick = { rotateClockwise90() },
+                            modifier = Modifier.testTag("video_rotate_quick_button"),
+                        )
+                        PlayerQuickPill(
                             icon = Icons.Filled.Lock,
                             label = "Lock",
                             onClick = {
@@ -1398,11 +1517,11 @@ fun VideoPlayerScreen(
                         MoreOptionItem(
                             icon = Icons.Filled.ScreenRotation,
                             label = "Screen Rotation",
-                            subtitle = if (isLandscape) "Landscape" else "Portrait",
+                            subtitle = "${rotationDegrees}° • ${orientationMode.label}",
                             testTag = "more_opt_rotation",
                             onClick = {
-                                isLandscape = !isLandscape
                                 showMoreOptionsSheet = false
+                                showRotationSheet = true
                             },
                         )
                         Row(
@@ -1547,6 +1666,130 @@ fun VideoPlayerScreen(
                             modifier = Modifier.testTag("video_aspect_option_${mode.name}"),
                         )
                     }
+                }
+            }
+        }
+    }
+
+    // 360-Degree Video Rotation & Orientation Lock Sheet
+    if (showRotationSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showRotationSheet = false },
+            containerColor = AmoledSheet,
+            contentColor = Color.White,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+                    .testTag("video_rotation_sheet"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Screen Rotation",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = NeonViolet.copy(alpha = 0.24f),
+                        modifier = Modifier
+                            .border(0.75.dp, NeonVioletBright, RoundedCornerShape(50))
+                            .testTag("video_rotation_current_badge"),
+                    ) {
+                        Text(
+                            text = "${rotationDegrees}° • ${orientationMode.label}",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = { rotateClockwise90() },
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonViolet, contentColor = Color.White),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("video_rotate_90_cw_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Rotate 90° CW", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { resetRotation() },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("video_rotate_reset_button"),
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Reset", maxLines = 1)
+                    }
+                }
+
+                Text("Rotation Angle", style = MaterialTheme.typography.labelLarge, color = NeonVioletBright)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(0, 90, 180, 270).forEach { deg ->
+                        SonoraFilterPill(
+                            label = if (deg == 0) "0° (Default)" else "${deg}°",
+                            selected = rotationDegrees == deg,
+                            onClick = {
+                                rotationDegrees = deg
+                                hudLabel = if (deg == 0) "Rotation Reset (0°)" else "Rotated ${deg}°"
+                            },
+                            modifier = Modifier.testTag("video_rotate_angle_$deg"),
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = NeonViolet.copy(alpha = 0.25f))
+                Text("Orientation Mode", style = MaterialTheme.typography.labelLarge, color = NeonVioletBright)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VideoOrientationMode.entries.forEach { mode ->
+                        SonoraFilterPill(
+                            label = mode.label,
+                            selected = orientationMode == mode,
+                            onClick = { applyOrientationMode(mode) },
+                            modifier = Modifier.testTag("video_orientation_${mode.name}"),
+                        )
+                    }
+                }
+
+                if (orientationMode == VideoOrientationMode.AUTO) {
+                    Text(
+                        text = "Auto Rotate active (${if (sensorDetectedLandscape) "Landscape" else "Portrait"} sensor detected)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.testTag("video_sensor_status_text"),
+                    )
                 }
             }
         }

@@ -155,6 +155,12 @@ enum class VideoBrightnessMode(val label: String) {
     FULL("Full"),
 }
 
+enum class VideoOrientationMode(val label: String) {
+    AUTO("Auto Rotate"),
+    PORTRAIT_LOCK("Portrait Lock"),
+    LANDSCAPE_LOCK("Landscape Lock"),
+}
+
 enum class SubtitleSizeOption(val label: String, val fractionalSize: Float) {
     SMALL("Small", 0.040f),
     MEDIUM("Medium", 0.0533f),

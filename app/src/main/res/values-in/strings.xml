@@ -4,6 +4,7 @@
     <string name="brand_tagline">Your Sound. Your Screen.</string>
     <string name="nav_home">Beranda</string>
     <string name="nav_video">Video</string>
+    <string name="nav_audio">Audio</string>
     <string name="nav_music">Musik</string>
     <string name="nav_library">Pustaka</string>
     <string name="nav_profile">Profil</string>

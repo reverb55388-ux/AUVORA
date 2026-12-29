@@ -816,6 +816,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun playTrack(track: Track, newQueue: List<Track>? = null) {
+        com.example.media.DualPlaybackCoordinator.getInstance(getApplication()).pauseBothIfPlaying()
         saveActivePodcastPositionIfAny()
         val updatedQueue = newQueue ?: if (_uiState.value.queue.any { it.id == track.id }) {
             _uiState.value.queue

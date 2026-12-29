@@ -4,6 +4,7 @@
     <string name="brand_tagline">Your Sound. Your Screen.</string>
     <string name="nav_home">الرئيسية</string>
     <string name="nav_video">فيديو</string>
+    <string name="nav_audio">الصوت</string>
     <string name="nav_music">موسيقى</string>
     <string name="nav_library">المكتبة</string>
     <string name="nav_profile">الملف الشخصي</string>

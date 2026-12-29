@@ -137,7 +137,7 @@ fun MusicScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = auvoraString(R.string.nav_music),
+                        text = auvoraString(R.string.nav_audio),
                         style = MaterialTheme.typography.headlineSmall.copy(
                             color = cs.onBackground,
                             fontWeight = FontWeight.Bold,

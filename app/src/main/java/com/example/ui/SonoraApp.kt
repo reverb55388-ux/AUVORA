@@ -128,7 +128,7 @@ import kotlinx.coroutines.launch
 object SonoraRoutes {
     const val HOME = "home"
     const val VIDEO = "video"
-    const val MUSIC = "music"
+    const val AUDIO = "audio"
     const val LIBRARY = "library"
     const val PROFILE = "profile"
     const val SEARCH = "search"
@@ -206,6 +206,10 @@ fun SonoraApp(
             viewModel.showBanner(msg)
             dualViewModel.clearStatusMessage()
         }
+    }
+
+    LaunchedEffect(viewModel, dualViewModel) {
+        dualViewModel.registerPauseSinglePlayer(viewModel::pauseIfPlaying)
     }
 
     LaunchedEffect(state.tracks) {
@@ -432,8 +436,8 @@ fun SonoraApp(
             onSelectMultiple = {
                 val enabling = !viewModel.uiState.value.isMultiSelectMode
                 viewModel.setMultiSelectMode(enabling)
-                if (enabling && currentRoute != SonoraRoutes.MUSIC) {
-                    navigateTopTab(MainNavTab.MUSIC)
+                if (enabling && currentRoute != SonoraRoutes.AUDIO) {
+                    navigateTopTab(MainNavTab.AUDIO)
                 }
             },
             onRecentlyPlayed = { navController.navigate(SonoraRoutes.HISTORY) },
@@ -504,7 +508,7 @@ fun SonoraApp(
                             bottomPadding = contentBottomPadding,
                             onSearchClick = { navController.navigate(SonoraRoutes.SEARCH) },
                             onNotificationsClick = { viewModel.setNotificationsSheetVisible(true) },
-                            onMusicClick = { navigateTopTab(MainNavTab.MUSIC) },
+                            onMusicClick = { navigateTopTab(MainNavTab.AUDIO) },
                             onLocalVideosClick = { navigateTopTab(MainNavTab.VIDEO) },
                             onSeeAllAlbumsClick = { navController.navigate(SonoraRoutes.ALBUMS) },
                             onArtistsClick = { navController.navigate(SonoraRoutes.ARTISTS) },
@@ -628,7 +632,7 @@ fun SonoraApp(
                         )
                     }
 
-                    composable(SonoraRoutes.MUSIC) {
+                    composable(SonoraRoutes.AUDIO) {
                         MusicScreen(
                             state = state,
                             bottomPadding = contentBottomPadding,
@@ -1407,7 +1411,10 @@ fun SonoraApp(
                                 onToggleFavorite = { videoViewModel.toggleFavorite(activeVideo.uriString) },
                                 onSavePosition = videoViewModel::savePlaybackPosition,
                                 onSaveSpeed = videoViewModel::savePreferredSpeed,
-                                onPauseMusicPlayback = viewModel::pauseIfPlaying,
+                                onPauseMusicPlayback = {
+                                    viewModel.pauseIfPlaying()
+                                    dualViewModel.pauseBothIfPlaying()
+                                },
                                 onPlayAsAudio = { v ->
                                     viewModel.playVideoAsAudio(v)
                                     navController.popBackStack()
@@ -1442,7 +1449,7 @@ fun SonoraApp(
                     }
                 }
 
-                // Bottom Persistent MiniPlayer (only when not dismissed via X) + 5-tab BottomNavBar
+                // Bottom Persistent MiniPlayer (only when not dismissed via X) + 4-tab BottomNavBar
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !isPlayerScreen,
                     enter = fadeIn(),
