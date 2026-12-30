@@ -543,16 +543,26 @@ class ExampleRobolectricTest {
         assertTrue(composeRule.onAllNodesWithText("Partial Video Access Active").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithText("Video Access Turned Off").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("video_open_settings_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("video_search_toggle").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("video_search_input").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("video_search_toggle").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("video_source_filter_row").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("video_sort_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_refresh_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_filter_all_videos").assertIsDisplayed()
         composeRule.onNodeWithTag("video_filter_folders").performClick()
         composeRule.waitForIdle()
         assertEquals(VideoLibraryFilter.FOLDERS, videoVm.uiState.value.selectedFilter)
         composeRule.onNodeWithTag("video_filter_playlists").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(VideoLibraryFilter.PLAYLISTS, videoVm.uiState.value.selectedFilter)
+        assertTrue(composeRule.onAllNodesWithTag("video_filter_recent").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("new_video_playlist_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_video").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, composeRule.onAllNodesWithTag("auvora_brand_logo").fetchSemanticsNodes().size)
+        assertEquals(1, composeRule.onAllNodesWithTag("topbar_search_button").fetchSemanticsNodes().size)
+        assertEquals(1, composeRule.onAllNodesWithTag("topbar_notifications_button").fetchSemanticsNodes().size)
+        assertEquals(1, composeRule.onAllNodesWithTag("topbar_more_button").fetchSemanticsNodes().size)
+        assertTrue(composeRule.onAllNodesWithTag("video_search_toggle").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("nav_home").performClick()
         composeRule.waitForIdle()
 
@@ -2211,6 +2221,54 @@ class ExampleRobolectricTest {
                 volumeName = null,
             ),
         )
+        assertEquals(
+            MediaSourceType.OTHER,
+            MediaSourceDetector.detect(
+                relativeDirectoryPath = "",
+                bucketDisplayName = null,
+                volumeName = "external_primary",
+            ),
+        )
+        // MediaStore OWNER_PACKAGE_NAME attribution works even inside generic scoped-storage directories
+        assertEquals(
+            MediaSourceType.WHATSAPP,
+            MediaSourceDetector.detect(
+                relativeDirectoryPath = "Movies",
+                bucketDisplayName = "Movies",
+                ownerPackageName = "com.whatsapp",
+            ),
+        )
+        assertEquals(
+            MediaSourceType.TELEGRAM,
+            MediaSourceDetector.detect(
+                relativeDirectoryPath = "Download",
+                bucketDisplayName = "Download",
+                ownerPackageName = "org.telegram.messenger",
+            ),
+        )
+        assertEquals(
+            MediaSourceType.SNAPCHAT,
+            MediaSourceDetector.detect(
+                relativeDirectoryPath = "Movies",
+                bucketDisplayName = "Movies",
+                ownerPackageName = "com.snapchat.android",
+            ),
+        )
+        assertEquals(
+            MediaSourceType.IMO,
+            MediaSourceDetector.detect(
+                relativeDirectoryPath = "Movies",
+                bucketDisplayName = "Movies",
+                ownerPackageName = "com.imo.android.imoim",
+            ),
+        )
+
+        // Authentic brand drawables are bound for supported applications and null for Unknown Source
+        assertEquals(com.example.R.drawable.ic_brand_whatsapp, com.example.ui.components.mediaSourceVisual(MediaSourceType.WHATSAPP).brandLogoRes)
+        assertEquals(com.example.R.drawable.ic_brand_telegram, com.example.ui.components.mediaSourceVisual(MediaSourceType.TELEGRAM).brandLogoRes)
+        assertEquals(com.example.R.drawable.ic_brand_snapchat, com.example.ui.components.mediaSourceVisual(MediaSourceType.SNAPCHAT).brandLogoRes)
+        assertEquals(com.example.R.drawable.ic_brand_imo, com.example.ui.components.mediaSourceVisual(MediaSourceType.IMO).brandLogoRes)
+        assertNull(com.example.ui.components.mediaSourceVisual(MediaSourceType.OTHER).brandLogoRes)
     }
 
     @Test
@@ -2320,7 +2378,17 @@ class ExampleRobolectricTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("video_source_filter_row").assertIsDisplayed()
+        // Exactly 3 main video category tabs (All Videos, Playlists, Folders); no Recent, no source-filter buttons
+        composeRule.onNodeWithTag("video_filter_all_videos").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_filter_playlists").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_filter_folders").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("video_filter_recent").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("video_filter_favorites").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("video_filter_history").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("video_source_filter_row").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("video_search_toggle").fetchSemanticsNodes().isEmpty())
+
+        // Unified All Videos list shows both WhatsApp Video and Unknown Source cards together
         composeRule.onNodeWithTag("video_library_screen")
             .performScrollToNode(hasTestTag("video_item_${waVideo.uriString.hashCode()}"))
         composeRule.onAllNodesWithText("WhatsApp Video")[0].assertIsDisplayed()
@@ -2328,13 +2396,7 @@ class ExampleRobolectricTest {
             .performScrollToNode(hasTestTag("video_item_${unknownVideo.uriString.hashCode()}"))
         composeRule.onAllNodesWithText("Unknown Source")[0].assertIsDisplayed()
 
-        composeRule.onNodeWithTag("video_library_screen")
-            .performScrollToNode(hasTestTag("video_source_filter_row"))
-        composeRule.onNodeWithTag("video_source_filter_whatsapp").performClick()
-        composeRule.waitForIdle()
-        assertEquals(MediaSourceFilter.WHATSAPP, currentSourceFilter)
-
-        composeRule.onNodeWithTag("video_filter_folders").performClick()
+        composeRule.onNodeWithTag("video_filter_folders").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("video_library_screen")
             .performScrollToNode(hasTestTag("video_folder_f_wa"))

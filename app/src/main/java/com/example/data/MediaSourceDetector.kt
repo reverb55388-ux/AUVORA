@@ -22,8 +22,10 @@ object MediaSourceDetector {
         "whatsapp",
         "whatsapp video",
         "whatsapp videos",
-        "whatsapp animated gifs",
+        "whatsapp business",
         "whatsapp business video",
+        "whatsapp business videos",
+        "whatsapp animated gifs",
         "whatsapp business animated gifs",
         "whatsapp documents",
         "whatsapp sent",
@@ -33,6 +35,7 @@ object MediaSourceDetector {
     private val telegramTokens = setOf(
         "org.telegram.messenger",
         "org.telegram.messenger.web",
+        "org.telegram.messenger.beta",
         "org.thunderdog.challegram",
         "telegram",
         "telegram video",
@@ -44,6 +47,8 @@ object MediaSourceDetector {
     private val imoTokens = setOf(
         "com.imo.android.imoim",
         "com.imo.android.imoimhd",
+        "com.imo.android.imoimlite",
+        "com.imo.android.imoimbeta",
         "imo",
         "imo video",
         "imo videos",
@@ -68,8 +73,10 @@ object MediaSourceDetector {
 
     private val instagramTokens = setOf(
         "com.instagram.android",
+        "com.instagram.lite",
         "instagram",
         "instagram video",
+        "instagram videos",
     )
 
     private val tiktokTokens = setOf(
@@ -78,6 +85,28 @@ object MediaSourceDetector {
         "com.zhiliaoapp.musically.go",
         "tiktok",
         "tiktok video",
+        "tiktok videos",
+    )
+
+    private val ownerPackageMap = mapOf(
+        "com.whatsapp" to MediaSourceType.WHATSAPP,
+        "com.whatsapp.w4b" to MediaSourceType.WHATSAPP,
+        "org.telegram.messenger" to MediaSourceType.TELEGRAM,
+        "org.telegram.messenger.web" to MediaSourceType.TELEGRAM,
+        "org.telegram.messenger.beta" to MediaSourceType.TELEGRAM,
+        "org.thunderdog.challegram" to MediaSourceType.TELEGRAM,
+        "com.imo.android.imoim" to MediaSourceType.IMO,
+        "com.imo.android.imoimhd" to MediaSourceType.IMO,
+        "com.imo.android.imoimlite" to MediaSourceType.IMO,
+        "com.imo.android.imoimbeta" to MediaSourceType.IMO,
+        "com.snapchat.android" to MediaSourceType.SNAPCHAT,
+        "com.facebook.orca" to MediaSourceType.MESSENGER,
+        "com.facebook.mlite" to MediaSourceType.MESSENGER,
+        "com.instagram.android" to MediaSourceType.INSTAGRAM,
+        "com.instagram.lite" to MediaSourceType.INSTAGRAM,
+        "com.zhiliaoapp.musically" to MediaSourceType.TIKTOK,
+        "com.ss.android.ugc.trill" to MediaSourceType.TIKTOK,
+        "com.zhiliaoapp.musically.go" to MediaSourceType.TIKTOK,
     )
 
     private val screenRecordingTokens = setOf(
@@ -185,6 +214,7 @@ object MediaSourceDetector {
         volumeName: String? = null,
         legacyFilePath: String? = null,
         externalContentUri: String? = null,
+        ownerPackageName: String? = null,
     ): MediaSourceType {
         val rawDir = normalizeDirectoryPath(relativeDirectoryPath)
             .ifEmpty { sanitizeLegacyFilePathToDirectory(legacyFilePath) }
@@ -221,7 +251,13 @@ object MediaSourceDetector {
             }
         }
 
-        // 2. Screen recordings (checked before Movies/DCIM because Android places Screenrecordings inside Movies/ or DCIM/)
+        // 2. MediaStore OWNER_PACKAGE_NAME (API 29+ scoped-storage app attribution)
+        val cleanPkg = ownerPackageName?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }
+        if (cleanPkg != null) {
+            ownerPackageMap[cleanPkg]?.let { return it }
+        }
+
+        // 3. Screen recordings (checked before Movies/DCIM because Android places Screenrecordings inside Movies/ or DCIM/)
         for (token in candidateTokens) {
             val collapsed = token.replace("_", "").replace("-", "").replace(" ", "")
             if (token in screenRecordingTokens ||
@@ -232,41 +268,39 @@ object MediaSourceDetector {
             }
         }
 
-        // 3. DCIM / Camera
+        // 4. DCIM / Camera
         for (token in candidateTokens) {
             if (token in cameraTokens) {
                 return MediaSourceType.CAMERA
             }
         }
 
-        // 4. Download folder
+        // 5. Download folder
         for (token in candidateTokens) {
             if (token in downloadTokens) {
                 return MediaSourceType.DOWNLOAD
             }
         }
 
-        // 5. Movies folder
+        // 6. Movies folder
         for (token in candidateTokens) {
             if (token in moviesTokens) {
                 return MediaSourceType.MOVIES
             }
         }
 
-        // 6. Explicit Root Internal Storage detection
-        val isPrimaryVolume = volumeName?.lowercase(Locale.US) in setOf("external_primary", "internal")
+        // 7. Explicit Root Internal Storage detection (only when explicitly at root of internal storage)
         val legacyDirLower = legacyFilePath?.trim()?.replace('\\', '/')?.lowercase(Locale.US).orEmpty()
         val isExplicitRootLegacy = legacyDirLower.startsWith("/storage/emulated/0/") &&
             sanitizeLegacyFilePathToDirectory(legacyFilePath).isEmpty()
 
         if (isExplicitRootLegacy ||
-            (rawDir.isEmpty() && bucket != null && bucket in rootInternalBucketTokens) ||
-            (isPrimaryVolume && rawDir.isEmpty() && (bucket == null || bucket in rootInternalBucketTokens))
+            (rawDir.isEmpty() && bucket != null && bucket in rootInternalBucketTokens)
         ) {
             return MediaSourceType.INTERNAL_STORAGE
         }
 
-        // 7. Unrecognized or opaque location -> honest fallback
+        // 8. Unrecognized or opaque location -> honest Unknown Source fallback
         return MediaSourceType.OTHER
     }
 

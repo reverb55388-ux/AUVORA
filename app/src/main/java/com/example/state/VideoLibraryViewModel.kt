@@ -157,7 +157,6 @@ data class VideoLibraryUiState(
                 selectedFolderId != null -> videos.filter { it.folderId == selectedFolderId }
                 selectedFilter == VideoLibraryFilter.FAVORITES -> videos.filter { it.uriString in favoriteUris }
                 selectedFilter == VideoLibraryFilter.HISTORY -> recentlyPlayed
-                selectedFilter == VideoLibraryFilter.RECENT -> recentlyAdded
                 else -> videos
             }
 
@@ -407,6 +406,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         _uiState.update {
             it.copy(
                 selectedFilter = filter,
+                selectedSourceFilter = MediaSourceFilter.ALL,
                 selectedFolderId = if (filter != VideoLibraryFilter.FOLDERS) null else it.selectedFolderId,
                 selectedPlaylistId = if (filter != VideoLibraryFilter.PLAYLISTS) null else it.selectedPlaylistId,
             )

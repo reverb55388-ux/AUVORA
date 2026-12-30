@@ -128,9 +128,16 @@ enum class VideoLibraryFilter(val label: String) {
     ALL_VIDEOS("All Videos"),
     PLAYLISTS("Playlists"),
     FOLDERS("Folders"),
-    RECENT("Recent"),
     FAVORITES("Favorites"),
-    HISTORY("History"),
+    HISTORY("History");
+
+    companion object {
+        val mainTabs: List<VideoLibraryFilter> = listOf(
+            ALL_VIDEOS,
+            PLAYLISTS,
+            FOLDERS,
+        )
+    }
 }
 
 enum class VideoResizeMode(val label: String, val targetAspectRatio: Float? = null) {

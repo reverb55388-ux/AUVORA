@@ -90,6 +90,7 @@ class LocalVideoRepository(private val context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Video.Media.RELATIVE_PATH)
                 add(MediaStore.Video.Media.VOLUME_NAME)
+                add(MediaStore.Video.Media.OWNER_PACKAGE_NAME)
             } else {
                 @Suppress("DEPRECATION")
                 add(MediaStore.Video.Media.DATA)
@@ -135,6 +136,11 @@ class LocalVideoRepository(private val context: Context) {
                     } else {
                         -1
                     }
+                    val ownerPkgCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.Video.Media.OWNER_PACKAGE_NAME)
+                    } else {
+                        -1
+                    }
                     @Suppress("DEPRECATION")
                     val legacyDataCol = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                         cursor.getColumnIndex(MediaStore.Video.Media.DATA)
@@ -171,18 +177,20 @@ class LocalVideoRepository(private val context: Context) {
                             null
                         }
                         val volumeName = if (volumeCol >= 0) cursor.getString(volumeCol).orEmpty() else ""
+                        val ownerPackageName = if (ownerPkgCol >= 0) cursor.getString(ownerPkgCol) else null
                         val rawRelPath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
                         val rawLegacyPath = if (legacyDataCol >= 0) cursor.getString(legacyDataCol) else null
                         val normalizedDir = MediaSourceDetector.normalizeDirectoryPath(rawRelPath)
                             .ifEmpty { MediaSourceDetector.sanitizeLegacyFilePathToDirectory(rawLegacyPath) }
 
-                        val cacheKey = "$folderId|$normalizedDir|${rawBucketName.orEmpty()}|$volumeName"
+                        val cacheKey = "$folderId|$normalizedDir|${rawBucketName.orEmpty()}|$volumeName|${ownerPackageName.orEmpty()}"
                         val sourceType = folderSourceCache.getOrPut(cacheKey) {
                             MediaSourceDetector.detect(
                                 relativeDirectoryPath = normalizedDir,
                                 bucketDisplayName = rawBucketName,
                                 volumeName = volumeName,
                                 legacyFilePath = rawLegacyPath,
+                                ownerPackageName = ownerPackageName,
                             )
                         }
 

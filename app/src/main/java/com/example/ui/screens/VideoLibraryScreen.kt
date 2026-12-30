@@ -54,7 +54,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -178,7 +177,6 @@ fun VideoLibraryScreen(
     onSelectSourceFilter: (MediaSourceFilter) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
-    var showSearchBar by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -264,12 +262,6 @@ fun VideoLibraryScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { showSearchBar = !showSearchBar },
-                        modifier = Modifier.testTag("video_search_toggle"),
-                    ) {
-                        Icon(Icons.Filled.Search, contentDescription = "Search videos", tint = if (showSearchBar) cs.primary else cs.onBackground)
-                    }
                     Box {
                         IconButton(
                             onClick = { showSortMenu = true },
@@ -330,70 +322,22 @@ fun VideoLibraryScreen(
             }
         }
 
-        // Expandable Search Bar
-        if (showSearchBar) {
-            item {
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Filter videos by title, folder, source, resolution...", color = cs.onSurfaceVariant) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.primary) },
-                    trailingIcon = {
-                        if (state.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear", tint = cs.onSurfaceVariant)
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = cs.surfaceVariant,
-                        unfocusedContainerColor = cs.surfaceVariant,
-                        focusedBorderColor = cs.primary,
-                        unfocusedBorderColor = cs.outline,
-                        focusedTextColor = cs.onSurface,
-                        unfocusedTextColor = cs.onSurface,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                        .testTag("video_search_input"),
-                )
-            }
-        }
-
-        // Filter Chips + Source Identification Filter Pills
+        // Video Category Tabs — Exactly Three (All Videos, Playlists, Folders)
         if (activeFolder == null && activePlaylist == null) {
             item {
                 Spacer(modifier = Modifier.height(8.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("video_category_tabs_row"),
                 ) {
-                    items(VideoLibraryFilter.entries) { filter ->
+                    items(VideoLibraryFilter.mainTabs) { filter ->
                         SonoraFilterPill(
                             label = filter.label,
                             selected = state.selectedFilter == filter,
                             onClick = { onSelectFilter(filter) },
                             modifier = Modifier.testTag("video_filter_${filter.name.lowercase()}"),
                         )
-                    }
-                }
-                if (state.selectedFilter != VideoLibraryFilter.PLAYLISTS) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.testTag("video_source_filter_row"),
-                    ) {
-                        items(state.availableSourceFilters, key = { it.name }) { sourceFilter ->
-                            MediaSourceFilterChip(
-                                filter = sourceFilter,
-                                selected = state.selectedSourceFilter == sourceFilter,
-                                onClick = { onSelectSourceFilter(sourceFilter) },
-                            )
-                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
@@ -431,8 +375,8 @@ fun VideoLibraryScreen(
                 item {
                     SectionHeader(
                         title = "Recently Added",
-                        actionLabel = "Recent",
-                        onActionClick = { onSelectFilter(VideoLibraryFilter.RECENT) },
+                        actionLabel = null,
+                        onActionClick = null,
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(
@@ -982,52 +926,6 @@ private fun VideoHighlightCard(
     }
 }
 
-@Composable
-private fun MediaSourceFilterChip(
-    filter: MediaSourceFilter,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    val sourceType = filter.sourceType
-    val visual = sourceType?.let(::mediaSourceVisual)
-    val accent = visual?.accentColor ?: cs.primary
-
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (selected) accent.copy(alpha = 0.24f) else cs.surfaceVariant,
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .border(
-                width = if (selected) 1.dp else 0.75.dp,
-                color = if (selected) accent else cs.outline.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(50),
-            )
-            .testTag("video_source_filter_${filter.name.lowercase()}"),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (sourceType != null) {
-                MediaSourceIconDot(
-                    sourceType = sourceType,
-                    containerSize = 16.dp,
-                    iconSize = 10.dp,
-                )
-            }
-            Text(
-                text = filter.label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    color = if (selected) cs.onSurface else cs.onSurfaceVariant,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-            )
-        }
-    }
-}
 
 @Composable
 private fun VideoFolderSourceCard(

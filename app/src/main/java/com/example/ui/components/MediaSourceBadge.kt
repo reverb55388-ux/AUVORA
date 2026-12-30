@@ -1,12 +1,15 @@
 package com.example.ui.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,7 +22,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -41,11 +44,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.MediaSourceType
 
 data class MediaSourceVisual(
@@ -53,50 +59,58 @@ data class MediaSourceVisual(
     val deepColor: Color,
     val iconTint: Color,
     val icon: ImageVector,
+    @param:DrawableRes val brandLogoRes: Int? = null,
 )
 
 fun mediaSourceVisual(sourceType: MediaSourceType): MediaSourceVisual = when (sourceType) {
     MediaSourceType.WHATSAPP -> MediaSourceVisual(
-        accentColor = Color(0xFF22C55E),
+        accentColor = Color(0xFF25D366),
         deepColor = Color(0xFF15803D),
         iconTint = Color.White,
         icon = Icons.Filled.ChatBubble,
+        brandLogoRes = R.drawable.ic_brand_whatsapp,
     )
     MediaSourceType.TELEGRAM -> MediaSourceVisual(
-        accentColor = Color(0xFF0EA5E9),
+        accentColor = Color(0xFF26A5E4),
         deepColor = Color(0xFF0369A1),
         iconTint = Color.White,
         icon = Icons.AutoMirrored.Rounded.Send,
+        brandLogoRes = R.drawable.ic_brand_telegram,
     )
     MediaSourceType.IMO -> MediaSourceVisual(
-        accentColor = Color(0xFF3B82F6),
+        accentColor = Color(0xFF0084FF),
         deepColor = Color(0xFF1D4ED8),
         iconTint = Color.White,
         icon = Icons.Filled.Videocam,
+        brandLogoRes = R.drawable.ic_brand_imo,
     )
     MediaSourceType.SNAPCHAT -> MediaSourceVisual(
-        accentColor = Color(0xFFFACC15),
+        accentColor = Color(0xFFFFFC00),
         deepColor = Color(0xFFEAB308),
         iconTint = Color(0xFF18181B),
         icon = Icons.Filled.PhotoCamera,
+        brandLogoRes = R.drawable.ic_brand_snapchat,
     )
     MediaSourceType.MESSENGER -> MediaSourceVisual(
-        accentColor = Color(0xFF6366F1),
-        deepColor = Color(0xFF4338CA),
+        accentColor = Color(0xFF0099FF),
+        deepColor = Color(0xFF8B5CF6),
         iconTint = Color.White,
         icon = Icons.Filled.Bolt,
+        brandLogoRes = R.drawable.ic_brand_messenger,
     )
     MediaSourceType.INSTAGRAM -> MediaSourceVisual(
-        accentColor = Color(0xFFEC4899),
-        deepColor = Color(0xFFBE185D),
+        accentColor = Color(0xFFE1306C),
+        deepColor = Color(0xFF833AB4),
         iconTint = Color.White,
         icon = Icons.Filled.PhotoCamera,
+        brandLogoRes = R.drawable.ic_brand_instagram,
     )
     MediaSourceType.TIKTOK -> MediaSourceVisual(
-        accentColor = Color(0xFFF43F5E),
-        deepColor = Color(0xFF9F1239),
+        accentColor = Color(0xFFFE2C55),
+        deepColor = Color(0xFF18181B),
         iconTint = Color.White,
         icon = Icons.Filled.MusicNote,
+        brandLogoRes = R.drawable.ic_brand_tiktok,
     )
     MediaSourceType.SCREEN_RECORDING -> MediaSourceVisual(
         accentColor = Color(0xFFF97316),
@@ -144,6 +158,7 @@ fun MediaSourceIconDot(
     iconSize: Dp = 13.dp,
 ) {
     val visual = mediaSourceVisual(sourceType)
+    val logoRes = visual.brandLogoRes
     Box(
         modifier = modifier
             .size(containerSize)
@@ -156,12 +171,23 @@ fun MediaSourceIconDot(
             .border(0.75.dp, Color.White.copy(alpha = 0.45f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = if (sourceType == MediaSourceType.OTHER) Icons.Filled.MoreHoriz else visual.icon,
-            contentDescription = sourceType.videoBadgeLabel,
-            tint = visual.iconTint,
-            modifier = Modifier.size(iconSize),
-        )
+        if (logoRes != null) {
+            Image(
+                painter = painterResource(id = logoRes),
+                contentDescription = sourceType.videoBadgeLabel,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape),
+            )
+        } else {
+            Icon(
+                imageVector = if (sourceType == MediaSourceType.OTHER) Icons.Filled.HelpOutline else visual.icon,
+                contentDescription = sourceType.videoBadgeLabel,
+                tint = visual.iconTint,
+                modifier = Modifier.size(iconSize),
+            )
+        }
     }
 }
 
@@ -172,6 +198,7 @@ fun MediaSourcePill(
     compact: Boolean = false,
 ) {
     val visual = mediaSourceVisual(sourceType)
+    val logoRes = visual.brandLogoRes
     val cs = MaterialTheme.colorScheme
     Row(
         modifier = modifier
@@ -185,12 +212,23 @@ fun MediaSourcePill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,
     ) {
-        Icon(
-            imageVector = if (sourceType == MediaSourceType.OTHER) Icons.Filled.MoreHoriz else visual.icon,
-            contentDescription = null,
-            tint = if (sourceType == MediaSourceType.SNAPCHAT) Color(0xFFFACC15) else visual.accentColor,
-            modifier = Modifier.size(if (compact) 11.dp else 12.dp),
-        )
+        if (logoRes != null) {
+            Image(
+                painter = painterResource(id = logoRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(if (compact) 13.dp else 14.dp)
+                    .clip(CircleShape),
+            )
+        } else {
+            Icon(
+                imageVector = if (sourceType == MediaSourceType.OTHER) Icons.Filled.HelpOutline else visual.icon,
+                contentDescription = null,
+                tint = if (sourceType == MediaSourceType.SNAPCHAT) Color(0xFFFACC15) else visual.accentColor,
+                modifier = Modifier.size(if (compact) 11.dp else 12.dp),
+            )
+        }
         Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = sourceType.videoBadgeLabel,
@@ -211,6 +249,7 @@ fun MediaSourceFolderArt(
     modifier: Modifier = Modifier,
 ) {
     val visual = mediaSourceVisual(sourceType)
+    val logoRes = visual.brandLogoRes
     Box(
         modifier = modifier.size(width = 76.dp, height = 62.dp),
         contentAlignment = Alignment.Center,
@@ -279,20 +318,31 @@ fun MediaSourceFolderArt(
                 .size(30.dp)
                 .clip(CircleShape)
                 .background(
-                    if (sourceType == MediaSourceType.SNAPCHAT) {
-                        Color.White.copy(alpha = 0.92f)
-                    } else {
-                        Color.Black.copy(alpha = 0.28f)
+                    when {
+                        logoRes != null -> Color.Transparent
+                        sourceType == MediaSourceType.SNAPCHAT -> Color.White.copy(alpha = 0.92f)
+                        else -> Color.Black.copy(alpha = 0.28f)
                     }
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = if (sourceType == MediaSourceType.OTHER) Icons.Filled.MoreHoriz else visual.icon,
-                contentDescription = sourceType.folderLabel,
-                tint = visual.iconTint,
-                modifier = Modifier.size(18.dp),
-            )
+            if (logoRes != null) {
+                Image(
+                    painter = painterResource(id = logoRes),
+                    contentDescription = sourceType.folderLabel,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape),
+                )
+            } else {
+                Icon(
+                    imageVector = if (sourceType == MediaSourceType.OTHER) Icons.Filled.HelpOutline else visual.icon,
+                    contentDescription = sourceType.folderLabel,
+                    tint = visual.iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

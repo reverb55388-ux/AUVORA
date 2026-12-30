@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Official Messenger Gradient Circle -->
+    <path android:pathData="M24,2 A22,22 0 1,1 24,46 A22,22 0 1,1 24,2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="8"
+                android:startY="40"
+                android:endX="40"
+                android:endY="8">
+                <item android:offset="0.0" android:color="#0099FF" />
+                <item android:offset="0.6" android:color="#A033FF" />
+                <item android:offset="1.0" android:color="#FF5280" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- White Messenger Bubble + Slanted Bolt -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M24.0,9.5 C15.7,9.5 9.2,15.5 9.2,23.3 C9.2,27.7 11.4,31.6 14.8,34.1 L14.8,39.5 L20.0,36.6 C21.3,37.0 22.6,37.2 24.0,37.2 C32.3,37.2 38.8,31.2 38.8,23.3 C38.8,15.5 32.3,9.5 24.0,9.5 Z M25.5,27.5 L21.7,23.5 L14.5,27.5 L22.4,19.1 L26.2,23.1 L33.4,19.1 L25.5,27.5 Z" />
+</vector>
