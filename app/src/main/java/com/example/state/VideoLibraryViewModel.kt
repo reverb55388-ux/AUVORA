@@ -33,6 +33,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicInteger
 
 @Immutable
 data class VideoLibraryUiState(
@@ -209,6 +212,8 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     private val refreshTrigger = MutableStateFlow(0)
     private var observerJob: Job? = null
     private var pendingBatchAddToNewPlaylist = false
+    private val playlistWriteMutex = Mutex()
+    private val pendingPlaylistWrites = AtomicInteger(0)
 
     init {
         val initialStatus = MediaPermissions.refresh(application).videoStatus
@@ -256,6 +261,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
 
         viewModelScope.launch {
             libraryRepository.videoPlaylistsFlow.collect { list ->
+                if (pendingPlaylistWrites.get() > 0) return@collect
                 _uiState.update { state ->
                     state.copy(
                         videoPlaylists = list.map { row ->
@@ -518,15 +524,22 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                 selectedVideoOrder = if (batchUris.isNotEmpty()) emptyList() else it.selectedVideoOrder,
             )
         }
+        pendingPlaylistWrites.incrementAndGet()
         viewModelScope.launch {
-            libraryRepository.createPlaylist(
-                id = id,
-                title = cleanTitle,
-                description = cleanDesc,
-                kind = PlaylistKind.VIDEO,
-            )
-            batchUris.forEach { uri ->
-                libraryRepository.addMediaToPlaylist(id, uri)
+            playlistWriteMutex.withLock {
+                try {
+                    libraryRepository.createPlaylist(
+                        id = id,
+                        title = cleanTitle,
+                        description = cleanDesc,
+                        kind = PlaylistKind.VIDEO,
+                    )
+                    batchUris.forEach { uri ->
+                        libraryRepository.addMediaToPlaylist(id, uri)
+                    }
+                } finally {
+                    pendingPlaylistWrites.decrementAndGet()
+                }
             }
         }
         showMessage(
@@ -589,8 +602,15 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                 videoForAddToPlaylist = null,
             )
         }
+        pendingPlaylistWrites.incrementAndGet()
         viewModelScope.launch {
-            libraryRepository.addMediaToPlaylist(playlistId, videoUri)
+            playlistWriteMutex.withLock {
+                try {
+                    libraryRepository.addMediaToPlaylist(playlistId, videoUri)
+                } finally {
+                    pendingPlaylistWrites.decrementAndGet()
+                }
+            }
         }
         showMessage("Added video to playlist")
     }
@@ -603,8 +623,15 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                 },
             )
         }
+        pendingPlaylistWrites.incrementAndGet()
         viewModelScope.launch {
-            libraryRepository.removeMediaFromPlaylist(playlistId, videoUri)
+            playlistWriteMutex.withLock {
+                try {
+                    libraryRepository.removeMediaFromPlaylist(playlistId, videoUri)
+                } finally {
+                    pendingPlaylistWrites.decrementAndGet()
+                }
+            }
         }
     }
 
@@ -615,8 +642,15 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                 selectedPlaylistId = if (state.selectedPlaylistId == playlistId) null else state.selectedPlaylistId,
             )
         }
+        pendingPlaylistWrites.incrementAndGet()
         viewModelScope.launch {
-            libraryRepository.deletePlaylist(playlistId)
+            playlistWriteMutex.withLock {
+                try {
+                    libraryRepository.deletePlaylist(playlistId)
+                } finally {
+                    pendingPlaylistWrites.decrementAndGet()
+                }
+            }
         }
         showMessage("Deleted video playlist")
     }
@@ -842,8 +876,15 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                     selectedVideoOrder = emptyList(),
                 )
             }
+            pendingPlaylistWrites.incrementAndGet()
             viewModelScope.launch {
-                toAdd.forEach { uri -> libraryRepository.addMediaToPlaylist(playlistId, uri) }
+                playlistWriteMutex.withLock {
+                    try {
+                        toAdd.forEach { uri -> libraryRepository.addMediaToPlaylist(playlistId, uri) }
+                    } finally {
+                        pendingPlaylistWrites.decrementAndGet()
+                    }
+                }
             }
         } else {
             _uiState.update {

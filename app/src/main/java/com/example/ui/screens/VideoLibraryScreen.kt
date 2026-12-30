@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Add
@@ -52,15 +51,12 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -178,7 +174,6 @@ fun VideoLibraryScreen(
     onSelectSourceFilter: (MediaSourceFilter) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
-    var showSortMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showAddVideosToCurrentPlaylist by remember { mutableStateOf(false) }
 
@@ -263,46 +258,6 @@ fun VideoLibraryScreen(
                                 .padding(top = 2.dp, end = 6.dp, bottom = 2.dp)
                                 .testTag("video_update_access_action"),
                         )
-                    }
-                }
-
-                if (!isPlaylistTab) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box {
-                            IconButton(
-                                onClick = { showSortMenu = true },
-                                modifier = Modifier.testTag("video_sort_button"),
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort videos", tint = cs.onBackground)
-                            }
-                            DropdownMenu(
-                                expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false },
-                                containerColor = cs.surfaceContainerHigh,
-                            ) {
-                                VideoSortOption.entries.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = option.label,
-                                                color = if (option == state.sortOption) cs.primary else cs.onSurface,
-                                                fontWeight = if (option == state.sortOption) FontWeight.Bold else FontWeight.Normal,
-                                            )
-                                        },
-                                        onClick = {
-                                            onSelectSort(option)
-                                            showSortMenu = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        IconButton(
-                            onClick = onRefreshClick,
-                            modifier = Modifier.testTag("video_refresh_button"),
-                        ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Refresh library", tint = cs.onBackground)
-                        }
                     }
                 }
             }
