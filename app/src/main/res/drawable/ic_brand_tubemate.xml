@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- TubeMate Dark Circle Badge -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M24,2 A22,22 0 1,1 24,46 A22,22 0 1,1 24,2 Z" />
+    <!-- Green Ring Accent -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#22C55E"
+        android:strokeWidth="3.2"
+        android:pathData="M24,7.5 A16.5,16.5 0 1,1 24,40.5 A16.5,16.5 0 1,1 24,7.5 Z" />
+    <!-- Red Play Triangle + Green Download Arrowhead -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M18.5,14.5 L32.5,22.5 L18.5,30.5 Z" />
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M18.0,33.5 L30.0,33.5 L30.0,36.2 L18.0,36.2 Z" />
+</vector>

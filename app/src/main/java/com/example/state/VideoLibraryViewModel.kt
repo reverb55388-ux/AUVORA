@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.LocalVideoRepository
+import com.example.data.MediaSourceDetector
 import com.example.data.MediaTagOverride
 import com.example.data.MetadataOverridesStore
 import com.example.data.PersistedVideoPrefs
@@ -14,6 +15,7 @@ import com.example.data.db.AuvoraDatabase
 import com.example.data.db.AuvoraLibraryRepository
 import com.example.data.db.MediaEntityType
 import com.example.data.db.PlaylistKind
+import com.example.model.DiscoveredSourceRecord
 import com.example.model.LocalVideo
 import com.example.model.MediaSourceFilter
 import com.example.model.MediaSourceType
@@ -61,6 +63,7 @@ data class VideoLibraryUiState(
     val isMultiSelectMode: Boolean = false,
     val selectedVideoUris: Set<String> = emptySet(),
     val selectedVideoOrder: List<String> = emptyList(),
+    val discoveredSources: List<DiscoveredSourceRecord> = emptyList(),
     val statusMessage: String? = null,
 ) {
     val recentlyAdded: List<LocalVideo>
@@ -223,14 +226,20 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             prefsStore.prefsFlow.collect { prefs ->
                 val hiddenChanged = latestPrefs.hiddenUris != prefs.hiddenUris
+                val attributionChanged = latestPrefs.sourceAttributions != prefs.sourceAttributions
                 latestPrefs = prefs
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    val updatedVideos = if (attributionChanged) state.videos.map(::applyOverrideToVideo) else state.videos
+                    val updatedHidden = if (attributionChanged) state.hiddenVideos.map(::applyOverrideToVideo) else state.hiddenVideos
+                    state.copy(
                         hiddenUris = prefs.hiddenUris,
                         pinnedUris = prefs.pinnedUris,
                         playbackPositionsMs = prefs.positionsMs,
                         preferredSpeed = prefs.playbackSpeed,
                         playerSettings = prefs.playerSettings,
+                        discoveredSources = prefs.discoveredSources,
+                        videos = updatedVideos,
+                        hiddenVideos = updatedHidden,
                     )
                 }
                 if (hiddenChanged) {
@@ -345,7 +354,13 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
             return
         }
         _uiState.update { it.copy(permissionStatus = status, isLoading = true) }
-        val scanned = repository.scanVideosWithHidden(hiddenUris = prefs.hiddenUris)
+        val scanned = repository.scanVideosWithHidden(
+            hiddenUris = prefs.hiddenUris,
+            recordedAttributions = prefs.sourceAttributions,
+        )
+        if (scanned.discoveredUnregisteredSources.isNotEmpty()) {
+            prefsStore.recordDiscoveredSources(scanned.discoveredUnregisteredSources)
+        }
         // Prune hidden URIs that no longer exist in MediaStore ONLY on full GRANTED scan with real scan context.
         if (status == VideoPermissionStatus.GRANTED &&
             prefs.hiddenUris.isNotEmpty() &&
@@ -369,14 +384,37 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private fun applyOverrideToVideo(video: LocalVideo): LocalVideo {
-        val ov = latestVideoOverrides[video.uriString] ?: return video
-        val customTitle = ov.title?.takeIf { it.isNotBlank() } ?: video.title
-        val customThumb = ov.coverUriString ?: video.customThumbnailUriString
-        val customDesc = ov.description ?: video.description
+        val recordedAttr = latestPrefs.sourceAttributions[video.uriString]
+        val mergedAttr = if (recordedAttr != null) {
+            MediaSourceDetector.resolveAttribution(
+                videoUriString = video.uriString,
+                relativeDirectoryPath = video.relativePath,
+                bucketDisplayName = video.folderName,
+                volumeName = video.volumeName,
+                recordedSourceUrl = recordedAttr.sourceUrl ?: video.sourceAttribution?.sourceUrl,
+                recordedDownloadedByApp = recordedAttr.downloadedByApp ?: video.sourceAttribution?.downloadedByApp,
+                metadataFields = listOf(video.description),
+            ).let { resolved ->
+                if (resolved.sourceWebsite == null && recordedAttr.sourceWebsite != null) {
+                    resolved.copy(sourceWebsite = recordedAttr.sourceWebsite)
+                } else {
+                    resolved
+                }
+            }
+        } else {
+            video.sourceAttribution
+        }
+        val effectiveSourceType = mergedAttr?.let { MediaSourceDetector.primarySourceType(it) } ?: video.sourceType
+        val ov = latestVideoOverrides[video.uriString]
+        val customTitle = ov?.title?.takeIf { it.isNotBlank() } ?: video.title
+        val customThumb = ov?.coverUriString ?: video.customThumbnailUriString
+        val customDesc = ov?.description ?: video.description
         return video.copy(
             title = customTitle,
             customThumbnailUriString = customThumb,
             description = customDesc,
+            sourceAttribution = mergedAttr,
+            sourceType = effectiveSourceType,
         )
     }
 
@@ -447,10 +485,14 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         _uiState.update { it.copy(videoForAddToPlaylist = video, videoForOptionsSheet = null) }
     }
 
-    fun createVideoPlaylist(title: String, description: String) {
+    fun createVideoPlaylist(title: String, description: String = "") {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
         val state = _uiState.value
+        if (state.videoPlaylists.any { it.title.equals(cleanTitle, ignoreCase = true) }) {
+            showMessage("Playlist \"$cleanTitle\" already exists")
+            return
+        }
         val batchUris = if (pendingBatchAddToNewPlaylist) {
             state.selectedVideoOrder.filter { it in state.selectedVideoUris }
                 .ifEmpty { state.selectedVideoUris.toList() }
@@ -491,6 +533,49 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
             if (batchUris.isNotEmpty()) "Created \"$cleanTitle\" with ${batchUris.size} video${if (batchUris.size == 1) "" else "s"}"
             else "Created video playlist \"$cleanTitle\""
         )
+    }
+
+    fun recordDownloadSource(
+        videoUriString: String,
+        sourceUrl: String?,
+        downloadedByApp: MediaSourceType? = null,
+    ) {
+        val existingVideo = _uiState.value.videos.firstOrNull { it.uriString == videoUriString }
+            ?: _uiState.value.hiddenVideos.firstOrNull { it.uriString == videoUriString }
+        val attribution = MediaSourceDetector.resolveAttribution(
+            videoUriString = videoUriString,
+            relativeDirectoryPath = existingVideo?.relativePath,
+            bucketDisplayName = existingVideo?.folderName,
+            volumeName = existingVideo?.volumeName,
+            recordedSourceUrl = sourceUrl,
+            recordedDownloadedByApp = downloadedByApp,
+            metadataFields = listOf(existingVideo?.description),
+        )
+        latestPrefs = latestPrefs.copy(
+            sourceAttributions = latestPrefs.sourceAttributions + (videoUriString to attribution),
+        )
+        _uiState.update { state ->
+            state.copy(
+                videos = state.videos.map(::applyOverrideToVideo),
+                hiddenVideos = state.hiddenVideos.map(::applyOverrideToVideo),
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.saveSourceAttribution(attribution)
+            attribution.discoveredUnverifiedSourceKey?.let { key ->
+                prefsStore.recordDiscoveredSources(
+                    listOf(
+                        DiscoveredSourceRecord(
+                            sourceKey = key,
+                            displayHint = attribution.sourceDomain ?: key,
+                            evidenceType = "URL_DOMAIN",
+                            matchedLogoId = null,
+                            status = "UNREGISTERED_NEEDS_OFFICIAL_ASSET",
+                        )
+                    )
+                )
+            }
+        }
     }
 
     fun addVideoToPlaylist(videoUri: String, playlistId: String) {

@@ -334,7 +334,10 @@ fun SearchScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
-                                MediaSourcePill(sourceType = video.sourceType)
+                                MediaSourcePill(
+                                    sourceType = video.sourceType,
+                                    sourceAttribution = video.sourceAttribution,
+                                )
                             }
                             Icon(Icons.Filled.PlayArrow, contentDescription = "Play video", tint = cs.secondary)
                         }

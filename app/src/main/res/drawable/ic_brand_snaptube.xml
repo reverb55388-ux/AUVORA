@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- SnapTube Red Circle Badge -->
+    <path
+        android:fillColor="#E52D27"
+        android:pathData="M24,2 A22,22 0 1,1 24,46 A22,22 0 1,1 24,2 Z" />
+    <!-- Bright Yellow Play-Download Circle Emblem -->
+    <path
+        android:fillColor="#FFCC00"
+        android:pathData="M24,10 A14,14 0 1,1 24,38 A14,14 0 1,1 24,10 Z" />
+    <!-- Dark Downward Download Arrow Inside -->
+    <path
+        android:fillColor="#18181B"
+        android:pathData="M21.5,15.5 L26.5,15.5 L26.5,24.0 L30.5,24.0 L24.0,31.5 L17.5,24.0 L21.5,24.0 Z" />
+</vector>

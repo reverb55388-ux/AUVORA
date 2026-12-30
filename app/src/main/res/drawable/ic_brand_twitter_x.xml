@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Official X / Twitter Black Circle Badge -->
+    <path
+        android:fillColor="#0F0F12"
+        android:pathData="M24,2 A22,22 0 1,1 24,46 A22,22 0 1,1 24,2 Z" />
+    <!-- Crisp White Iconic X Mark -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M27.3,21.7 L36.6,11.0 L34.4,11.0 L26.3,20.3 L19.9,11.0 L12.5,11.0 L22.2,25.1 L12.5,36.4 L14.7,36.4 L23.2,26.5 L30.0,36.4 L37.4,36.4 Z M24.3,25.2 L23.3,23.8 L15.5,12.7 L18.9,12.7 L25.2,21.7 L26.2,23.1 L34.4,34.8 L31.0,34.8 Z" />
+</vector>

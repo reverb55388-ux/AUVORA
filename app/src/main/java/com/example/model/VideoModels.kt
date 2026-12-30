@@ -8,13 +8,25 @@ enum class MediaSourceType(
     val videoBadgeLabel: String,
     val shortLabel: String,
 ) {
+    // Downloader applications
+    VIDMATE("VidMate", "VidMate Video", "VidMate"),
+    SNAPTUBE("SnapTube", "SnapTube Video", "SnapTube"),
+    TUBEMATE("TubeMate", "TubeMate Video", "TubeMate"),
+    ONE_DM("1DM", "1DM Video", "1DM"),
+    ADM("ADM", "ADM Video", "ADM"),
+    // Social & communication applications
     WHATSAPP("WhatsApp", "WhatsApp Video", "WhatsApp"),
     TELEGRAM("Telegram", "Telegram Video", "Telegram"),
     IMO("IMO", "IMO Video", "IMO"),
     SNAPCHAT("Snapchat", "Snapchat Video", "Snapchat"),
     MESSENGER("Messenger", "Messenger Video", "Messenger"),
+    // Websites & platforms
+    YOUTUBE("YouTube", "YouTube Video", "YouTube"),
+    FACEBOOK("Facebook", "Facebook Video", "Facebook"),
     INSTAGRAM("Instagram", "Instagram Video", "Instagram"),
     TIKTOK("TikTok", "TikTok Video", "TikTok"),
+    TWITTER_X("X / Twitter", "X / Twitter Video", "X"),
+    // Device folders & honest fallback
     SCREEN_RECORDING("Screen Recordings", "Screen Recording", "Screen Rec"),
     CAMERA("DCIM / Camera", "Camera Video", "Camera"),
     DOWNLOAD("Download", "Downloaded Video", "Downloaded"),
@@ -22,6 +34,48 @@ enum class MediaSourceType(
     INTERNAL_STORAGE("Internal Storage", "Internal Storage", "Internal"),
     OTHER("Other Folders", "Unknown Source", "Other"),
 }
+
+enum class SourceCategory {
+    DOWNLOADER_APP,
+    SOCIAL_APP,
+    WEBSITE_PLATFORM,
+    SYSTEM_DIRECTORY,
+    UNKNOWN,
+}
+
+enum class SourceIdentificationConfidence(val label: String) {
+    HIGH_DOWNLOAD_RECORD("Verified Download Record"),
+    HIGH_APP_DIRECTORY("Verified App Directory"),
+    HIGH_MEDIASTORE_PACKAGE("Verified MediaStore Package"),
+    HIGH_METADATA_URL("Verified Source URL Metadata"),
+    SYSTEM_DIRECTORY("Device Directory"),
+    UNKNOWN("Unverified / Unknown Source"),
+}
+
+@Immutable
+data class VideoSourceAttribution(
+    val videoUriString: String = "",
+    val sourceUrl: String? = null,
+    val sourceDomain: String? = null,
+    val sourceWebsite: MediaSourceType? = null,
+    val downloadedByApp: MediaSourceType? = null,
+    val matchedLogoId: String = "logo_unknown",
+    val confidence: SourceIdentificationConfidence = SourceIdentificationConfidence.UNKNOWN,
+    val discoveredUnverifiedSourceKey: String? = null,
+) {
+    val effectivePrimarySource: MediaSourceType
+        get() = sourceWebsite ?: downloadedByApp ?: MediaSourceType.OTHER
+}
+
+@Immutable
+data class DiscoveredSourceRecord(
+    val sourceKey: String,
+    val displayHint: String,
+    val evidenceType: String,
+    val detectedAtMs: Long = System.currentTimeMillis(),
+    val matchedLogoId: String? = null,
+    val status: String = "UNREGISTERED_NEEDS_OFFICIAL_ASSET",
+)
 
 enum class MediaSourceFilter(
     val label: String,
@@ -79,6 +133,7 @@ data class LocalVideo(
     val description: String = "",
     val sourceType: MediaSourceType = MediaSourceType.OTHER,
     val volumeName: String = "",
+    val sourceAttribution: VideoSourceAttribution? = null,
 ) {
     val formatBadge: String
         get() = when {
@@ -125,17 +180,17 @@ enum class VideoSortOption(val label: String) {
 }
 
 enum class VideoLibraryFilter(val label: String) {
-    ALL_VIDEOS("All Videos"),
-    PLAYLISTS("Playlists"),
-    FOLDERS("Folders"),
+    ALL_VIDEOS("Video"),
+    FOLDERS("Folder"),
+    PLAYLISTS("Playlist"),
     FAVORITES("Favorites"),
     HISTORY("History");
 
     companion object {
         val mainTabs: List<VideoLibraryFilter> = listOf(
             ALL_VIDEOS,
-            PLAYLISTS,
             FOLDERS,
+            PLAYLISTS,
         )
     }
 }

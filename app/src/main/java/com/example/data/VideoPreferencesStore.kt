@@ -11,14 +11,20 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.example.model.DiscoveredSourceRecord
+import com.example.model.MediaSourceType
+import com.example.model.SourceIdentificationConfidence
 import com.example.model.SubtitleColorOption
 import com.example.model.SubtitlePositionOption
 import com.example.model.SubtitleSizeOption
 import com.example.model.VideoHistoryEntry
 import com.example.model.VideoPlayerSettings
 import com.example.model.VideoResizeMode
+import com.example.model.VideoSourceAttribution
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 private val videoPrefsDataStores = ConcurrentHashMap<String, DataStore<Preferences>>()
@@ -40,6 +46,8 @@ data class PersistedVideoPrefs(
     val history: List<VideoHistoryEntry> = emptyList(),
     val playbackSpeed: Float = 1.0f,
     val playerSettings: VideoPlayerSettings = VideoPlayerSettings(),
+    val sourceAttributions: Map<String, VideoSourceAttribution> = emptyMap(),
+    val discoveredSources: List<DiscoveredSourceRecord> = emptyList(),
 )
 
 class VideoPreferencesStore(context: Context) {
@@ -54,6 +62,8 @@ class VideoPreferencesStore(context: Context) {
         val POSITIONS = stringSetPreferencesKey("video_positions_ms")
         val HISTORY = stringSetPreferencesKey("video_history")
         val PLAYBACK_SPEED = floatPreferencesKey("video_playback_speed")
+        val SOURCE_ATTRIBUTIONS = stringPreferencesKey("video_source_attributions_json")
+        val DISCOVERED_SOURCES = stringPreferencesKey("discovered_video_sources_json")
 
         // Advanced Video Player Settings
         val DEFAULT_ASPECT = stringPreferencesKey("video_default_aspect")
@@ -138,6 +148,8 @@ class VideoPreferencesStore(context: Context) {
             history = historyList,
             playbackSpeed = speed,
             playerSettings = settings,
+            sourceAttributions = decodeAttributions(prefs[Keys.SOURCE_ATTRIBUTIONS]),
+            discoveredSources = decodeDiscoveredSources(prefs[Keys.DISCOVERED_SOURCES]),
         )
     }
 
@@ -261,5 +273,121 @@ class VideoPreferencesStore(context: Context) {
             val current = prefs[Keys.PINNED] ?: emptySet()
             prefs[Keys.PINNED] = current - uris.toSet()
         }
+    }
+
+    suspend fun saveSourceAttribution(attribution: VideoSourceAttribution) {
+        if (attribution.videoUriString.isBlank()) return
+        dataStore.edit { prefs ->
+            val existing = decodeAttributions(prefs[Keys.SOURCE_ATTRIBUTIONS]).toMutableMap()
+            existing[attribution.videoUriString] = attribution
+            prefs[Keys.SOURCE_ATTRIBUTIONS] = encodeAttributions(existing)
+        }
+    }
+
+    suspend fun recordDiscoveredSources(records: List<DiscoveredSourceRecord>) {
+        if (records.isEmpty()) return
+        dataStore.edit { prefs ->
+            val existing = decodeDiscoveredSources(prefs[Keys.DISCOVERED_SOURCES])
+                .associateBy { it.sourceKey }
+                .toMutableMap()
+            var changed = false
+            records.forEach { rec ->
+                if (rec.sourceKey.isNotBlank() && !existing.containsKey(rec.sourceKey)) {
+                    existing[rec.sourceKey] = rec
+                    changed = true
+                }
+            }
+            if (changed) {
+                prefs[Keys.DISCOVERED_SOURCES] = encodeDiscoveredSources(existing.values.toList())
+            }
+        }
+    }
+
+    private fun encodeAttributions(map: Map<String, VideoSourceAttribution>): String {
+        val array = JSONArray()
+        map.values.forEach { attr ->
+            val obj = JSONObject()
+            obj.put("videoUriString", attr.videoUriString)
+            attr.sourceUrl?.let { obj.put("source_url", it) }
+            attr.sourceDomain?.let { obj.put("source_domain", it) }
+            attr.sourceWebsite?.let { obj.put("source_website", it.name) }
+            attr.downloadedByApp?.let { obj.put("downloaded_by_app", it.name) }
+            obj.put("matched_logo_id", attr.matchedLogoId)
+            obj.put("confidence", attr.confidence.name)
+            attr.discoveredUnverifiedSourceKey?.let { obj.put("unverified_key", it) }
+            array.put(obj)
+        }
+        return array.toString()
+    }
+
+    private fun decodeAttributions(raw: String?): Map<String, VideoSourceAttribution> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val array = JSONArray(raw)
+            val result = LinkedHashMap<String, VideoSourceAttribution>(array.length())
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val uri = obj.optString("videoUriString", "").takeIf { it.isNotBlank() } ?: continue
+                val website = obj.optString("source_website", "")
+                    .takeIf { it.isNotBlank() }
+                    ?.let { runCatching { MediaSourceType.valueOf(it) }.getOrNull() }
+                val downloader = obj.optString("downloaded_by_app", "")
+                    .takeIf { it.isNotBlank() }
+                    ?.let { runCatching { MediaSourceType.valueOf(it) }.getOrNull() }
+                val confidence = obj.optString("confidence", "")
+                    .takeIf { it.isNotBlank() }
+                    ?.let { runCatching { SourceIdentificationConfidence.valueOf(it) }.getOrNull() }
+                    ?: SourceIdentificationConfidence.UNKNOWN
+                result[uri] = VideoSourceAttribution(
+                    videoUriString = uri,
+                    sourceUrl = obj.optString("source_url", "").takeIf { it.isNotBlank() },
+                    sourceDomain = obj.optString("source_domain", "").takeIf { it.isNotBlank() },
+                    sourceWebsite = website,
+                    downloadedByApp = downloader,
+                    matchedLogoId = obj.optString("matched_logo_id", SourceLogoLibrary.UNKNOWN_LOGO_ID),
+                    confidence = confidence,
+                    discoveredUnverifiedSourceKey = obj.optString("unverified_key", "").takeIf { it.isNotBlank() },
+                )
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun encodeDiscoveredSources(list: List<DiscoveredSourceRecord>): String {
+        val array = JSONArray()
+        list.takeLast(100).forEach { rec ->
+            val obj = JSONObject()
+            obj.put("sourceKey", rec.sourceKey)
+            obj.put("displayHint", rec.displayHint)
+            obj.put("evidenceType", rec.evidenceType)
+            obj.put("detectedAtMs", rec.detectedAtMs)
+            rec.matchedLogoId?.let { obj.put("matchedLogoId", it) }
+            obj.put("status", rec.status)
+            array.put(obj)
+        }
+        return array.toString()
+    }
+
+    private fun decodeDiscoveredSources(raw: String?): List<DiscoveredSourceRecord> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList(array.length()) {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val key = obj.optString("sourceKey", "").takeIf { it.isNotBlank() } ?: continue
+                    add(
+                        DiscoveredSourceRecord(
+                            sourceKey = key,
+                            displayHint = obj.optString("displayHint", key),
+                            evidenceType = obj.optString("evidenceType", "UNKNOWN"),
+                            detectedAtMs = obj.optLong("detectedAtMs", 0L),
+                            matchedLogoId = obj.optString("matchedLogoId", "").takeIf { it.isNotBlank() },
+                            status = obj.optString("status", "UNREGISTERED_NEEDS_OFFICIAL_ASSET"),
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 }

@@ -16,17 +16,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +54,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.SourceLogoLibrary
 import com.example.model.MediaSourceType
+import com.example.model.VideoSourceAttribution
 
 data class MediaSourceVisual(
     val accentColor: Color,
@@ -63,6 +67,41 @@ data class MediaSourceVisual(
 )
 
 fun mediaSourceVisual(sourceType: MediaSourceType): MediaSourceVisual = when (sourceType) {
+    MediaSourceType.VIDMATE -> MediaSourceVisual(
+        accentColor = Color(0xFFFF4B3E),
+        deepColor = Color(0xFFB91C1C),
+        iconTint = Color.White,
+        icon = Icons.Filled.Download,
+        brandLogoRes = R.drawable.ic_brand_vidmate,
+    )
+    MediaSourceType.SNAPTUBE -> MediaSourceVisual(
+        accentColor = Color(0xFFFFC107),
+        deepColor = Color(0xFFFF6D00),
+        iconTint = Color(0xFF18181B),
+        icon = Icons.Filled.Download,
+        brandLogoRes = R.drawable.ic_brand_snaptube,
+    )
+    MediaSourceType.TUBEMATE -> MediaSourceVisual(
+        accentColor = Color(0xFF22C55E),
+        deepColor = Color(0xFF15803D),
+        iconTint = Color.White,
+        icon = Icons.Filled.Download,
+        brandLogoRes = R.drawable.ic_brand_tubemate,
+    )
+    MediaSourceType.ONE_DM -> MediaSourceVisual(
+        accentColor = Color(0xFF00B0FF),
+        deepColor = Color(0xFF1D4ED8),
+        iconTint = Color.White,
+        icon = Icons.Filled.Bolt,
+        brandLogoRes = R.drawable.ic_brand_1dm,
+    )
+    MediaSourceType.ADM -> MediaSourceVisual(
+        accentColor = Color(0xFF22D3EE),
+        deepColor = Color(0xFF0284C7),
+        iconTint = Color.White,
+        icon = Icons.Filled.Download,
+        brandLogoRes = R.drawable.ic_brand_adm,
+    )
     MediaSourceType.WHATSAPP -> MediaSourceVisual(
         accentColor = Color(0xFF25D366),
         deepColor = Color(0xFF15803D),
@@ -98,6 +137,20 @@ fun mediaSourceVisual(sourceType: MediaSourceType): MediaSourceVisual = when (so
         icon = Icons.Filled.Bolt,
         brandLogoRes = R.drawable.ic_brand_messenger,
     )
+    MediaSourceType.YOUTUBE -> MediaSourceVisual(
+        accentColor = Color(0xFFFF0033),
+        deepColor = Color(0xFFB91C1C),
+        iconTint = Color.White,
+        icon = Icons.Filled.OndemandVideo,
+        brandLogoRes = R.drawable.ic_brand_youtube,
+    )
+    MediaSourceType.FACEBOOK -> MediaSourceVisual(
+        accentColor = Color(0xFF1877F2),
+        deepColor = Color(0xFF1E40AF),
+        iconTint = Color.White,
+        icon = Icons.Filled.Public,
+        brandLogoRes = R.drawable.ic_brand_facebook,
+    )
     MediaSourceType.INSTAGRAM -> MediaSourceVisual(
         accentColor = Color(0xFFE1306C),
         deepColor = Color(0xFF833AB4),
@@ -111,6 +164,13 @@ fun mediaSourceVisual(sourceType: MediaSourceType): MediaSourceVisual = when (so
         iconTint = Color.White,
         icon = Icons.Filled.MusicNote,
         brandLogoRes = R.drawable.ic_brand_tiktok,
+    )
+    MediaSourceType.TWITTER_X -> MediaSourceVisual(
+        accentColor = Color(0xFF71717A),
+        deepColor = Color(0xFF09090B),
+        iconTint = Color.White,
+        icon = Icons.Filled.Public,
+        brandLogoRes = R.drawable.ic_brand_twitter_x,
     )
     MediaSourceType.SCREEN_RECORDING -> MediaSourceVisual(
         accentColor = Color(0xFFF97316),
@@ -156,8 +216,12 @@ fun MediaSourceIconDot(
     modifier: Modifier = Modifier,
     containerSize: Dp = 22.dp,
     iconSize: Dp = 13.dp,
+    sourceAttribution: VideoSourceAttribution? = null,
 ) {
-    val visual = mediaSourceVisual(sourceType)
+    val resolvedType = sourceAttribution?.matchedLogoId
+        ?.let { SourceLogoLibrary.findByLogoId(it)?.sourceType }
+        ?: sourceType
+    val visual = mediaSourceVisual(resolvedType)
     val logoRes = visual.brandLogoRes
     Box(
         modifier = modifier
@@ -174,7 +238,7 @@ fun MediaSourceIconDot(
         if (logoRes != null) {
             Image(
                 painter = painterResource(id = logoRes),
-                contentDescription = sourceType.videoBadgeLabel,
+                contentDescription = resolvedType.videoBadgeLabel,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
@@ -182,8 +246,8 @@ fun MediaSourceIconDot(
             )
         } else {
             Icon(
-                imageVector = if (sourceType == MediaSourceType.OTHER) Icons.Filled.HelpOutline else visual.icon,
-                contentDescription = sourceType.videoBadgeLabel,
+                imageVector = if (resolvedType == MediaSourceType.OTHER) Icons.AutoMirrored.Filled.HelpOutline else visual.icon,
+                contentDescription = resolvedType.videoBadgeLabel,
                 tint = visual.iconTint,
                 modifier = Modifier.size(iconSize),
             )
@@ -196,10 +260,22 @@ fun MediaSourcePill(
     sourceType: MediaSourceType,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    sourceAttribution: VideoSourceAttribution? = null,
 ) {
-    val visual = mediaSourceVisual(sourceType)
+    val matchedEntry = sourceAttribution?.matchedLogoId?.let { SourceLogoLibrary.findByLogoId(it) }
+    val displaySource = matchedEntry?.sourceType ?: sourceType
+    val visual = mediaSourceVisual(displaySource)
     val logoRes = visual.brandLogoRes
     val cs = MaterialTheme.colorScheme
+    val labelText = when {
+        sourceAttribution != null &&
+            sourceAttribution.sourceWebsite != null &&
+            sourceAttribution.downloadedByApp != null &&
+            sourceAttribution.sourceWebsite != sourceAttribution.downloadedByApp -> {
+            "${sourceAttribution.sourceWebsite.shortLabel} • via ${sourceAttribution.downloadedByApp.shortLabel}"
+        }
+        else -> displaySource.videoBadgeLabel
+    }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
@@ -223,15 +299,15 @@ fun MediaSourcePill(
             )
         } else {
             Icon(
-                imageVector = if (sourceType == MediaSourceType.OTHER) Icons.Filled.HelpOutline else visual.icon,
+                imageVector = if (displaySource == MediaSourceType.OTHER) Icons.AutoMirrored.Filled.HelpOutline else visual.icon,
                 contentDescription = null,
-                tint = if (sourceType == MediaSourceType.SNAPCHAT) Color(0xFFFACC15) else visual.accentColor,
+                tint = if (displaySource == MediaSourceType.SNAPCHAT) Color(0xFFFACC15) else visual.accentColor,
                 modifier = Modifier.size(if (compact) 11.dp else 12.dp),
             )
         }
         Spacer(modifier = Modifier.width(4.dp))
         Text(
-            text = sourceType.videoBadgeLabel,
+            text = labelText,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = if (compact) 10.sp else 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -337,7 +413,7 @@ fun MediaSourceFolderArt(
                 )
             } else {
                 Icon(
-                    imageVector = if (sourceType == MediaSourceType.OTHER) Icons.Filled.HelpOutline else visual.icon,
+                    imageVector = if (sourceType == MediaSourceType.OTHER) Icons.AutoMirrored.Filled.HelpOutline else visual.icon,
                     contentDescription = sourceType.folderLabel,
                     tint = visual.iconTint,
                     modifier = Modifier.size(18.dp),

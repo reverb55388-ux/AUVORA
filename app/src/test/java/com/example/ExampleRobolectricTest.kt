@@ -27,6 +27,7 @@ import com.example.data.AudioPreferencesStore
 import com.example.data.MediaSourceDetector
 import com.example.data.MediaTagOverride
 import com.example.data.MetadataOverridesStore
+import com.example.data.SourceLogoLibrary
 import com.example.data.db.AuvoraDatabase
 import com.example.data.db.AuvoraLibraryRepository
 import com.example.media.AudioRouteMonitor
@@ -113,14 +114,17 @@ import com.example.util.MediaPermissions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.room.Room
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -2378,10 +2382,21 @@ class ExampleRobolectricTest {
             }
         }
         composeRule.waitForIdle()
-        // Exactly 3 main video category tabs (All Videos, Playlists, Folders); no Recent, no source-filter buttons
-        composeRule.onNodeWithTag("video_filter_all_videos").assertIsDisplayed()
-        composeRule.onNodeWithTag("video_filter_playlists").assertIsDisplayed()
-        composeRule.onNodeWithTag("video_filter_folders").assertIsDisplayed()
+        // Exactly 3 main video category tabs in exact order: Video, Folder, Playlist
+        assertEquals(
+            listOf(VideoLibraryFilter.ALL_VIDEOS, VideoLibraryFilter.FOLDERS, VideoLibraryFilter.PLAYLISTS),
+            VideoLibraryFilter.mainTabs,
+        )
+        assertEquals(listOf("Video", "Folder", "Playlist"), VideoLibraryFilter.mainTabs.map { it.label })
+        val videoTabBounds = composeRule.onNodeWithTag("video_filter_all_videos").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val folderTabBounds = composeRule.onNodeWithTag("video_filter_folders").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val playlistTabBounds = composeRule.onNodeWithTag("video_filter_playlists").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(videoTabBounds.left < folderTabBounds.left)
+        assertTrue(folderTabBounds.left < playlistTabBounds.left)
+        composeRule.onNodeWithText("Video").assertIsDisplayed()
+        composeRule.onNodeWithText("Folder").assertIsDisplayed()
+        composeRule.onNodeWithText("Playlist").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Create Folder").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("video_filter_recent").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("video_filter_favorites").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("video_filter_history").fetchSemanticsNodes().isEmpty())
@@ -2634,6 +2649,211 @@ class ExampleRobolectricTest {
         assertFalse(dualVm.uiState.value.isDualModeEnabled)
         mediaPlayer.release()
         coordinator.resetForTest()
+    }
+
+    @Test
+    fun `playlist tab plus button creates validates deduplicates and persists playlists without folder creation`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_VIDEO)
+        MediaPermissions.refresh(app)
+        val sampleVideos = listOf(unitTestVideo(id = 9101L, title = "Concert Highlights"))
+
+        val vm = VideoLibraryViewModel(app)
+        vm.selectFilter(VideoLibraryFilter.PLAYLISTS)
+
+        composeRule.setContent {
+            AuvoraTheme {
+                val rawState by vm.uiState.collectAsStateWithLifecycle()
+                val uiState = remember(rawState) {
+                    rawState.copy(
+                        videos = sampleVideos,
+                        permissionStatus = VideoPermissionStatus.GRANTED,
+                    )
+                }
+                VideoLibraryScreen(
+                    state = uiState,
+                    ambientGlowEnabled = false,
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onRefreshClick = {},
+                    onSelectFilter = vm::selectFilter,
+                    onSelectFolder = vm::selectFolder,
+                    onSelectSort = vm::selectSortOption,
+                    onSearchQueryChange = vm::updateSearchQuery,
+                    onPlayVideo = { _, _ -> },
+                    onToggleFavorite = {},
+                    onOpenOptions = {},
+                    onDismissOptions = {},
+                    onOpenInfoDialog = {},
+                    onDismissInfoDialog = {},
+                    onOpenOriginalLocation = {},
+                    onRemoveFromLibraryOnly = {},
+                    onRestoreHidden = {},
+                    onClearHistory = {},
+                    loadThumbnail = { null },
+                    onSelectPlaylist = vm::selectPlaylist,
+                    onNewPlaylistClick = { vm.setNewPlaylistDialogVisible(true) },
+                    onDismissNewPlaylistDialog = { vm.setNewPlaylistDialogVisible(false) },
+                    onCreatePlaylist = vm::createVideoPlaylist,
+                    onAddVideoToPlaylist = vm::addVideoToPlaylist,
+                    onRemoveVideoFromPlaylist = vm::removeVideoFromPlaylist,
+                    onDeletePlaylist = vm::deleteVideoPlaylist,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Plus (+) icon opens "Create New Playlist" popup; Cancel closes without creating
+        composeRule.onNodeWithTag("new_video_playlist_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("new_video_playlist_dialog_title").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
+        composeRule.onNodeWithText("Commit").assertIsDisplayed()
+        composeRule.onNodeWithTag("create_video_playlist_cancel").performClick()
+        composeRule.waitForIdle()
+        assertFalse(vm.uiState.value.showNewPlaylistDialog)
+
+        // Blank Commit shows inline validation error and stays open
+        composeRule.onNodeWithTag("new_video_playlist_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("create_video_playlist_confirm").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("new_video_playlist_error").assertIsDisplayed()
+        assertTrue(vm.uiState.value.showNewPlaylistDialog)
+
+        // Valid name Commit creates playlist and dismisses dialog
+        val playlistName = "Roadtrip Clips ${System.currentTimeMillis()}"
+        composeRule.onNodeWithTag("new_video_playlist_title_input").performTextInput(playlistName)
+        composeRule.onNodeWithTag("create_video_playlist_confirm").performClick()
+        composeRule.waitForIdle()
+        assertFalse(vm.uiState.value.showNewPlaylistDialog)
+        val created = vm.uiState.value.videoPlaylists.firstOrNull { it.title == playlistName }
+        assertNotNull(created)
+
+        // Duplicate name (case-insensitive) is rejected cleanly
+        composeRule.onNodeWithTag("new_video_playlist_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("new_video_playlist_title_input").performTextInput(playlistName.lowercase())
+        composeRule.onNodeWithTag("create_video_playlist_confirm").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("new_video_playlist_error").assertIsDisplayed()
+        assertEquals(1, vm.uiState.value.videoPlaylists.count { it.title.equals(playlistName, ignoreCase = true) })
+        composeRule.onNodeWithTag("create_video_playlist_cancel").performClick()
+        composeRule.waitForIdle()
+
+        // Add and remove video inside playlist
+        val sampleUri = sampleVideos.first().uriString
+        vm.addVideoToPlaylist(sampleUri, created!!.id)
+        composeRule.waitForIdle()
+        assertTrue(sampleUri in vm.uiState.value.videoPlaylists.first { it.id == created.id }.videoUris)
+        vm.removeVideoFromPlaylist(sampleUri, created.id)
+        composeRule.waitForIdle()
+        assertFalse(sampleUri in vm.uiState.value.videoPlaylists.first { it.id == created.id }.videoUris)
+
+        // Clean up created test playlist
+        vm.deleteVideoPlaylist(created.id)
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `source logo library covers all apps and platforms with separated attribution UI`() {
+        // Every required downloader, social app, and website platform has an offline verified drawable asset
+        val requiredTypes = listOf(
+            MediaSourceType.VIDMATE,
+            MediaSourceType.SNAPTUBE,
+            MediaSourceType.TUBEMATE,
+            MediaSourceType.ONE_DM,
+            MediaSourceType.ADM,
+            MediaSourceType.WHATSAPP,
+            MediaSourceType.TELEGRAM,
+            MediaSourceType.SNAPCHAT,
+            MediaSourceType.IMO,
+            MediaSourceType.MESSENGER,
+            MediaSourceType.YOUTUBE,
+            MediaSourceType.FACEBOOK,
+            MediaSourceType.INSTAGRAM,
+            MediaSourceType.TIKTOK,
+            MediaSourceType.TWITTER_X,
+        )
+        requiredTypes.forEach { type ->
+            val entry = SourceLogoLibrary.findBySourceType(type)
+            assertTrue("Missing verified asset for $type", entry.isVerifiedOfficialAsset)
+            assertNotNull("Missing bundled drawable for $type", entry.drawableRes)
+            assertNotNull("Missing visual drawable for $type", com.example.ui.components.mediaSourceVisual(type).brandLogoRes)
+        }
+
+        // Separated sourceWebsite (YouTube) + downloadedByApp (SnapTube) never overwrite each other
+        val separated = MediaSourceDetector.resolveAttribution(
+            videoUriString = "content://media/external/video/media/4401",
+            relativeDirectoryPath = "SnapTube/SnapTube Video",
+            bucketDisplayName = "SnapTube Video",
+            recordedSourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        )
+        assertEquals(MediaSourceType.YOUTUBE, separated.sourceWebsite)
+        assertEquals(MediaSourceType.SNAPTUBE, separated.downloadedByApp)
+        assertEquals("youtube.com", separated.sourceDomain)
+        assertEquals("logo_youtube", separated.matchedLogoId)
+
+        // UI renders single matched logo and separated label ("YouTube • via SnapTube")
+        composeRule.setContent {
+            AuvoraTheme {
+                com.example.ui.components.MediaSourcePill(
+                    sourceType = MediaSourceType.YOUTUBE,
+                    sourceAttribution = separated,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("YouTube • via SnapTube").assertIsDisplayed()
+
+        // Metadata URL extraction identifies X/Twitter + VidMate cleanly
+        val xViaVidmate = MediaSourceDetector.resolveAttribution(
+            videoUriString = "content://media/external/video/media/4402",
+            relativeDirectoryPath = "VidMate/VidMate Video",
+            metadataFields = listOf("Downloaded from https://x.com/auvora/status/12345"),
+        )
+        assertEquals(MediaSourceType.TWITTER_X, xViaVidmate.sourceWebsite)
+        assertEquals(MediaSourceType.VIDMATE, xViaVidmate.downloadedByApp)
+        assertEquals("logo_twitter_x", xViaVidmate.matchedLogoId)
+
+        // Uncatalogued domain is recorded for registry expansion and honestly falls back to Unknown Source
+        val uncatalogued = MediaSourceDetector.resolveAttribution(
+            videoUriString = "content://media/external/video/media/4403",
+            relativeDirectoryPath = "RandomFolder",
+            recordedSourceUrl = "https://vimeo.com/987654321",
+        )
+        assertNull(uncatalogued.sourceWebsite)
+        assertEquals("vimeo.com", uncatalogued.discoveredUnverifiedSourceKey)
+        assertEquals(SourceLogoLibrary.UNKNOWN_LOGO_ID, uncatalogued.matchedLogoId)
+        assertEquals(MediaSourceType.OTHER, MediaSourceDetector.primarySourceType(uncatalogued))
+    }
+
+    @Test
+    fun `separated source attributions and discovered uncatalogued sources persist in datastore`() = runBlocking {
+        val separated = MediaSourceDetector.resolveAttribution(
+            videoUriString = "content://media/external/video/media/4401",
+            relativeDirectoryPath = "SnapTube/SnapTube Video",
+            bucketDisplayName = "SnapTube Video",
+            recordedSourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        )
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val store = VideoPreferencesStore(app)
+        store.saveSourceAttribution(separated)
+        store.recordDiscoveredSources(
+            listOf(
+                com.example.model.DiscoveredSourceRecord(
+                    sourceKey = "vimeo.com",
+                    displayHint = "vimeo.com",
+                    evidenceType = "URL_DOMAIN",
+                )
+            )
+        )
+        val reloaded = store.prefsFlow.first()
+        val persistedSep = reloaded.sourceAttributions[separated.videoUriString]
+        assertNotNull(persistedSep)
+        assertEquals(MediaSourceType.YOUTUBE, persistedSep?.sourceWebsite)
+        assertEquals(MediaSourceType.SNAPTUBE, persistedSep?.downloadedByApp)
+        assertTrue(reloaded.discoveredSources.any { it.sourceKey == "vimeo.com" && it.status == "UNREGISTERED_NEEDS_OFFICIAL_ASSET" })
     }
 
     private fun unitTestArtist(id: String, name: String) = Artist(

@@ -14,8 +14,10 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
+import com.example.model.DiscoveredSourceRecord
 import com.example.model.LocalVideo
 import com.example.model.VideoPermissionStatus
+import com.example.model.VideoSourceAttribution
 import com.example.util.ArtworkCache
 import com.example.util.MediaPermissions
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +29,7 @@ import kotlinx.coroutines.withContext
 data class LocalVideoScanResult(
     val videos: List<LocalVideo> = emptyList(),
     val hiddenVideos: List<LocalVideo> = emptyList(),
+    val discoveredUnregisteredSources: List<DiscoveredSourceRecord> = emptyList(),
 )
 
 class LocalVideoRepository(private val context: Context) {
@@ -56,10 +59,19 @@ class LocalVideoRepository(private val context: Context) {
         }
     }
 
-    suspend fun scanLocalVideos(hiddenUris: Set<String>): List<LocalVideo> =
-        scanVideosWithHidden(hiddenUris).videos
+    suspend fun scanLocalVideos(
+        hiddenUris: Set<String>,
+        recordedAttributions: Map<String, VideoSourceAttribution> = emptyMap(),
+    ): List<LocalVideo> =
+        scanVideosWithHidden(
+            hiddenUris = hiddenUris,
+            recordedAttributions = recordedAttributions,
+        ).videos
 
-    suspend fun scanVideosWithHidden(hiddenUris: Set<String>): LocalVideoScanResult = withContext(Dispatchers.IO) {
+    suspend fun scanVideosWithHidden(
+        hiddenUris: Set<String>,
+        recordedAttributions: Map<String, VideoSourceAttribution> = emptyMap(),
+    ): LocalVideoScanResult = withContext(Dispatchers.IO) {
         val permStatus = MediaPermissions.evaluateVideoStatus(context)
         if (permStatus != VideoPermissionStatus.GRANTED && permStatus != VideoPermissionStatus.PARTIAL) {
             return@withContext LocalVideoScanResult()
@@ -67,6 +79,7 @@ class LocalVideoRepository(private val context: Context) {
 
         val discovered = mutableListOf<LocalVideo>()
         val hiddenDiscovered = mutableListOf<LocalVideo>()
+        val discoveredUnregistered = LinkedHashMap<String, DiscoveredSourceRecord>()
         val seenUris = HashSet<String>()
 
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -87,6 +100,9 @@ class LocalVideoRepository(private val context: Context) {
             add(MediaStore.Video.Media.MIME_TYPE)
             add(MediaStore.Video.Media.BUCKET_ID)
             add(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+            add(MediaStore.Video.VideoColumns.DESCRIPTION)
+            add(MediaStore.Video.VideoColumns.ARTIST)
+            add(MediaStore.Video.VideoColumns.ALBUM)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Video.Media.RELATIVE_PATH)
                 add(MediaStore.Video.Media.VOLUME_NAME)
@@ -97,7 +113,7 @@ class LocalVideoRepository(private val context: Context) {
             }
         }.toTypedArray()
 
-        val folderSourceCache = HashMap<String, com.example.model.MediaSourceType>()
+        val folderAttributionCache = HashMap<String, VideoSourceAttribution>()
         val sortOrder = "${MediaStore.Video.Media.DATE_ADDED} DESC"
         val queryCollections = buildList {
             add(collection)
@@ -126,6 +142,9 @@ class LocalVideoRepository(private val context: Context) {
                     val mimeCol = cursor.getColumnIndex(MediaStore.Video.Media.MIME_TYPE)
                     val bucketIdCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_ID)
                     val bucketNameCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+                    val descCol = cursor.getColumnIndex(MediaStore.Video.VideoColumns.DESCRIPTION)
+                    val artistCol = cursor.getColumnIndex(MediaStore.Video.VideoColumns.ARTIST)
+                    val albumCol = cursor.getColumnIndex(MediaStore.Video.VideoColumns.ALBUM)
                     val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
                     } else {
@@ -176,6 +195,9 @@ class LocalVideoRepository(private val context: Context) {
                         } else {
                             null
                         }
+                        val rawDescription = if (descCol >= 0) cursor.getString(descCol) else null
+                        val rawArtist = if (artistCol >= 0) cursor.getString(artistCol) else null
+                        val rawAlbum = if (albumCol >= 0) cursor.getString(albumCol) else null
                         val volumeName = if (volumeCol >= 0) cursor.getString(volumeCol).orEmpty() else ""
                         val ownerPackageName = if (ownerPkgCol >= 0) cursor.getString(ownerPkgCol) else null
                         val rawRelPath = if (relPathCol >= 0) cursor.getString(relPathCol) else null
@@ -183,16 +205,63 @@ class LocalVideoRepository(private val context: Context) {
                         val normalizedDir = MediaSourceDetector.normalizeDirectoryPath(rawRelPath)
                             .ifEmpty { MediaSourceDetector.sanitizeLegacyFilePathToDirectory(rawLegacyPath) }
 
-                        val cacheKey = "$folderId|$normalizedDir|${rawBucketName.orEmpty()}|$volumeName|${ownerPackageName.orEmpty()}"
-                        val sourceType = folderSourceCache.getOrPut(cacheKey) {
-                            MediaSourceDetector.detect(
+                        val recorded = recordedAttributions[contentUri]
+                        val hasPerFileMetadata = recorded != null ||
+                            !rawDescription.isNullOrBlank() ||
+                            !rawArtist.isNullOrBlank() ||
+                            !rawAlbum.isNullOrBlank()
+
+                        val rawAttribution = if (hasPerFileMetadata) {
+                            MediaSourceDetector.resolveAttribution(
+                                videoUriString = contentUri,
                                 relativeDirectoryPath = normalizedDir,
                                 bucketDisplayName = rawBucketName,
                                 volumeName = volumeName,
                                 legacyFilePath = rawLegacyPath,
                                 ownerPackageName = ownerPackageName,
+                                recordedSourceUrl = recorded?.sourceUrl,
+                                recordedDownloadedByApp = recorded?.downloadedByApp,
+                                metadataFields = listOf(rawDescription, rawArtist, rawAlbum),
                             )
+                        } else {
+                            val cacheKey = "$folderId|$normalizedDir|${rawBucketName.orEmpty()}|$volumeName|${ownerPackageName.orEmpty()}"
+                            folderAttributionCache.getOrPut(cacheKey) {
+                                MediaSourceDetector.resolveAttribution(
+                                    videoUriString = "",
+                                    relativeDirectoryPath = normalizedDir,
+                                    bucketDisplayName = rawBucketName,
+                                    volumeName = volumeName,
+                                    legacyFilePath = rawLegacyPath,
+                                    ownerPackageName = ownerPackageName,
+                                )
+                            }.copy(videoUriString = contentUri)
                         }
+
+                        val attribution = if (recorded != null &&
+                            rawAttribution.sourceWebsite == null &&
+                            recorded.sourceWebsite != null
+                        ) {
+                            rawAttribution.copy(
+                                sourceWebsite = recorded.sourceWebsite,
+                                matchedLogoId = SourceLogoLibrary.findBySourceType(recorded.sourceWebsite).logoId,
+                            )
+                        } else {
+                            rawAttribution
+                        }
+
+                        attribution.discoveredUnverifiedSourceKey?.let { key ->
+                            if (!discoveredUnregistered.containsKey(key)) {
+                                discoveredUnregistered[key] = DiscoveredSourceRecord(
+                                    sourceKey = key,
+                                    displayHint = attribution.sourceDomain ?: key,
+                                    evidenceType = if (attribution.sourceDomain != null) "URL_DOMAIN" else "OWNER_PACKAGE",
+                                    matchedLogoId = null,
+                                    status = "UNREGISTERED_NEEDS_OFFICIAL_ASSET",
+                                )
+                            }
+                        }
+
+                        val sourceType = MediaSourceDetector.primarySourceType(attribution)
 
                         val folderName = when {
                             rawBucketName != null && rawBucketName != "0" -> rawBucketName
@@ -218,8 +287,10 @@ class LocalVideoRepository(private val context: Context) {
                             folderName = folderName,
                             relativePath = normalizedDir.ifBlank { folderName },
                             isPickedExternally = false,
+                            description = rawDescription.orEmpty(),
                             sourceType = sourceType,
                             volumeName = volumeName,
+                            sourceAttribution = attribution,
                         )
                         if (isHidden) {
                             hiddenDiscovered.add(videoItem)
@@ -235,6 +306,7 @@ class LocalVideoRepository(private val context: Context) {
         LocalVideoScanResult(
             videos = discovered,
             hiddenVideos = hiddenDiscovered,
+            discoveredUnregisteredSources = discoveredUnregistered.values.toList(),
         )
     }
 

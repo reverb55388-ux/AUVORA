@@ -179,6 +179,7 @@ fun VideoLibraryScreen(
     val cs = MaterialTheme.colorScheme
     var showSortMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showAddVideosToCurrentPlaylist by remember { mutableStateOf(false) }
 
     val activeFolder = state.folders.firstOrNull { it.id == state.selectedFolderId }
     val activePlaylist = state.activePlaylist
@@ -495,19 +496,20 @@ fun VideoLibraryScreen(
                     )
                     Surface(
                         onClick = onNewPlaylistClick,
-                        shape = RoundedCornerShape(50),
+                        shape = CircleShape,
                         color = cs.primary.copy(alpha = 0.22f),
                         modifier = Modifier
-                            .border(0.85.dp, cs.primary.copy(alpha = 0.7f), RoundedCornerShape(50))
+                            .size(48.dp)
+                            .border(0.85.dp, cs.primary.copy(alpha = 0.7f), CircleShape)
                             .testTag("new_video_playlist_button"),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("New Playlist", style = MaterialTheme.typography.labelLarge.copy(color = cs.onSurface))
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Create New Playlist",
+                                tint = cs.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
                     }
                 }
@@ -520,7 +522,7 @@ fun VideoLibraryScreen(
                         icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
                         title = "No Video Playlists Yet",
                         subtitle = "Create offline video playlists to organize your clips, concerts, or saved videos.",
-                        actionLabel = "Create Video Playlist",
+                        actionLabel = "Create New Playlist",
                         onActionClick = onNewPlaylistClick,
                     )
                 }
@@ -567,20 +569,44 @@ fun VideoLibraryScreen(
                         style = MaterialTheme.typography.titleLarge,
                     )
                     when {
-                        activePlaylist != null && listVideos.isNotEmpty() -> {
-                            Surface(
-                                onClick = { onPlayVideo(listVideos.first(), listVideos) },
-                                shape = RoundedCornerShape(50),
-                                color = cs.primary,
-                                modifier = Modifier.testTag("play_video_playlist_button"),
+                        activePlaylist != null -> {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Surface(
+                                    onClick = { showAddVideosToCurrentPlaylist = true },
+                                    shape = RoundedCornerShape(50),
+                                    color = cs.primary.copy(alpha = 0.2f),
+                                    modifier = Modifier
+                                        .border(0.75.dp, cs.primary.copy(alpha = 0.65f), RoundedCornerShape(50))
+                                        .testTag("playlist_add_videos_button"),
                                 ) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Play All", style = MaterialTheme.typography.labelMedium.copy(color = cs.onPrimary, fontWeight = FontWeight.SemiBold))
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(Icons.Filled.Add, contentDescription = null, tint = cs.primary, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Add", style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurface, fontWeight = FontWeight.SemiBold))
+                                    }
+                                }
+                                if (listVideos.isNotEmpty()) {
+                                    Surface(
+                                        onClick = { onPlayVideo(listVideos.first(), listVideos) },
+                                        shape = RoundedCornerShape(50),
+                                        color = cs.primary,
+                                        modifier = Modifier.testTag("play_video_playlist_button"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Play All", style = MaterialTheme.typography.labelMedium.copy(color = cs.onPrimary, fontWeight = FontWeight.SemiBold))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -613,23 +639,29 @@ fun VideoLibraryScreen(
                             else -> "No video files found"
                         },
                         subtitle = when {
-                            activePlaylist != null -> "Open any local video's ••• menu and tap \"Add to Video Playlist\"."
+                            activePlaylist != null -> "Tap Add Videos to include videos from your library, or use a video's ••• menu."
                             isDenied -> "Video permission is turned off. Open Android Settings to allow access to your videos."
                             isPartialEmpty -> "No videos are currently selected under partial access. Update access in Android Settings to include more."
                             state.videos.isEmpty() -> "Add video files to your phone and tap Refresh to scan your library."
                             else -> "Try another filter or clear your search query."
                         },
                         actionLabel = when {
+                            activePlaylist != null -> "Add Videos"
                             isDenied -> "Open Settings"
-                            activePlaylist == null && state.videos.isEmpty() -> "Refresh Library"
+                            state.videos.isEmpty() -> "Refresh Library"
                             else -> null
                         },
                         onActionClick = when {
+                            activePlaylist != null -> { { showAddVideosToCurrentPlaylist = true } }
                             isDenied -> onOpenPermissionSettings
-                            activePlaylist == null && state.videos.isEmpty() -> onRefreshClick
+                            state.videos.isEmpty() -> onRefreshClick
                             else -> null
                         },
-                        actionModifier = if (isDenied) Modifier.testTag("video_open_settings_button") else Modifier,
+                        actionModifier = when {
+                            activePlaylist != null -> Modifier.testTag("empty_playlist_add_videos_button")
+                            isDenied -> Modifier.testTag("video_open_settings_button")
+                            else -> Modifier
+                        },
                     )
                 }
             } else if (mediaViewStyle == MediaViewStyle.GRID) {
@@ -761,8 +793,26 @@ fun VideoLibraryScreen(
     // New Video Playlist Dialog
     if (state.showNewPlaylistDialog) {
         NewVideoPlaylistDialog(
+            existingPlaylistNames = state.videoPlaylists.map { it.title },
             onDismiss = onDismissNewPlaylistDialog,
             onCreate = onCreatePlaylist,
+        )
+    }
+
+    // Add / Remove Videos inside an open Playlist
+    if (showAddVideosToCurrentPlaylist && activePlaylist != null) {
+        AddVideosToCurrentPlaylistSheet(
+            playlist = activePlaylist,
+            availableVideos = state.videos,
+            loadThumbnail = loadThumbnail,
+            onToggleVideo = { video ->
+                if (video.uriString in activePlaylist.videoUris) {
+                    onRemoveVideoFromPlaylist(video.uriString, activePlaylist.id)
+                } else {
+                    onAddVideoToPlaylist(video.uriString, activePlaylist.id)
+                }
+            },
+            onDismiss = { showAddVideosToCurrentPlaylist = false },
         )
     }
 
@@ -913,7 +963,11 @@ private fun VideoHighlightCard(
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(video.title, style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(modifier = Modifier.height(4.dp))
-                MediaSourcePill(sourceType = video.sourceType, compact = true)
+                MediaSourcePill(
+                    sourceType = video.sourceType,
+                    compact = true,
+                    sourceAttribution = video.sourceAttribution,
+                )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = "${video.folderName} • ${formatFileSize(video.sizeBytes)}",
@@ -1097,6 +1151,7 @@ private fun VideoGridCard(
                         sourceType = video.sourceType,
                         containerSize = 20.dp,
                         iconSize = 11.dp,
+                        sourceAttribution = video.sourceAttribution,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(6.dp),
@@ -1148,7 +1203,11 @@ private fun VideoGridCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    MediaSourcePill(sourceType = video.sourceType, compact = true)
+                    MediaSourcePill(
+                        sourceType = video.sourceType,
+                        compact = true,
+                        sourceAttribution = video.sourceAttribution,
+                    )
                 }
                 if (isFavorite) {
                     Icon(
@@ -1231,6 +1290,7 @@ private fun VideoListCard(
                     sourceType = video.sourceType,
                     containerSize = if (compact) 18.dp else 20.dp,
                     iconSize = if (compact) 10.dp else 11.dp,
+                    sourceAttribution = video.sourceAttribution,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(4.dp),
@@ -1281,7 +1341,11 @@ private fun VideoListCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    MediaSourcePill(sourceType = video.sourceType, compact = true)
+                    MediaSourcePill(
+                        sourceType = video.sourceType,
+                        compact = true,
+                        sourceAttribution = video.sourceAttribution,
+                    )
                     if (!compact && savedPositionMs > 1500L) {
                         Text(
                             text = "Resume ${formatVideoDuration(savedPositionMs)}",
@@ -1663,60 +1727,201 @@ private fun AddToVideoPlaylistSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddVideosToCurrentPlaylistSheet(
+    playlist: VideoPlaylist,
+    availableVideos: List<LocalVideo>,
+    loadThumbnail: suspend (LocalVideo) -> Bitmap?,
+    onToggleVideo: (LocalVideo) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = cs.surface,
+        contentColor = cs.onSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Manage Videos",
+                        style = MaterialTheme.typography.titleLarge.copy(color = cs.onSurface),
+                    )
+                    Text(
+                        text = "${playlist.title} • ${playlist.videoUris.size} selected",
+                        style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Done", color = cs.primary, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            if (availableVideos.isEmpty()) {
+                Text(
+                    text = "No videos found in your device library.",
+                    style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurfaceVariant),
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    items(availableVideos, key = { "plpick_${it.uriString}" }) { video ->
+                        val included = video.uriString in playlist.videoUris
+                        Surface(
+                            onClick = { onToggleVideo(video) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (included) cs.primary.copy(alpha = 0.16f) else cs.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    0.75.dp,
+                                    if (included) cs.primary.copy(alpha = 0.6f) else cs.outline.copy(alpha = 0.4f),
+                                    RoundedCornerShape(14.dp),
+                                ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VideoThumbnailBox(
+                                    video = video,
+                                    loadThumbnail = loadThumbnail,
+                                    modifier = Modifier
+                                        .width(68.dp)
+                                        .height(42.dp)
+                                        .clip(RoundedCornerShape(8.dp)),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = video.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${video.resolutionLabel} • ${formatVideoDuration(video.durationMs)}",
+                                        style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (included) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                    contentDescription = if (included) "In playlist" else "Add to playlist",
+                                    tint = if (included) cs.primary else cs.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun NewVideoPlaylistDialog(
+    existingPlaylistNames: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onCreate: (String, String) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        containerColor = cs.surfaceContainerHigh,
-        titleContentColor = cs.onSurface,
-        textContentColor = cs.onSurfaceVariant,
-        shape = RoundedCornerShape(22.dp),
-        title = { Text("New Video Playlist", style = MaterialTheme.typography.titleLarge) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = cs.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .border(0.75.dp, cs.outline.copy(alpha = 0.5f), RoundedCornerShape(22.dp)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+            ) {
+                Text(
+                    text = "Create New Playlist",
+                    style = MaterialTheme.typography.titleLarge.copy(color = cs.onSurface),
+                    modifier = Modifier.testTag("new_video_playlist_dialog_title"),
+                )
+                Spacer(modifier = Modifier.height(16.dp))
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it },
+                    onValueChange = {
+                        title = it
+                        errorMessage = null
+                    },
                     label = { Text("Playlist Name") },
                     placeholder = { Text("e.g. Live Concerts, Travel Clips") },
+                    isError = errorMessage != null,
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("new_video_playlist_title_input"),
                 )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Description (optional)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                errorMessage?.let { msg ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall.copy(color = cs.error),
+                        modifier = Modifier.testTag("new_video_playlist_error"),
+                    )
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("create_video_playlist_cancel"),
+                    ) {
+                        Text("Cancel", color = cs.onSurfaceVariant)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    TextButton(
+                        onClick = {
+                            val trimmed = title.trim()
+                            when {
+                                trimmed.isEmpty() -> errorMessage = "Please enter a playlist name"
+                                existingPlaylistNames.any { it.equals(trimmed, ignoreCase = true) } ->
+                                    errorMessage = "A playlist named \"$trimmed\" already exists"
+                                else -> onCreate(trimmed, "")
+                            }
+                        },
+                        modifier = Modifier.testTag("create_video_playlist_confirm"),
+                    ) {
+                        Text("Commit", color = cs.primary, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { if (title.isNotBlank()) onCreate(title, description) },
-                enabled = title.isNotBlank(),
-                modifier = Modifier.testTag("create_video_playlist_confirm"),
-            ) {
-                Text("Create", color = cs.primary, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = cs.onSurfaceVariant)
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -1747,6 +1952,9 @@ private fun VideoInfoDialog(
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val attr = video.sourceAttribution
+    val websiteLabel = attr?.sourceWebsite?.shortLabel
+        ?: if (video.sourceType != MediaSourceType.OTHER) video.sourceType.shortLabel else "Unknown Source"
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = cs.surfaceContainerHigh,
@@ -1757,7 +1965,10 @@ private fun VideoInfoDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoPair("File Name", video.displayName)
-                InfoPair("Detected Source", video.sourceType.videoBadgeLabel)
+                InfoPair("Source Website / Location", websiteLabel)
+                InfoPair("Downloaded By App", attr?.downloadedByApp?.shortLabel ?: "Not detected")
+                attr?.sourceDomain?.let { InfoPair("Source Domain", it) }
+                InfoPair("Identification Status", attr?.confidence?.label ?: "Unverified / Unknown Source")
                 InfoPair("Location", video.relativePath)
                 InfoPair("Resolution", video.resolutionLabel)
                 InfoPair("Duration", formatVideoDuration(video.durationMs))

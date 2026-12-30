@@ -2,111 +2,23 @@ package com.example.data
 
 import android.net.Uri
 import com.example.model.MediaSourceType
+import com.example.model.SourceCategory
+import com.example.model.SourceIdentificationConfidence
+import com.example.model.VideoSourceAttribution
 import java.util.Locale
 
 /**
- * Pure location-based media source classifier for Android MediaStore folder metadata.
+ * Location-, package-, and metadata-based media source classifier for Android MediaStore
+ * and AUVORA download/import records.
  *
- * Strictly inspects directory path segments, bucket display names, and volume names.
- * Never infers a media source from the file's basename or title to prevent false attribution.
+ * Strictly inspects directory path segments, bucket display names, OWNER_PACKAGE_NAME,
+ * and verified download URL/domain metadata. Never guesses a source from filenames alone,
+ * and stores `sourceWebsite` separately from `downloadedByApp`.
  */
 object MediaSourceDetector {
 
     private val videoExtensions = setOf(
         "mp4", "mkv", "webm", "3gp", "mov", "avi", "m4v", "ts", "flv", "wmv", "mpeg", "mpg"
-    )
-
-    private val whatsappTokens = setOf(
-        "com.whatsapp",
-        "com.whatsapp.w4b",
-        "whatsapp",
-        "whatsapp video",
-        "whatsapp videos",
-        "whatsapp business",
-        "whatsapp business video",
-        "whatsapp business videos",
-        "whatsapp animated gifs",
-        "whatsapp business animated gifs",
-        "whatsapp documents",
-        "whatsapp sent",
-        "whatsapp private",
-    )
-
-    private val telegramTokens = setOf(
-        "org.telegram.messenger",
-        "org.telegram.messenger.web",
-        "org.telegram.messenger.beta",
-        "org.thunderdog.challegram",
-        "telegram",
-        "telegram video",
-        "telegram videos",
-        "telegram documents",
-        "telegram images",
-    )
-
-    private val imoTokens = setOf(
-        "com.imo.android.imoim",
-        "com.imo.android.imoimhd",
-        "com.imo.android.imoimlite",
-        "com.imo.android.imoimbeta",
-        "imo",
-        "imo video",
-        "imo videos",
-        "imo_video",
-        "imo downloads",
-    )
-
-    private val snapchatTokens = setOf(
-        "com.snapchat.android",
-        "snapchat",
-        "snapchat video",
-        "snapchat videos",
-        "snapchat memories",
-    )
-
-    private val messengerTokens = setOf(
-        "com.facebook.orca",
-        "com.facebook.mlite",
-        "messenger",
-        "facebook messenger",
-    )
-
-    private val instagramTokens = setOf(
-        "com.instagram.android",
-        "com.instagram.lite",
-        "instagram",
-        "instagram video",
-        "instagram videos",
-    )
-
-    private val tiktokTokens = setOf(
-        "com.zhiliaoapp.musically",
-        "com.ss.android.ugc.trill",
-        "com.zhiliaoapp.musically.go",
-        "tiktok",
-        "tiktok video",
-        "tiktok videos",
-    )
-
-    private val ownerPackageMap = mapOf(
-        "com.whatsapp" to MediaSourceType.WHATSAPP,
-        "com.whatsapp.w4b" to MediaSourceType.WHATSAPP,
-        "org.telegram.messenger" to MediaSourceType.TELEGRAM,
-        "org.telegram.messenger.web" to MediaSourceType.TELEGRAM,
-        "org.telegram.messenger.beta" to MediaSourceType.TELEGRAM,
-        "org.thunderdog.challegram" to MediaSourceType.TELEGRAM,
-        "com.imo.android.imoim" to MediaSourceType.IMO,
-        "com.imo.android.imoimhd" to MediaSourceType.IMO,
-        "com.imo.android.imoimlite" to MediaSourceType.IMO,
-        "com.imo.android.imoimbeta" to MediaSourceType.IMO,
-        "com.snapchat.android" to MediaSourceType.SNAPCHAT,
-        "com.facebook.orca" to MediaSourceType.MESSENGER,
-        "com.facebook.mlite" to MediaSourceType.MESSENGER,
-        "com.instagram.android" to MediaSourceType.INSTAGRAM,
-        "com.instagram.lite" to MediaSourceType.INSTAGRAM,
-        "com.zhiliaoapp.musically" to MediaSourceType.TIKTOK,
-        "com.ss.android.ugc.trill" to MediaSourceType.TIKTOK,
-        "com.zhiliaoapp.musically.go" to MediaSourceType.TIKTOK,
     )
 
     private val screenRecordingTokens = setOf(
@@ -147,6 +59,20 @@ object MediaSourceDetector {
         "primary",
     )
 
+    private val ignoredSystemPackages = setOf(
+        "android",
+        "com.android.providers.media",
+        "com.android.providers.media.module",
+        "com.google.android.providers.media.module",
+        "com.android.providers.downloads",
+        "com.android.providers.downloads.ui",
+        "com.android.externalstorage",
+        "com.sec.android.app.myfiles",
+        "com.google.android.apps.nbu.files",
+    )
+
+    private val urlRegex = Regex("https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+", RegexOption.IGNORE_CASE)
+
     /**
      * Extracts the directory-only relative path from a legacy MediaStore `DATA` file path.
      * Example: `/storage/emulated/0/Download/WhatsApp_funny.mp4` -> `Download` (filename dropped).
@@ -178,7 +104,7 @@ object MediaSourceDetector {
     }
 
     private fun stripStoragePrefix(path: String): String {
-        var clean = path.trim('/')
+        val clean = path.trim('/')
         val lower = clean.lowercase(Locale.US)
         val emulatedPrefix = Regex("^storage/emulated/\\d+(?:/(.*))?$")
         val sdcardPrefix = Regex("^sdcard(?:/(.*))?$")
@@ -199,23 +125,35 @@ object MediaSourceDetector {
     }
 
     /**
-     * Detects the [MediaSourceType] strictly from directory location metadata.
-     *
-     * @param relativeDirectoryPath Folder path (`RELATIVE_PATH` on API 29+, or sanitized directory of `DATA`).
-     *                              Do NOT pass a filename here.
-     * @param bucketDisplayName MediaStore `BUCKET_DISPLAY_NAME` (immediate parent folder name).
-     * @param volumeName MediaStore `VOLUME_NAME` (optional, e.g. `external_primary`).
-     * @param legacyFilePath Optional raw `DATA` column; its filename segment is stripped before classification.
-     * @param externalContentUri Optional SAF/file URI when a video was picked externally without MediaStore columns.
+     * Extracts an explicit `http(s)://...` URL from trustworthy MediaStore descriptive metadata
+     * (never from filenames).
      */
-    fun detect(
+    fun extractUrlFromMetadata(vararg metadataFields: String?): String? {
+        for (field in metadataFields) {
+            if (field.isNullOrBlank()) continue
+            val match = urlRegex.find(field)?.value ?: continue
+            val host = SourceLogoLibrary.extractNormalizedHost(match)
+            if (host != null) return match
+        }
+        return null
+    }
+
+    /**
+     * Resolves complete source attribution while keeping `sourceWebsite` and `downloadedByApp`
+     * strictly separate and matching only verified entries in [SourceLogoLibrary].
+     */
+    fun resolveAttribution(
+        videoUriString: String = "",
         relativeDirectoryPath: String? = null,
         bucketDisplayName: String? = null,
         volumeName: String? = null,
         legacyFilePath: String? = null,
         externalContentUri: String? = null,
         ownerPackageName: String? = null,
-    ): MediaSourceType {
+        recordedSourceUrl: String? = null,
+        recordedDownloadedByApp: MediaSourceType? = null,
+        metadataFields: List<String?> = emptyList(),
+    ): VideoSourceAttribution {
         val rawDir = normalizeDirectoryPath(relativeDirectoryPath)
             .ifEmpty { sanitizeLegacyFilePathToDirectory(legacyFilePath) }
             .ifEmpty { extractDirectoryFromUri(externalContentUri) }
@@ -231,33 +169,127 @@ object MediaSourceDetector {
             ?.takeIf { it.isNotEmpty() && it != "device storage" }
 
         val candidateTokens = buildList {
-            // Check deeper (more specific) directory segments first, then bucket name.
             addAll(dirSegments.asReversed())
             if (bucket != null && bucket !in dirSegments) {
                 add(bucket)
             }
         }
 
-        // 1. Dedicated messaging & social app folders (most specific)
+        // 1. Inspect explicit URL / domain from recorded download history or MediaStore metadata
+        val explicitUrl = recordedSourceUrl?.takeIf { SourceLogoLibrary.extractNormalizedHost(it) != null }
+            ?: extractUrlFromMetadata(*metadataFields.toTypedArray())
+        val explicitDomain = SourceLogoLibrary.extractNormalizedHost(explicitUrl)
+        val urlMatchedEntry = explicitDomain?.let { SourceLogoLibrary.matchByDomain(it) }
+
+        // 2. Inspect directory tokens & MediaStore OWNER_PACKAGE_NAME for app/downloader match
+        var dirMatchedEntry: SourceLogoEntry? = null
         for (token in candidateTokens) {
-            when {
-                token in whatsappTokens || token.startsWith("whatsapp ") -> return MediaSourceType.WHATSAPP
-                token in telegramTokens || token.startsWith("telegram ") -> return MediaSourceType.TELEGRAM
-                token in imoTokens || token.startsWith("imo ") -> return MediaSourceType.IMO
-                token in snapchatTokens || token.startsWith("snapchat ") -> return MediaSourceType.SNAPCHAT
-                token in messengerTokens || token.startsWith("messenger ") -> return MediaSourceType.MESSENGER
-                token in instagramTokens || token.startsWith("instagram ") -> return MediaSourceType.INSTAGRAM
-                token in tiktokTokens || token.startsWith("tiktok ") -> return MediaSourceType.TIKTOK
+            val match = SourceLogoLibrary.matchByDirectoryToken(token)
+            if (match != null) {
+                dirMatchedEntry = match
+                break
+            }
+        }
+        val cleanPkg = ownerPackageName?.trim()?.lowercase(Locale.US)?.takeIf {
+            it.isNotEmpty() && it !in ignoredSystemPackages
+        }
+        val pkgMatchedEntry = cleanPkg?.let { SourceLogoLibrary.matchByPackage(it) }
+
+        val appOrDirEntry = dirMatchedEntry ?: pkgMatchedEntry
+
+        // Separate `sourceWebsite` (platform/website) from `downloadedByApp` (downloader/messaging app)
+        var sourceWebsite: MediaSourceType? = null
+        var downloadedByApp: MediaSourceType? = recordedDownloadedByApp
+
+        if (urlMatchedEntry != null) {
+            if (urlMatchedEntry.category == SourceCategory.WEBSITE_PLATFORM ||
+                urlMatchedEntry.category == SourceCategory.SOCIAL_APP
+            ) {
+                sourceWebsite = urlMatchedEntry.sourceType
             }
         }
 
-        // 2. MediaStore OWNER_PACKAGE_NAME (API 29+ scoped-storage app attribution)
-        val cleanPkg = ownerPackageName?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }
-        if (cleanPkg != null) {
-            ownerPackageMap[cleanPkg]?.let { return it }
+        if (appOrDirEntry != null) {
+            when (appOrDirEntry.category) {
+                SourceCategory.DOWNLOADER_APP -> {
+                    if (downloadedByApp == null) {
+                        downloadedByApp = appOrDirEntry.sourceType
+                    }
+                }
+                SourceCategory.SOCIAL_APP -> {
+                    if (downloadedByApp == null) {
+                        downloadedByApp = appOrDirEntry.sourceType
+                    }
+                    if (sourceWebsite == null && dirMatchedEntry == appOrDirEntry && urlMatchedEntry == null) {
+                        // Social apps like WhatsApp/Telegram act as the received source when no separate website URL exists
+                        sourceWebsite = appOrDirEntry.sourceType
+                    }
+                }
+                SourceCategory.WEBSITE_PLATFORM -> {
+                    if (sourceWebsite == null) {
+                        sourceWebsite = appOrDirEntry.sourceType
+                    }
+                }
+                else -> Unit
+            }
         }
 
-        // 3. Screen recordings (checked before Movies/DCIM because Android places Screenrecordings inside Movies/ or DCIM/)
+        // If we have a verified app or website match, bind its verified logoId from SourceLogoLibrary
+        if (sourceWebsite != null || downloadedByApp != null) {
+            val primaryType = sourceWebsite ?: downloadedByApp ?: MediaSourceType.OTHER
+            val logoEntry = SourceLogoLibrary.findBySourceType(primaryType)
+            val confidence = when {
+                recordedSourceUrl != null || recordedDownloadedByApp != null -> SourceIdentificationConfidence.HIGH_DOWNLOAD_RECORD
+                urlMatchedEntry != null -> SourceIdentificationConfidence.HIGH_METADATA_URL
+                dirMatchedEntry != null -> SourceIdentificationConfidence.HIGH_APP_DIRECTORY
+                else -> SourceIdentificationConfidence.HIGH_MEDIASTORE_PACKAGE
+            }
+            return VideoSourceAttribution(
+                videoUriString = videoUriString,
+                sourceUrl = explicitUrl,
+                sourceDomain = explicitDomain,
+                sourceWebsite = sourceWebsite,
+                downloadedByApp = downloadedByApp,
+                matchedLogoId = logoEntry.logoId,
+                confidence = confidence,
+            )
+        }
+
+        // 3. System / device directory classification
+        val systemSource = classifySystemDirectory(candidateTokens, rawDir, bucket, legacyFilePath)
+        if (systemSource != null) {
+            val logoEntry = SourceLogoLibrary.findBySourceType(systemSource)
+            return VideoSourceAttribution(
+                videoUriString = videoUriString,
+                sourceUrl = explicitUrl,
+                sourceDomain = explicitDomain,
+                sourceWebsite = null,
+                downloadedByApp = null,
+                matchedLogoId = logoEntry.logoId,
+                confidence = SourceIdentificationConfidence.SYSTEM_DIRECTORY,
+            )
+        }
+
+        // 4. Reliable evidence points to an uncatalogued external source -> record key, keep Unknown Source
+        val unverifiedKey = explicitDomain ?: cleanPkg
+        return VideoSourceAttribution(
+            videoUriString = videoUriString,
+            sourceUrl = explicitUrl,
+            sourceDomain = explicitDomain,
+            sourceWebsite = null,
+            downloadedByApp = null,
+            matchedLogoId = SourceLogoLibrary.UNKNOWN_LOGO_ID,
+            confidence = SourceIdentificationConfidence.UNKNOWN,
+            discoveredUnverifiedSourceKey = unverifiedKey,
+        )
+    }
+
+    private fun classifySystemDirectory(
+        candidateTokens: List<String>,
+        rawDir: String,
+        bucket: String?,
+        legacyFilePath: String?,
+    ): MediaSourceType? {
         for (token in candidateTokens) {
             val collapsed = token.replace("_", "").replace("-", "").replace(" ", "")
             if (token in screenRecordingTokens ||
@@ -267,41 +299,60 @@ object MediaSourceDetector {
                 return MediaSourceType.SCREEN_RECORDING
             }
         }
-
-        // 4. DCIM / Camera
         for (token in candidateTokens) {
-            if (token in cameraTokens) {
-                return MediaSourceType.CAMERA
-            }
+            if (token in cameraTokens) return MediaSourceType.CAMERA
         }
-
-        // 5. Download folder
         for (token in candidateTokens) {
-            if (token in downloadTokens) {
-                return MediaSourceType.DOWNLOAD
-            }
+            if (token in downloadTokens) return MediaSourceType.DOWNLOAD
         }
-
-        // 6. Movies folder
         for (token in candidateTokens) {
-            if (token in moviesTokens) {
-                return MediaSourceType.MOVIES
-            }
+            if (token in moviesTokens) return MediaSourceType.MOVIES
         }
-
-        // 7. Explicit Root Internal Storage detection (only when explicitly at root of internal storage)
         val legacyDirLower = legacyFilePath?.trim()?.replace('\\', '/')?.lowercase(Locale.US).orEmpty()
         val isExplicitRootLegacy = legacyDirLower.startsWith("/storage/emulated/0/") &&
             sanitizeLegacyFilePathToDirectory(legacyFilePath).isEmpty()
-
-        if (isExplicitRootLegacy ||
-            (rawDir.isEmpty() && bucket != null && bucket in rootInternalBucketTokens)
-        ) {
+        if (isExplicitRootLegacy || (rawDir.isEmpty() && bucket != null && bucket in rootInternalBucketTokens)) {
             return MediaSourceType.INTERNAL_STORAGE
         }
+        return null
+    }
 
-        // 8. Unrecognized or opaque location -> honest Unknown Source fallback
-        return MediaSourceType.OTHER
+    /**
+     * Convenience classification returning the primary [MediaSourceType].
+     * Preserved for existing callers; delegates to [resolveAttribution].
+     */
+    fun detect(
+        relativeDirectoryPath: String? = null,
+        bucketDisplayName: String? = null,
+        volumeName: String? = null,
+        legacyFilePath: String? = null,
+        externalContentUri: String? = null,
+        ownerPackageName: String? = null,
+        recordedSourceUrl: String? = null,
+        recordedDownloadedByApp: MediaSourceType? = null,
+    ): MediaSourceType {
+        val attribution = resolveAttribution(
+            relativeDirectoryPath = relativeDirectoryPath,
+            bucketDisplayName = bucketDisplayName,
+            volumeName = volumeName,
+            legacyFilePath = legacyFilePath,
+            externalContentUri = externalContentUri,
+            ownerPackageName = ownerPackageName,
+            recordedSourceUrl = recordedSourceUrl,
+            recordedDownloadedByApp = recordedDownloadedByApp,
+        )
+        return primarySourceType(attribution)
+    }
+
+    fun primarySourceType(attribution: VideoSourceAttribution): MediaSourceType {
+        return when {
+            attribution.sourceWebsite != null -> attribution.sourceWebsite
+            attribution.downloadedByApp != null -> attribution.downloadedByApp
+            else -> {
+                val matchedEntry = SourceLogoLibrary.findByLogoId(attribution.matchedLogoId)
+                matchedEntry?.sourceType ?: MediaSourceType.OTHER
+            }
+        }
     }
 
     private fun extractDirectoryFromUri(uriString: String?): String {
@@ -312,7 +363,6 @@ object MediaSourceDetector {
         if (scheme == "file") {
             return sanitizeLegacyFilePathToDirectory(parsed.path)
         }
-        // Only inspect ExternalStorageDocuments SAF paths where folder structure is explicitly encoded after ':'
         if (parsed.authority == "com.android.externalstorage.documents") {
             val docId = parsed.lastPathSegment ?: return ""
             val afterColon = docId.substringAfter(':', "")
