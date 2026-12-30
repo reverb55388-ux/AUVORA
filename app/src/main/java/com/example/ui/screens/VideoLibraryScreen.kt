@@ -88,6 +88,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -183,6 +184,9 @@ fun VideoLibraryScreen(
 
     val activeFolder = state.folders.firstOrNull { it.id == state.selectedFolderId }
     val activePlaylist = state.activePlaylist
+    val isPlaylistTab = state.selectedFilter == VideoLibraryFilter.PLAYLISTS &&
+        activePlaylist == null &&
+        activeFolder == null
     val allVisibleSelected = state.filteredVideos.isNotEmpty() &&
         state.filteredVideos.all { it.uriString in state.selectedVideoUris }
 
@@ -262,41 +266,43 @@ fun VideoLibraryScreen(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box {
-                        IconButton(
-                            onClick = { showSortMenu = true },
-                            modifier = Modifier.testTag("video_sort_button"),
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort videos", tint = cs.onBackground)
-                        }
-                        DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false },
-                            containerColor = cs.surfaceContainerHigh,
-                        ) {
-                            VideoSortOption.entries.forEach { option ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = option.label,
-                                            color = if (option == state.sortOption) cs.primary else cs.onSurface,
-                                            fontWeight = if (option == state.sortOption) FontWeight.Bold else FontWeight.Normal,
-                                        )
-                                    },
-                                    onClick = {
-                                        onSelectSort(option)
-                                        showSortMenu = false
-                                    },
-                                )
+                if (!isPlaylistTab) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            IconButton(
+                                onClick = { showSortMenu = true },
+                                modifier = Modifier.testTag("video_sort_button"),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort videos", tint = cs.onBackground)
+                            }
+                            DropdownMenu(
+                                expanded = showSortMenu,
+                                onDismissRequest = { showSortMenu = false },
+                                containerColor = cs.surfaceContainerHigh,
+                            ) {
+                                VideoSortOption.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = option.label,
+                                                color = if (option == state.sortOption) cs.primary else cs.onSurface,
+                                                fontWeight = if (option == state.sortOption) FontWeight.Bold else FontWeight.Normal,
+                                            )
+                                        },
+                                        onClick = {
+                                            onSelectSort(option)
+                                            showSortMenu = false
+                                        },
+                                    )
+                                }
                             }
                         }
-                    }
-                    IconButton(
-                        onClick = onRefreshClick,
-                        modifier = Modifier.testTag("video_refresh_button"),
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh library", tint = cs.onBackground)
+                        IconButton(
+                            onClick = onRefreshClick,
+                            modifier = Modifier.testTag("video_refresh_button"),
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "Refresh library", tint = cs.onBackground)
+                        }
                     }
                 }
             }
@@ -323,22 +329,52 @@ fun VideoLibraryScreen(
             }
         }
 
-        // Video Category Tabs — Exactly Three (All Videos, Playlists, Folders)
+        // Video Category Tabs — Exactly Three (Video, Folder, Playlist) + Playlist '+' action
         if (activeFolder == null && activePlaylist == null) {
             item {
                 Spacer(modifier = Modifier.height(8.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.testTag("video_category_tabs_row"),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = if (isPlaylistTab) 15.dp else 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    items(VideoLibraryFilter.mainTabs) { filter ->
-                        SonoraFilterPill(
-                            label = filter.label,
-                            selected = state.selectedFilter == filter,
-                            onClick = { onSelectFilter(filter) },
-                            modifier = Modifier.testTag("video_filter_${filter.name.lowercase()}"),
-                        )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("video_category_tabs_row"),
+                    ) {
+                        items(VideoLibraryFilter.mainTabs) { filter ->
+                            SonoraFilterPill(
+                                label = filter.label,
+                                selected = state.selectedFilter == filter,
+                                onClick = { onSelectFilter(filter) },
+                                modifier = Modifier.testTag("video_filter_${filter.name.lowercase()}"),
+                            )
+                        }
+                    }
+                    if (isPlaylistTab) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(onClick = onNewPlaylistClick, role = Role.Button)
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(cs.primary.copy(alpha = 0.22f))
+                                .border(0.85.dp, cs.primary.copy(alpha = 0.7f), CircleShape)
+                                .testTag("new_video_playlist_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Create New Playlist",
+                                tint = cs.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
@@ -481,38 +517,13 @@ fun VideoLibraryScreen(
                     }
                 }
             }
-        } else if (state.selectedFilter == VideoLibraryFilter.PLAYLISTS && activePlaylist == null && activeFolder == null) {
+        } else if (isPlaylistTab) {
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Video Playlists",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    Surface(
-                        onClick = onNewPlaylistClick,
-                        shape = CircleShape,
-                        color = cs.primary.copy(alpha = 0.22f),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .border(0.85.dp, cs.primary.copy(alpha = 0.7f), CircleShape)
-                            .testTag("new_video_playlist_button"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = "Create New Playlist",
-                                tint = cs.primary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = "Video Playlists",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                )
                 Spacer(modifier = Modifier.height(6.dp))
             }
 

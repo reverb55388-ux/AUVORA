@@ -551,6 +551,7 @@ class ExampleRobolectricTest {
         assertTrue(composeRule.onAllNodesWithTag("video_source_filter_row").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("video_sort_button").assertIsDisplayed()
         composeRule.onNodeWithTag("video_refresh_button").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("new_video_playlist_button").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("video_filter_all_videos").assertIsDisplayed()
         composeRule.onNodeWithTag("video_filter_folders").performClick()
         composeRule.waitForIdle()
@@ -559,6 +560,8 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         assertEquals(VideoLibraryFilter.PLAYLISTS, videoVm.uiState.value.selectedFilter)
         assertTrue(composeRule.onAllNodesWithTag("video_filter_recent").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("video_sort_button").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("video_refresh_button").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("new_video_playlist_button").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_video").performClick()
         composeRule.waitForIdle()
@@ -2703,8 +2706,18 @@ class ExampleRobolectricTest {
         }
         composeRule.waitForIdle()
 
+        // Sort/filter & refresh icons are absent on Playlist tab; + button sits on the same row as the tabs on the right
+        assertTrue(composeRule.onAllNodesWithTag("video_sort_button").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("video_refresh_button").fetchSemanticsNodes().isEmpty())
+        val playlistTabBounds = composeRule.onNodeWithTag("video_filter_playlists").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val plusBounds = composeRule.onNodeWithTag("new_video_playlist_button").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val headingBounds = composeRule.onNodeWithText("Video Playlists").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(plusBounds.left >= playlistTabBounds.right)
+        assertTrue(kotlin.math.abs(plusBounds.center.y - playlistTabBounds.center.y) <= 2f)
+        assertTrue(plusBounds.bottom <= headingBounds.top)
+
         // Plus (+) icon opens "Create New Playlist" popup; Cancel closes without creating
-        composeRule.onNodeWithTag("new_video_playlist_button").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("new_video_playlist_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("new_video_playlist_dialog_title").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").assertIsDisplayed()
