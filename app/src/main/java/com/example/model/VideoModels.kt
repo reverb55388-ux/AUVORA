@@ -286,6 +286,18 @@ data class VideoTrackOption(
     val isSupported: Boolean,
 )
 
+@Immutable
+data class VideoSubtitleConfig(
+    val videoUriString: String,
+    val externalSubtitleUriString: String? = null,
+    val externalSubtitleName: String? = null,
+    val enabled: Boolean = true,
+    val timingOffsetMs: Long = 0L,
+    val sizeOption: SubtitleSizeOption? = null,
+    val colorOption: SubtitleColorOption? = null,
+    val positionOption: SubtitlePositionOption? = null,
+)
+
 val SUPPORTED_VIDEO_SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 3.0f, 4.0f)
 val SUPPORTED_SEEK_DURATIONS_SEC = listOf(5, 10, 15, 30)
 

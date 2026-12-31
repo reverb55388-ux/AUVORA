@@ -15,6 +15,7 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.example.MainActivity
+import com.example.data.AudioPreferencesStore
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,7 @@ class AuvoraPlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var defaultPlayer: ExoPlayer? = null
+    private var lastAttachedAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val stopCommand = SessionCommand(ACTION_STOP_PLAYBACK, Bundle.EMPTY)
@@ -69,16 +71,33 @@ class AuvoraPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .build()
-
-        val createdDefault = ExoPlayer.Builder(this)
-            .setAudioAttributes(audioAttributes, true)
-            .setHandleAudioBecomingNoisy(true)
-            .build()
+        val createdDefault = MediaPlaybackFactory.createExoPlayer(
+            context = this,
+            audioUsage = C.USAGE_MEDIA,
+            audioContentType = C.AUDIO_CONTENT_TYPE_MUSIC,
+            handleAudioFocus = true,
+            handleAudioBecomingNoisy = true,
+        )
         defaultPlayer = createdDefault
+
+        createdDefault.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (lastAttachedAudioSessionId != C.AUDIO_SESSION_ID_UNSET && lastAttachedAudioSessionId != audioSessionId) {
+                    AuvoraEqualizerManager.detachSession(lastAttachedAudioSessionId)
+                }
+                lastAttachedAudioSessionId = audioSessionId
+                AuvoraEqualizerManager.attachSession(audioSessionId)
+            }
+        })
+        if (createdDefault.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
+            lastAttachedAudioSessionId = createdDefault.audioSessionId
+            AuvoraEqualizerManager.attachSession(createdDefault.audioSessionId)
+        }
+        serviceScope.launch {
+            AudioPreferencesStore(applicationContext).prefsFlow.collect { prefs ->
+                AuvoraEqualizerManager.applySettings(prefs.equalizerSettings)
+            }
+        }
 
         val initialPlayer: Player = VideoAudioSessionBridge.attachedPlayer.value ?: createdDefault
 
@@ -140,6 +159,10 @@ class AuvoraPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        if (lastAttachedAudioSessionId != C.AUDIO_SESSION_ID_UNSET) {
+            AuvoraEqualizerManager.detachSession(lastAttachedAudioSessionId)
+            lastAttachedAudioSessionId = C.AUDIO_SESSION_ID_UNSET
+        }
         serviceScope.cancel()
         mediaSession?.release()
         mediaSession = null

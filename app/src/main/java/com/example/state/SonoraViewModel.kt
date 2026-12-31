@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -21,6 +22,7 @@ import com.example.data.db.AuvoraDatabase
 import com.example.data.db.AuvoraLibraryRepository
 import com.example.data.db.MediaEntityType
 import com.example.data.db.PlaylistKind
+import com.example.media.AuvoraEqualizerManager
 import com.example.media.AuvoraPlaybackService
 import com.example.model.AccentPalette
 import com.example.model.Album
@@ -29,6 +31,7 @@ import com.example.model.Artist
 import com.example.model.ArtworkFallbackType
 import com.example.model.ArtworkPreset
 import com.example.model.ArtworkRef
+import com.example.model.AudioEqualizerSettings
 import com.example.model.AudioFilterOption
 import com.example.model.AudioPermissionStatus
 import com.example.model.AudioQuality
@@ -130,11 +133,16 @@ data class SonoraUiState(
     val recentSearches: List<String> = emptyList(),
 
     // Audio & Player sheets state
-    val selectedEqPreset: EqPreset = EqPreset.STUDIO_HIFI,
-    val customEqBands: List<Float> = EqPreset.STUDIO_HIFI.bands,
+    val eqEnabled: Boolean = true,
+    val selectedEqPreset: EqPreset = EqPreset.NORMAL,
+    val customEqBands: List<Float> = EqPreset.NORMAL.bands,
+    val bassBoostStrength: Float = EqPreset.NORMAL.defaultBassBoost,
     val selectedOutputDeviceId: String = "dev_phone",
     val sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
     val sleepTimerRemainingMinutes: Int? = null,
+    val sleepTimerRemainingSeconds: Int? = null,
+    val abRepeatStartSec: Int? = null,
+    val abRepeatEndSec: Int? = null,
     val settings: UserSettings = UserSettings(),
 
     // Active modal sheets / dialogs
@@ -148,6 +156,7 @@ data class SonoraUiState(
     val showCastSheet: Boolean = false,
     val showSleepTimerSheet: Boolean = false,
     val statusBannerMessage: String? = null,
+    val playbackErrorMessage: String? = null,
 ) {
     val unreadNotificationCount: Int get() = notifications.count { it.isUnread }
     val selectedOutputDevice: OutputDevice
@@ -193,6 +202,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private var allScannedArtists: List<Artist> = emptyList()
     private var observerJob: Job? = null
     private var playbackJob: Job? = null
+    private var sleepTimerJob: Job? = null
     private var bannerDismissJob: Job? = null
     private var mediaController: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -200,6 +210,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private val pendingLock = Any()
     private var requestedSpeed: Float? = null
     private var requestedSettings: UserSettings? = null
+    private var requestedEqSettings: AudioEqualizerSettings? = null
     private var requestedFirstLaunchPrompted: Boolean? = null
     private val pendingPodcastPositions = mutableMapOf<String, Int>()
     private val pendingFavoriteTracks = mutableMapOf<String, Boolean>()
@@ -234,10 +245,18 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     playedAtLabel = "Just now",
                     groupLabel = "Today",
                 )
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                    state.sleepTimerOption == SleepTimerOption.END_OF_TRACK
+                ) {
+                    viewModelScope.launch { triggerGentleSleepPause() }
+                    return
+                }
                 _uiState.update {
                     it.copy(
                         currentTrack = matched,
                         positionSeconds = 0,
+                        abRepeatStartSec = null,
+                        abRepeatEndSec = null,
                         history = (listOf(newHistoryEntry) + it.history.filterNot { h -> h.trackId == matched.id }).take(25),
                     )
                 }
@@ -249,10 +268,22 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             val current = _uiState.value.currentTrack ?: return
-            if (current.mediaUriString != null && playbackState == Player.STATE_ENDED) {
-                _uiState.update { it.copy(isPlaying = false, positionSeconds = 0) }
-                playbackJob?.cancel()
+            if (current.mediaUriString != null && playbackState == Player.STATE_READY) {
+                if (_uiState.value.playbackErrorMessage != null) {
+                    _uiState.update { it.copy(playbackErrorMessage = null) }
+                }
+            } else if (current.mediaUriString != null && playbackState == Player.STATE_ENDED) {
+                if (_uiState.value.sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
+                    viewModelScope.launch { triggerGentleSleepPause() }
+                } else {
+                    _uiState.update { it.copy(isPlaying = false, positionSeconds = 0) }
+                    playbackJob?.cancel()
+                }
             }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            handleAudioPlaybackError(error)
         }
     }
 
@@ -333,6 +364,19 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                         prefs.firstLaunchPermissionsPrompted
                     }
                 }
+                val resolvedEq: AudioEqualizerSettings = synchronized(pendingLock) {
+                    val reqEq = requestedEqSettings
+                    if (reqEq != null) {
+                        if (prefs.equalizerSettings == reqEq) {
+                            requestedEqSettings = null
+                            prefs.equalizerSettings
+                        } else {
+                            reqEq
+                        }
+                    } else {
+                        prefs.equalizerSettings
+                    }
+                }
                 val resolvedHiddenAudioIds = resolvePendingHiddenAudio(prefs.hiddenAudioIds)
                 val hiddenAudioChanged = resolvedHiddenAudioIds != _uiState.value.hiddenAudioIds
                 _uiState.update {
@@ -342,9 +386,14 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                         podcastPositionsSec = resolvedPositions,
                         audioPlaybackSpeed = resolvedSpeed,
                         settings = resolvedSettings,
+                        eqEnabled = resolvedEq.enabled,
+                        selectedEqPreset = resolvedEq.preset,
+                        customEqBands = resolvedEq.bands,
+                        bassBoostStrength = resolvedEq.bassBoost,
                         hiddenAudioIds = resolvedHiddenAudioIds,
                     )
                 }
+                AuvoraEqualizerManager.applySettings(resolvedEq)
                 if (hiddenAudioChanged) {
                     applyHiddenAudioPartition(resolvedHiddenAudioIds)
                 }
@@ -836,8 +885,11 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 isPlaying = true,
                 isMiniPlayerHidden = false,
                 positionSeconds = 0,
+                abRepeatStartSec = null,
+                abRepeatEndSec = null,
                 activeLiveStationId = null,
                 activePodcastEpisodeId = null,
+                playbackErrorMessage = null,
                 history = (listOf(newHistoryEntry) + state.history.filterNot { it.trackId == track.id }).take(25),
             )
         }
@@ -928,6 +980,8 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 isPlaying = true,
                 isMiniPlayerHidden = false,
                 positionSeconds = resumeSec,
+                abRepeatStartSec = null,
+                abRepeatEndSec = null,
                 activeLiveStationId = null,
                 activePodcastEpisodeId = episode.id,
             )
@@ -942,7 +996,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private fun playViaMediaControllerOrTicker(track: Track, queue: List<Track>, startPositionSec: Int) {
         val controller = mediaController
         if (track.mediaUriString != null && controller != null) {
-            runCatching {
+            val playResult = runCatching {
                 val playableQueue = queue.filter { it.mediaUriString != null }.ifEmpty { listOf(track) }
                 val targetIndex = playableQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
                 val items = playableQueue.map { it.toMediaItem() }
@@ -952,6 +1006,13 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 controller.setPlaybackSpeed(_uiState.value.audioPlaybackSpeed)
                 controller.prepare()
                 controller.play()
+            }
+            playResult.onFailure {
+                val friendly = "Unable to play \"${track.title.ifBlank { track.displayName }}\". This audio format isn't supported or the file is unavailable."
+                _uiState.update { it.copy(isPlaying = false, playbackErrorMessage = friendly) }
+                showBanner(friendly)
+                playbackJob?.cancel()
+                return
             }
         } else {
             runCatching { controller?.pause() }
@@ -1731,18 +1792,58 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun currentEqualizerSettings(): AudioEqualizerSettings = AudioEqualizerSettings(
+        enabled = _uiState.value.eqEnabled,
+        preset = _uiState.value.selectedEqPreset,
+        bands = _uiState.value.customEqBands,
+        bassBoost = _uiState.value.bassBoostStrength,
+    )
+
+    private fun applyAndPersistEq(eq: AudioEqualizerSettings) {
+        synchronized(pendingLock) { requestedEqSettings = eq }
+        _uiState.update {
+            it.copy(
+                eqEnabled = eq.enabled,
+                selectedEqPreset = eq.preset,
+                customEqBands = eq.bands,
+                bassBoostStrength = eq.bassBoost,
+            )
+        }
+        AuvoraEqualizerManager.applySettings(eq)
+        viewModelScope.launch {
+            audioPrefsStore.saveEqualizerSettings(eq)
+        }
+    }
+
+    fun setEqEnabled(enabled: Boolean) {
+        applyAndPersistEq(currentEqualizerSettings().copy(enabled = enabled))
+    }
+
     fun selectEqPreset(preset: EqPreset) {
-        _uiState.update { it.copy(selectedEqPreset = preset, customEqBands = preset.bands) }
+        applyAndPersistEq(
+            AudioEqualizerSettings(
+                enabled = _uiState.value.eqEnabled,
+                preset = preset,
+                bands = preset.bands,
+                bassBoost = preset.defaultBassBoost,
+            ),
+        )
     }
 
     fun updateEqBand(index: Int, value: Float) {
-        _uiState.update { state ->
-            val updated = state.customEqBands.toMutableList()
-            if (index in updated.indices) {
-                updated[index] = value.coerceIn(0f, 1f)
-            }
-            state.copy(customEqBands = updated)
+        val updated = _uiState.value.customEqBands.toMutableList()
+        if (index in updated.indices) {
+            updated[index] = value.coerceIn(0f, 1f)
         }
+        applyAndPersistEq(currentEqualizerSettings().copy(bands = updated))
+    }
+
+    fun updateBassBoost(strength: Float) {
+        applyAndPersistEq(currentEqualizerSettings().copy(bassBoost = strength.coerceIn(0f, 1f)))
+    }
+
+    fun resetEqualizer() {
+        applyAndPersistEq(AudioEqualizerSettings(enabled = true, preset = EqPreset.NORMAL, bands = EqPreset.NORMAL.bands, bassBoost = 0f))
     }
 
     fun selectOutputDevice(deviceId: String) {
@@ -1752,17 +1853,98 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectSleepTimer(option: SleepTimerOption) {
+        sleepTimerJob?.cancel()
+        val minutes = option.minutes
+        val initialSeconds = if (minutes != null && minutes > 0) minutes * 60 else null
         _uiState.update {
             it.copy(
                 sleepTimerOption = option,
-                sleepTimerRemainingMinutes = option.minutes,
+                sleepTimerRemainingMinutes = minutes,
+                sleepTimerRemainingSeconds = initialSeconds,
                 showSleepTimerSheet = false,
             )
+        }
+        if (initialSeconds != null && initialSeconds > 0) {
+            sleepTimerJob = viewModelScope.launch {
+                var remaining = initialSeconds
+                while (remaining > 0) {
+                    delay(1000L)
+                    remaining -= 1
+                    _uiState.update { cur ->
+                        if (cur.sleepTimerOption != option) cur
+                        else cur.copy(
+                            sleepTimerRemainingSeconds = remaining,
+                            sleepTimerRemainingMinutes = ((remaining + 59) / 60).coerceAtLeast(if (remaining > 0) 1 else 0),
+                        )
+                    }
+                }
+                if (_uiState.value.sleepTimerOption == option) {
+                    triggerGentleSleepPause()
+                }
+            }
         }
         showBanner(
             if (option == SleepTimerOption.OFF) "Sleep timer turned off"
             else "Sleep timer set: ${option.label}"
         )
+    }
+
+    suspend fun triggerGentleSleepPause() {
+        sleepTimerJob?.cancel()
+        val controller = mediaController
+        if (controller != null) {
+            val steps = listOf(0.75f, 0.50f, 0.25f, 0.08f, 0.0f)
+            for (v in steps) {
+                runCatching { controller.volume = v }
+                delay(220L)
+            }
+        }
+        pauseIfPlaying()
+        runCatching { controller?.volume = 1.0f }
+        _uiState.update {
+            it.copy(
+                sleepTimerOption = SleepTimerOption.OFF,
+                sleepTimerRemainingMinutes = null,
+                sleepTimerRemainingSeconds = null,
+            )
+        }
+        showBanner("Sleep timer paused playback gently")
+    }
+
+    fun setAbRepeatPointA(explicitSeconds: Int? = null) {
+        val state = _uiState.value
+        val maxDur = state.currentTrack?.durationSeconds?.coerceAtLeast(1) ?: Int.MAX_VALUE
+        val targetA = (explicitSeconds ?: state.positionSeconds).coerceIn(0, maxDur)
+        val clearedB = state.abRepeatEndSec?.takeIf { it > targetA }
+        _uiState.update {
+            it.copy(
+                abRepeatStartSec = targetA,
+                abRepeatEndSec = clearedB,
+            )
+        }
+        showBanner("Point A set at ${formatDuration(targetA)}")
+    }
+
+    fun setAbRepeatPointB(explicitSeconds: Int? = null) {
+        val state = _uiState.value
+        val startA = state.abRepeatStartSec ?: 0
+        val maxDur = state.currentTrack?.durationSeconds?.coerceAtLeast(startA + 1) ?: Int.MAX_VALUE
+        val candidateB = (explicitSeconds ?: state.positionSeconds).coerceIn(startA + 1, maxDur)
+        _uiState.update {
+            it.copy(
+                abRepeatStartSec = startA,
+                abRepeatEndSec = candidateB,
+            )
+        }
+        if (state.positionSeconds >= candidateB) {
+            seekTo(startA)
+        }
+        showBanner("Looping A–B (${formatDuration(startA)} → ${formatDuration(candidateB)})")
+    }
+
+    fun clearAbRepeat() {
+        _uiState.update { it.copy(abRepeatStartSec = null, abRepeatEndSec = null) }
+        showBanner("A–B repeat cleared")
     }
 
     fun updateAudioQuality(quality: AudioQuality) {
@@ -1844,6 +2026,33 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(showSleepTimerSheet = visible) }
     }
 
+    fun handleAudioPlaybackError(error: PlaybackException) {
+        val current = _uiState.value.currentTrack
+        val label = current?.displayName?.takeIf { it.isNotBlank() } ?: current?.title.orEmpty()
+        val message = com.example.media.MediaPlaybackFactory.friendlyPlaybackErrorMessage(
+            error = error,
+            mediaLabel = label,
+            isVideo = false,
+        )
+        playbackJob?.cancel()
+        _uiState.update { it.copy(isPlaying = false, playbackErrorMessage = message) }
+        showBanner(message)
+    }
+
+    fun dismissAudioPlaybackError() {
+        _uiState.update { it.copy(playbackErrorMessage = null) }
+    }
+
+    fun retryAudioPlayback() {
+        val cur = _uiState.value.currentTrack ?: return
+        _uiState.update { it.copy(playbackErrorMessage = null, isPlaying = true) }
+        playViaMediaControllerOrTicker(
+            track = cur,
+            queue = _uiState.value.queue.ifEmpty { listOf(cur) },
+            startPositionSec = _uiState.value.positionSeconds,
+        )
+    }
+
     fun clearBanner() {
         _uiState.update { it.copy(statusBannerMessage = null) }
     }
@@ -1872,16 +2081,26 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
                 tickCounter++
                 val controller = mediaController
+                val abA = state.abRepeatStartSec
+                val abB = state.abRepeatEndSec
                 if (track.mediaUriString != null && controller != null) {
                     val posSec = (controller.currentPosition / 1000L).toInt().coerceIn(0, track.durationSeconds.coerceAtLeast(1))
-                    _uiState.update { it.copy(positionSeconds = posSec) }
-                    if (state.activePodcastEpisodeId != null && tickCounter % 10 == 0) {
-                        saveActivePodcastPositionIfAny(explicitSeconds = posSec)
+                    if (abA != null && abB != null && abB > abA && posSec >= abB) {
+                        seekTo(abA)
+                    } else {
+                        _uiState.update { it.copy(positionSeconds = posSec) }
+                        if (state.activePodcastEpisodeId != null && tickCounter % 10 == 0) {
+                            saveActivePodcastPositionIfAny(explicitSeconds = posSec)
+                        }
                     }
                     continue
                 }
 
                 val nextPos = state.positionSeconds + 1
+                if (abA != null && abB != null && abB > abA && nextPos >= abB) {
+                    seekTo(abA)
+                    continue
+                }
                 if (state.activePodcastEpisodeId != null && tickCounter % 5 == 0) {
                     saveActivePodcastPositionIfAny(explicitSeconds = nextPos)
                 }
@@ -1890,14 +2109,8 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                         saveActivePodcastPositionIfAny(explicitSeconds = 0)
                     }
                     if (state.sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
-                        _uiState.update {
-                            it.copy(
-                                isPlaying = false,
-                                positionSeconds = 0,
-                                sleepTimerOption = SleepTimerOption.OFF,
-                                sleepTimerRemainingMinutes = null,
-                            )
-                        }
+                        triggerGentleSleepPause()
+                        _uiState.update { it.copy(positionSeconds = 0) }
                         break
                     }
                     when (state.repeatMode) {
@@ -1923,6 +2136,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         saveActivePodcastPositionIfAny()
         observerJob?.cancel()
+        sleepTimerJob?.cancel()
         mediaController?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onCleared()

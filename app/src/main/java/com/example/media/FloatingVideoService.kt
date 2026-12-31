@@ -197,15 +197,13 @@ class FloatingVideoService : Service() {
             ),
         )
 
-        val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                true,
-            )
-            .build()
+        val player = MediaPlaybackFactory.createExoPlayer(
+            context = this,
+            audioUsage = C.USAGE_MEDIA,
+            audioContentType = C.AUDIO_CONTENT_TYPE_MOVIE,
+            handleAudioFocus = true,
+            handleAudioBecomingNoisy = true,
+        )
         player.addListener(
             object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -213,6 +211,16 @@ class FloatingVideoService : Service() {
                         if (isPlaying) android.R.drawable.ic_media_pause
                         else android.R.drawable.ic_media_play,
                     )
+                }
+
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    val friendly = MediaPlaybackFactory.friendlyPlaybackErrorMessage(
+                        error = error,
+                        mediaLabel = currentTitle,
+                        isVideo = true,
+                    )
+                    android.widget.Toast.makeText(this@FloatingVideoService, friendly, android.widget.Toast.LENGTH_SHORT).show()
+                    stopSelf()
                 }
             },
         )

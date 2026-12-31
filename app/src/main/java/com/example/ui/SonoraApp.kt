@@ -629,6 +629,13 @@ fun SonoraApp(
                                 requestMediaDeletion(isVideo = true, uriStrings = listOf(video.uriString))
                             },
                             mediaViewStyle = state.settings.mediaViewStyle,
+                            onOpenPrivateFolder = videoViewModel::openPrivateFolderSheet,
+                            onDismissPrivateFolder = videoViewModel::dismissPrivateFolderSheet,
+                            onSetupPrivatePin = videoViewModel::setupPrivatePin,
+                            onUnlockPrivateFolder = videoViewModel::unlockPrivateFolder,
+                            onLockPrivateFolder = videoViewModel::lockPrivateFolder,
+                            onMoveToPrivateFolder = videoViewModel::moveToPrivateFolder,
+                            onRemoveFromPrivateFolder = videoViewModel::removeFromPrivateFolder,
                         )
                     }
 
@@ -1288,6 +1295,12 @@ fun SonoraApp(
                                 onHiFiClick = { viewModel.setHiFiSheetVisible(true) },
                                 onQueueClick = { viewModel.setQueueSheetVisible(true) },
                                 onCycleSpeed = viewModel::cycleAudioPlaybackSpeed,
+                                onRetryPlayback = viewModel::retryAudioPlayback,
+                                onDismissPlaybackError = viewModel::dismissAudioPlaybackError,
+                                onSleepTimerClick = { viewModel.setSleepTimerSheetVisible(true) },
+                                onSetAbA = { viewModel.setAbRepeatPointA() },
+                                onSetAbB = { viewModel.setAbRepeatPointB() },
+                                onClearAbRepeat = viewModel::clearAbRepeat,
                             )
                         }
                     }
@@ -1376,6 +1389,13 @@ fun SonoraApp(
                                 requestMediaDeletion(isVideo = true, uriStrings = listOf(video.uriString))
                             },
                             mediaViewStyle = state.settings.mediaViewStyle,
+                            onOpenPrivateFolder = videoViewModel::openPrivateFolderSheet,
+                            onDismissPrivateFolder = videoViewModel::dismissPrivateFolderSheet,
+                            onSetupPrivatePin = videoViewModel::setupPrivatePin,
+                            onUnlockPrivateFolder = videoViewModel::unlockPrivateFolder,
+                            onLockPrivateFolder = videoViewModel::lockPrivateFolder,
+                            onMoveToPrivateFolder = videoViewModel::moveToPrivateFolder,
+                            onRemoveFromPrivateFolder = videoViewModel::removeFromPrivateFolder,
                         )
                     }
 
@@ -1392,7 +1412,7 @@ fun SonoraApp(
                         val activeVideo = videoState.activeVideo
                         if (activeVideo != null) {
                             val playlistVideos = videoState.activePlaylistUris
-                                .mapNotNull { uri -> videoState.videos.firstOrNull { it.uriString == uri } }
+                                .mapNotNull { uri -> (videoState.videos + videoState.privateVideos).firstOrNull { it.uriString == uri } }
                                 .ifEmpty { listOf(activeVideo) }
                             VideoPlayerScreen(
                                 video = activeVideo,
@@ -1440,6 +1460,19 @@ fun SonoraApp(
                                     navController.navigate(SonoraRoutes.VIDEO_PLAYER_SETTINGS)
                                 },
                                 onUpdatePlayerSettings = videoViewModel::updatePlayerSettings,
+                                subtitleConfig = videoState.subtitleConfigsByVideo[activeVideo.uriString],
+                                onSaveSubtitleConfig = videoViewModel::saveSubtitleConfig,
+                                eqSettings = com.example.model.AudioEqualizerSettings(
+                                    enabled = state.eqEnabled,
+                                    preset = state.selectedEqPreset,
+                                    bands = state.customEqBands,
+                                    bassBoost = state.bassBoostStrength,
+                                ),
+                                onToggleEqEnabled = viewModel::setEqEnabled,
+                                onSelectEqPreset = viewModel::selectEqPreset,
+                                onUpdateEqBand = viewModel::updateEqBand,
+                                onUpdateBassBoost = viewModel::updateBassBoost,
+                                onResetEq = viewModel::resetEqualizer,
                                 hasSeenGestureTutorial = videoState.hasSeenPlayerTutorial,
                                 onMarkGestureTutorialSeen = videoViewModel::markPlayerTutorialSeen,
                             )
@@ -1581,6 +1614,11 @@ fun SonoraApp(
                 onSelectPreset = viewModel::selectEqPreset,
                 onBandChange = viewModel::updateEqBand,
                 onDismiss = { viewModel.setEqualizerSheetVisible(false) },
+                eqEnabled = state.eqEnabled,
+                bassBoost = state.bassBoostStrength,
+                onToggleEnabled = viewModel::setEqEnabled,
+                onBassBoostChange = viewModel::updateBassBoost,
+                onReset = viewModel::resetEqualizer,
             )
         }
 

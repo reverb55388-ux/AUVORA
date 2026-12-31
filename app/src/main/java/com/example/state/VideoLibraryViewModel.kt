@@ -26,6 +26,7 @@ import com.example.model.VideoPermissionStatus
 import com.example.model.VideoPlayerSettings
 import com.example.model.VideoPlaylist
 import com.example.model.VideoSortOption
+import com.example.model.VideoSubtitleConfig
 import com.example.util.MediaPermissions
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +69,14 @@ data class VideoLibraryUiState(
     val selectedVideoOrder: List<String> = emptyList(),
     val discoveredSources: List<DiscoveredSourceRecord> = emptyList(),
     val hasSeenPlayerTutorial: Boolean = false,
+    val subtitleConfigsByVideo: Map<String, VideoSubtitleConfig> = emptyMap(),
+    val privateVideos: List<LocalVideo> = emptyList(),
+    val privateVideoUris: Set<String> = emptySet(),
+    val hasPrivatePin: Boolean = false,
+    val isPrivateFolderUnlocked: Boolean = false,
+    val privatePinError: String? = null,
+    val showPrivateFolderSheet: Boolean = false,
+    val pendingPrivateVideoToMove: LocalVideo? = null,
     val statusMessage: String? = null,
 ) {
     val recentlyAdded: List<LocalVideo>
@@ -195,7 +204,7 @@ data class VideoLibraryUiState(
         }
 
     val activeVideo: LocalVideo?
-        get() = videos.firstOrNull { it.uriString == activeVideoUri }
+        get() = (videos + privateVideos).firstOrNull { it.uriString == activeVideoUri }
 }
 
 class VideoLibraryViewModel(application: Application) : AndroidViewModel(application) {
@@ -231,22 +240,28 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
 
         viewModelScope.launch {
             prefsStore.prefsFlow.collect { prefs ->
-                val hiddenChanged = latestPrefs.hiddenUris != prefs.hiddenUris
+                val hiddenChanged = latestPrefs.hiddenUris != prefs.hiddenUris ||
+                    latestPrefs.privateVideoUris != prefs.privateVideoUris
                 val attributionChanged = latestPrefs.sourceAttributions != prefs.sourceAttributions
                 latestPrefs = prefs
                 _uiState.update { state ->
                     val updatedVideos = if (attributionChanged) state.videos.map(::applyOverrideToVideo) else state.videos
                     val updatedHidden = if (attributionChanged) state.hiddenVideos.map(::applyOverrideToVideo) else state.hiddenVideos
+                    val updatedPrivate = if (attributionChanged) state.privateVideos.map(::applyOverrideToVideo) else state.privateVideos
                     state.copy(
                         hiddenUris = prefs.hiddenUris,
+                        privateVideoUris = prefs.privateVideoUris,
+                        hasPrivatePin = !prefs.privatePinHash.isNullOrBlank(),
                         pinnedUris = prefs.pinnedUris,
                         playbackPositionsMs = prefs.positionsMs,
                         preferredSpeed = prefs.playbackSpeed,
                         playerSettings = prefs.playerSettings,
                         discoveredSources = prefs.discoveredSources,
                         hasSeenPlayerTutorial = prefs.hasSeenPlayerTutorial,
+                        subtitleConfigsByVideo = prefs.subtitleConfigsByVideo,
                         videos = updatedVideos,
                         hiddenVideos = updatedHidden,
+                        privateVideos = updatedPrivate,
                     )
                 }
                 if (hiddenChanged) {
@@ -308,6 +323,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                     state.copy(
                         videos = state.videos.map(::applyOverrideToVideo),
                         hiddenVideos = state.hiddenVideos.map(::applyOverrideToVideo),
+                        privateVideos = state.privateVideos.map(::applyOverrideToVideo),
                     )
                 }
             }
@@ -363,29 +379,39 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         }
         _uiState.update { it.copy(permissionStatus = status, isLoading = true) }
         val scanned = repository.scanVideosWithHidden(
-            hiddenUris = prefs.hiddenUris,
+            hiddenUris = prefs.hiddenUris + prefs.privateVideoUris,
             recordedAttributions = prefs.sourceAttributions,
         )
         if (scanned.discoveredUnregisteredSources.isNotEmpty()) {
             prefsStore.recordDiscoveredSources(scanned.discoveredUnregisteredSources)
         }
-        // Prune hidden URIs that no longer exist in MediaStore ONLY on full GRANTED scan with real scan context.
+        val excludedSet = prefs.privateVideoUris
+        val hiddenOnly = scanned.hiddenVideos.filter { it.uriString !in excludedSet }
+        val privateOnly = scanned.hiddenVideos.filter { it.uriString in excludedSet }
+        // Prune hidden/private URIs that no longer exist in MediaStore ONLY on full GRANTED scan with real scan context.
         if (status == VideoPermissionStatus.GRANTED &&
-            prefs.hiddenUris.isNotEmpty() &&
+            (prefs.hiddenUris.isNotEmpty() || prefs.privateVideoUris.isNotEmpty()) &&
             (scanned.videos.isNotEmpty() || scanned.hiddenVideos.isNotEmpty())
         ) {
             val presentUris = (scanned.videos + scanned.hiddenVideos).mapTo(HashSet()) { it.uriString }
-            val staleUris = prefs.hiddenUris.filter { uri ->
+            val staleHiddenUris = prefs.hiddenUris.filter { uri ->
                 uri !in presentUris && !com.example.util.MediaActionsHelper.uriExists(getApplication(), uri)
             }
-            if (staleUris.isNotEmpty()) {
-                prefsStore.unhideVideos(staleUris)
+            if (staleHiddenUris.isNotEmpty()) {
+                prefsStore.unhideVideos(staleHiddenUris)
+            }
+            val stalePrivateUris = prefs.privateVideoUris.filter { uri ->
+                uri !in presentUris && !com.example.util.MediaActionsHelper.uriExists(getApplication(), uri)
+            }
+            if (stalePrivateUris.isNotEmpty()) {
+                prefsStore.removeVideosFromPrivateFolder(stalePrivateUris)
             }
         }
         _uiState.update {
             it.copy(
                 videos = scanned.videos.map(::applyOverrideToVideo),
-                hiddenVideos = scanned.hiddenVideos.map(::applyOverrideToVideo),
+                hiddenVideos = hiddenOnly.map(::applyOverrideToVideo),
+                privateVideos = privateOnly.map(::applyOverrideToVideo),
                 isLoading = false,
             )
         }
@@ -712,6 +738,21 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun saveSubtitleConfig(config: VideoSubtitleConfig) {
+        if (config.videoUriString.isBlank()) return
+        latestPrefs = latestPrefs.copy(
+            subtitleConfigsByVideo = latestPrefs.subtitleConfigsByVideo + (config.videoUriString to config),
+        )
+        _uiState.update { state ->
+            state.copy(
+                subtitleConfigsByVideo = state.subtitleConfigsByVideo + (config.videoUriString to config),
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.saveSubtitleConfig(config)
+        }
+    }
+
     fun toggleFavorite(uriString: String) {
         val nowFav = uriString !in _uiState.value.favoriteUris
         _uiState.update { state ->
@@ -787,6 +828,166 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
             prefsStore.restoreHiddenVideos()
         }
         showMessage("All hidden videos restored to library")
+    }
+
+    fun openPrivateFolderSheet() {
+        _uiState.update {
+            it.copy(
+                showPrivateFolderSheet = true,
+                privatePinError = null,
+            )
+        }
+    }
+
+    fun dismissPrivateFolderSheet() {
+        _uiState.update {
+            it.copy(
+                showPrivateFolderSheet = false,
+                isPrivateFolderUnlocked = false,
+                privatePinError = null,
+                pendingPrivateVideoToMove = null,
+            )
+        }
+    }
+
+    fun lockPrivateFolder() {
+        _uiState.update {
+            it.copy(
+                isPrivateFolderUnlocked = false,
+                showPrivateFolderSheet = false,
+                privatePinError = null,
+                pendingPrivateVideoToMove = null,
+            )
+        }
+        showMessage("Private Folder locked")
+    }
+
+    fun setupPrivatePin(pin: String, confirmPin: String) {
+        val cleanPin = pin.trim()
+        val cleanConfirm = confirmPin.trim()
+        if (cleanPin.length != 4 || !cleanPin.all { it.isDigit() }) {
+            _uiState.update { it.copy(privatePinError = "PIN must be exactly 4 digits.") }
+            return
+        }
+        if (cleanPin != cleanConfirm) {
+            _uiState.update { it.copy(privatePinError = "PINs do not match. Please try again.") }
+            return
+        }
+        val hashed = VideoPreferencesStore.hashPrivatePin(cleanPin)
+        val pendingVideo = _uiState.value.pendingPrivateVideoToMove
+        latestPrefs = latestPrefs.copy(privatePinHash = hashed)
+        _uiState.update { state ->
+            if (pendingVideo != null) {
+                val updatedPrivateUris = state.privateVideoUris + pendingVideo.uriString
+                latestPrefs = latestPrefs.copy(privateVideoUris = updatedPrivateUris)
+                state.copy(
+                    hasPrivatePin = true,
+                    privatePinError = null,
+                    isPrivateFolderUnlocked = false,
+                    showPrivateFolderSheet = false,
+                    pendingPrivateVideoToMove = null,
+                    privateVideoUris = updatedPrivateUris,
+                    pinnedUris = state.pinnedUris - pendingVideo.uriString,
+                    videos = state.videos.filterNot { it.uriString == pendingVideo.uriString },
+                    privateVideos = listOf(pendingVideo) + state.privateVideos.filterNot { it.uriString == pendingVideo.uriString },
+                )
+            } else {
+                state.copy(
+                    hasPrivatePin = true,
+                    isPrivateFolderUnlocked = true,
+                    privatePinError = null,
+                )
+            }
+        }
+        viewModelScope.launch {
+            prefsStore.setPrivatePin(cleanPin)
+            if (pendingVideo != null) {
+                prefsStore.addVideoToPrivateFolder(pendingVideo.uriString)
+            }
+        }
+        if (pendingVideo != null) {
+            showMessage("Private PIN set & moved \"${pendingVideo.title}\" to Private Folder (original file kept)")
+        } else {
+            showMessage("4-digit Private Folder PIN created")
+        }
+    }
+
+    fun unlockPrivateFolder(pin: String) {
+        val clean = pin.trim()
+        if (clean.length != 4 || !clean.all { it.isDigit() }) {
+            _uiState.update { it.copy(privatePinError = "Enter your 4-digit PIN.") }
+            return
+        }
+        if (VideoPreferencesStore.verifyPrivatePin(clean, latestPrefs.privatePinHash)) {
+            _uiState.update {
+                it.copy(
+                    isPrivateFolderUnlocked = true,
+                    privatePinError = null,
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    isPrivateFolderUnlocked = false,
+                    privatePinError = "Incorrect PIN. Please try again.",
+                )
+            }
+        }
+    }
+
+    fun moveToPrivateFolder(video: LocalVideo) {
+        val state = _uiState.value
+        val pinMissing = !state.hasPrivatePin && latestPrefs.privatePinHash.isNullOrBlank()
+        if (pinMissing) {
+            _uiState.update {
+                it.copy(
+                    videoForOptionsSheet = null,
+                    pendingPrivateVideoToMove = video,
+                    showPrivateFolderSheet = true,
+                    privatePinError = null,
+                )
+            }
+            return
+        }
+        val updatedPrivateUris = state.privateVideoUris + video.uriString
+        latestPrefs = latestPrefs.copy(privateVideoUris = updatedPrivateUris)
+        _uiState.update { cur ->
+            cur.copy(
+                videoForOptionsSheet = null,
+                privateVideoUris = updatedPrivateUris,
+                pinnedUris = cur.pinnedUris - video.uriString,
+                hiddenUris = cur.hiddenUris - video.uriString,
+                videos = cur.videos.filterNot { it.uriString == video.uriString },
+                hiddenVideos = cur.hiddenVideos.filterNot { it.uriString == video.uriString },
+                privateVideos = listOf(video) + cur.privateVideos.filterNot { it.uriString == video.uriString },
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.addVideoToPrivateFolder(video.uriString)
+        }
+        showMessage("Moved \"${video.title}\" to Private Folder (original file kept)")
+    }
+
+    fun removeFromPrivateFolder(uriString: String) {
+        val target = _uiState.value.privateVideos.firstOrNull { it.uriString == uriString }
+        val updatedPrivateUris = _uiState.value.privateVideoUris - uriString
+        latestPrefs = latestPrefs.copy(privateVideoUris = updatedPrivateUris)
+        _uiState.update { cur ->
+            cur.copy(
+                privateVideoUris = updatedPrivateUris,
+                privateVideos = cur.privateVideos.filterNot { it.uriString == uriString },
+                videos = if (target != null && cur.videos.none { it.uriString == uriString }) {
+                    listOf(target) + cur.videos
+                } else cur.videos,
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.removeVideoFromPrivateFolder(uriString)
+        }
+        showMessage(
+            if (target != null) "Restored \"${target.title}\" to Video library"
+            else "Restored video to Video library"
+        )
     }
 
     fun clearVideoHistory() {
@@ -953,11 +1154,17 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
 
     fun removeDeletedVideoUris(deletedUris: Set<String>) {
         if (deletedUris.isEmpty()) return
+        latestPrefs = latestPrefs.copy(
+            hiddenUris = latestPrefs.hiddenUris - deletedUris,
+            privateVideoUris = latestPrefs.privateVideoUris - deletedUris,
+        )
         _uiState.update { state ->
             state.copy(
                 videos = state.videos.filterNot { it.uriString in deletedUris },
                 hiddenVideos = state.hiddenVideos.filterNot { it.uriString in deletedUris },
+                privateVideos = state.privateVideos.filterNot { it.uriString in deletedUris },
                 hiddenUris = state.hiddenUris - deletedUris,
+                privateVideoUris = state.privateVideoUris - deletedUris,
                 pinnedUris = state.pinnedUris - deletedUris,
                 selectedVideoUris = emptySet(),
                 selectedVideoOrder = emptyList(),
@@ -966,6 +1173,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         }
         viewModelScope.launch {
             prefsStore.unhideVideos(deletedUris)
+            prefsStore.removeVideosFromPrivateFolder(deletedUris)
             prefsStore.unpinAll(deletedUris)
         }
     }

@@ -188,7 +188,7 @@ class LocalAudioRepository(private val context: Context) {
                             relPath.contains("audiobook", ignoreCase = true) ||
                             (!isMusic && durationSec >= 900)
 
-                        val formatTag = mime.substringAfter("/", "AUDIO").uppercase(Locale.US)
+                        val formatTag = com.example.media.MediaPlaybackFactory.normalizeAudioFormatLabel(mime, displayName)
                         if (looksLikePodcast) {
                             discoveredPodcasts += PodcastEpisode(
                                 id = "local_ep_$id",

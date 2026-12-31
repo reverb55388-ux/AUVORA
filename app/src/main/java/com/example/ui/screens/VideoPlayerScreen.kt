@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
@@ -81,6 +82,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
@@ -116,6 +118,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -175,13 +178,19 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
 import com.example.R
+import com.example.media.AuvoraEqualizerManager
 import com.example.media.AuvoraPlaybackService
 import com.example.media.FloatingVideoService
 import com.example.media.MediaExportResult
+import com.example.media.MediaPlaybackFactory
+import com.example.media.SubtitleParserHelper
+import com.example.media.TimedSubtitleCue
 import com.example.media.VideoAudioSessionBridge
 import com.example.media.VideoCapabilities
 import com.example.media.VideoMediaProcessor
 import com.example.media.VideoRotationHelper
+import com.example.model.AudioEqualizerSettings
+import com.example.model.EqPreset
 import com.example.model.LocalVideo
 import com.example.model.SUPPORTED_VIDEO_SPEEDS
 import com.example.model.SubtitleColorOption
@@ -193,14 +202,18 @@ import com.example.model.VideoOrientationMode
 import com.example.model.VideoPlayerSettings
 import com.example.model.VideoPlaylist
 import com.example.model.VideoResizeMode
+import com.example.model.VideoSubtitleConfig
 import com.example.model.VideoTrackOption
 import com.example.model.formatVideoDuration
 import kotlin.math.roundToInt
 import com.example.ui.components.AuvoraFallbackArtworkImage
+import com.example.ui.components.EqualizerSheet
 import com.example.ui.components.SonoraFilterPill
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private val NeonViolet = Color(0xFF8B5CF6)
@@ -215,6 +228,15 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+enum class VideoSleepTimerOption(val label: String, val minutes: Int?) {
+    OFF("Off", null),
+    FIFTEEN("15 minutes", 15),
+    THIRTY("30 minutes", 30),
+    FORTY_FIVE("45 minutes", 45),
+    SIXTY("60 minutes", 60),
+    END_OF_VIDEO("End of video", 0),
 }
 
 @OptIn(UnstableApi::class)
@@ -244,6 +266,14 @@ fun VideoPlayerScreen(
     onDeleteVideo: (LocalVideo) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onUpdatePlayerSettings: ((VideoPlayerSettings) -> VideoPlayerSettings) -> Unit = {},
+    subtitleConfig: VideoSubtitleConfig? = null,
+    onSaveSubtitleConfig: (VideoSubtitleConfig) -> Unit = {},
+    eqSettings: AudioEqualizerSettings = AudioEqualizerSettings(),
+    onToggleEqEnabled: (Boolean) -> Unit = {},
+    onSelectEqPreset: (EqPreset) -> Unit = {},
+    onUpdateEqBand: (Int, Float) -> Unit = { _, _ -> },
+    onUpdateBassBoost: (Float) -> Unit = {},
+    onResetEq: () -> Unit = {},
     hasSeenGestureTutorial: Boolean = true,
     onMarkGestureTutorialSeen: () -> Unit = {},
 ) {
@@ -307,6 +337,13 @@ fun VideoPlayerScreen(
     var showAspectSheet by remember { mutableStateOf(false) }
     var showRotationSheet by remember { mutableStateOf(false) }
     var showSubtitleSheet by remember { mutableStateOf(false) }
+    var showEqualizerSheet by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var videoSleepTimer by remember { mutableStateOf(VideoSleepTimerOption.OFF) }
+    var sleepRemainingSeconds by remember { mutableStateOf<Int?>(null) }
+    var abRepeatStartMs by remember(video.uriString) { mutableStateOf<Long?>(null) }
+    var abRepeatEndMs by remember(video.uriString) { mutableStateOf<Long?>(null) }
+    var showAbRepeatBar by remember(video.uriString) { mutableStateOf(false) }
     var isAudioOnlyMode by remember { mutableStateOf(false) }
     var isSavingMp3 by remember { mutableStateOf(false) }
     var mp3Progress by remember { mutableFloatStateOf(0f) }
@@ -317,8 +354,71 @@ fun VideoPlayerScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
 
-    var externalSubtitleUri by remember(video.uriString) { mutableStateOf<Uri?>(null) }
-    var subtitlesEnabled by remember { mutableStateOf(true) }
+    var hasLocalSubtitleEdit by remember(video.uriString) { mutableStateOf(false) }
+    var externalSubtitleUri by remember(video.uriString) {
+        mutableStateOf(subtitleConfig?.externalSubtitleUriString?.let { runCatching { Uri.parse(it) }.getOrNull() })
+    }
+    var externalSubtitleName by remember(video.uriString) {
+        mutableStateOf(subtitleConfig?.externalSubtitleName)
+    }
+    var parsedExternalCues by remember(video.uriString) { mutableStateOf<List<TimedSubtitleCue>>(emptyList()) }
+    var subtitlesEnabled by remember(video.uriString) { mutableStateOf(subtitleConfig?.enabled ?: true) }
+    var subtitleTimingOffsetMs by remember(video.uriString) { mutableLongStateOf(subtitleConfig?.timingOffsetMs ?: 0L) }
+    var subSizeOverride by remember(video.uriString) { mutableStateOf(subtitleConfig?.sizeOption) }
+    var subColorOverride by remember(video.uriString) { mutableStateOf(subtitleConfig?.colorOption) }
+    var subPosOverride by remember(video.uriString) { mutableStateOf(subtitleConfig?.positionOption) }
+
+    LaunchedEffect(video.uriString, subtitleConfig) {
+        if (subtitleConfig != null && !hasLocalSubtitleEdit) {
+            externalSubtitleUri = subtitleConfig.externalSubtitleUriString?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            externalSubtitleName = subtitleConfig.externalSubtitleName
+            subtitlesEnabled = subtitleConfig.enabled
+            subtitleTimingOffsetMs = subtitleConfig.timingOffsetMs
+            subSizeOverride = subtitleConfig.sizeOption
+            subColorOverride = subtitleConfig.colorOption
+            subPosOverride = subtitleConfig.positionOption
+        }
+    }
+
+    fun persistSubtitleConfig(
+        extUri: Uri? = externalSubtitleUri,
+        extName: String? = externalSubtitleName,
+        enabled: Boolean = subtitlesEnabled,
+        timingMs: Long = subtitleTimingOffsetMs,
+        sizeOpt: SubtitleSizeOption? = subSizeOverride,
+        colorOpt: SubtitleColorOption? = subColorOverride,
+        posOpt: SubtitlePositionOption? = subPosOverride,
+    ) {
+        hasLocalSubtitleEdit = true
+        onSaveSubtitleConfig(
+            VideoSubtitleConfig(
+                videoUriString = video.uriString,
+                externalSubtitleUriString = extUri?.toString(),
+                externalSubtitleName = extName,
+                enabled = enabled,
+                timingOffsetMs = timingMs,
+                sizeOption = sizeOpt,
+                colorOption = colorOpt,
+                positionOption = posOpt,
+            ),
+        )
+    }
+
+    LaunchedEffect(video.uriString, externalSubtitleUri) {
+        val extUri = externalSubtitleUri
+        if (extUri == null) {
+            parsedExternalCues = emptyList()
+        } else {
+            val (name, cues) = withContext(Dispatchers.IO) {
+                SubtitleParserHelper.loadAndParseSubtitles(context, extUri)
+            }
+            parsedExternalCues = cues
+            if (!name.isNullOrBlank() && externalSubtitleName != name) {
+                externalSubtitleName = name
+                persistSubtitleConfig(extUri = extUri, extName = name)
+            }
+        }
+    }
 
     val seekMs = (playerSettings.seekDurationSeconds.coerceIn(5, 30) * 1000L)
 
@@ -369,8 +469,17 @@ fun VideoPlayerScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val fallbackName = uri.lastPathSegment?.substringAfterLast('/')
             externalSubtitleUri = uri
+            externalSubtitleName = fallbackName
             subtitlesEnabled = true
+            persistSubtitleConfig(extUri = uri, extName = fallbackName, enabled = true)
         }
     }
 
@@ -380,16 +489,21 @@ fun VideoPlayerScreen(
     }
 
     val exoPlayer = remember {
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .build()
-        ExoPlayer.Builder(context)
-            .setAudioAttributes(audioAttributes, true)
-            .setHandleAudioBecomingNoisy(true)
-            .build().apply {
-                playWhenReady = true
-            }
+        MediaPlaybackFactory.createExoPlayer(
+            context = context,
+            audioUsage = C.USAGE_MEDIA,
+            audioContentType = C.AUDIO_CONTENT_TYPE_MOVIE,
+            handleAudioFocus = true,
+            handleAudioBecomingNoisy = true,
+        ).apply {
+            playWhenReady = true
+        }
+    }
+
+    var videoAudioSessionId by remember(exoPlayer) { mutableIntStateOf(exoPlayer.audioSessionId) }
+
+    LaunchedEffect(videoAudioSessionId, eqSettings) {
+        AuvoraEqualizerManager.attachSession(videoAudioSessionId, eqSettings)
     }
 
     fun extractTrackOptions(tracks: Tracks) {
@@ -418,8 +532,8 @@ fun VideoPlayerScreen(
         subtitleOptions = subs
     }
 
-    // Load media item (preserving metadata for lock-screen & notification controls; switching audio/video mode never reloads)
-    LaunchedEffect(video.uriString, externalSubtitleUri) {
+    // Load media item (preserving metadata for lock-screen & notification controls; switching audio/video or external subs never reloads)
+    LaunchedEffect(video.uriString) {
         playbackErrorMessage = null
         val displayTitle = video.title.ifBlank { video.displayName }
         val mediaBuilder = MediaItem.Builder()
@@ -431,22 +545,8 @@ fun VideoPlayerScreen(
                     .setArtist(video.folderName.ifBlank { "AUVORA" })
                     .build(),
             )
-        externalSubtitleUri?.let { subUri ->
-            val mime = when {
-                subUri.toString().endsWith(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
-                subUri.toString().endsWith(".ass", ignoreCase = true) -> MimeTypes.TEXT_SSA
-                else -> MimeTypes.APPLICATION_SUBRIP
-            }
-            val subConfig = MediaItem.SubtitleConfiguration.Builder(subUri)
-                .setMimeType(mime)
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .build()
-            mediaBuilder.setSubtitleConfigurations(listOf(subConfig))
-        }
 
         val resumeTarget = when {
-            externalSubtitleUri != null ->
-                exoPlayer.currentPosition.coerceAtLeast(0L)
             playerSettings.resumePlaybackEnabled &&
                 savedPositionMs > 1500L &&
                 (video.durationMs <= 0L || savedPositionMs < video.durationMs - 3000L) ->
@@ -454,10 +554,16 @@ fun VideoPlayerScreen(
             else -> 0L
         }
 
-        exoPlayer.setMediaItem(mediaBuilder.build(), resumeTarget)
-        exoPlayer.setPlaybackSpeed(playbackSpeed.coerceIn(0.25f, 4.0f))
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+        runCatching {
+            exoPlayer.setMediaItem(mediaBuilder.build(), resumeTarget)
+            exoPlayer.setPlaybackSpeed(playbackSpeed.coerceIn(0.25f, 4.0f))
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+        }.onFailure { err ->
+            playbackErrorMessage = err.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "Unable to open \"${video.displayName.ifBlank { video.title }}\". This video format isn't supported or the file is damaged."
+            isPlaying = false
+        }
     }
 
     // Player listener & lifecycle cleanup
@@ -481,6 +587,23 @@ fun VideoPlayerScreen(
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     onSavePosition(video.uriString, 0L, totalDurationMs)
+                    if (videoSleepTimer == VideoSleepTimerOption.END_OF_VIDEO) {
+                        scope.launch {
+                            listOf(0.75f, 0.50f, 0.25f, 0.08f, 0.0f).forEach { vol ->
+                                runCatching { exoPlayer.volume = vol }
+                                delay(220L)
+                            }
+                            runCatching {
+                                exoPlayer.pause()
+                                exoPlayer.volume = 1.0f
+                            }
+                            isPlaying = false
+                            videoSleepTimer = VideoSleepTimerOption.OFF
+                            sleepRemainingSeconds = null
+                            hudLabel = "Sleep timer paused video"
+                        }
+                        return
+                    }
                     when (loopMode) {
                         VideoLoopMode.LOOP_ONE -> {
                             exoPlayer.seekTo(0L)
@@ -504,8 +627,11 @@ fun VideoPlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                playbackErrorMessage = error.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Unable to play this video format or file."
+                playbackErrorMessage = MediaPlaybackFactory.friendlyPlaybackErrorMessage(
+                    error = error,
+                    mediaLabel = video.displayName.ifBlank { video.title },
+                    isVideo = true,
+                )
                 isPlaying = false
             }
 
@@ -530,10 +656,19 @@ fun VideoPlayerScreen(
             override fun onTracksChanged(tracks: Tracks) {
                 extractTrackOptions(tracks)
             }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (videoAudioSessionId != C.AUDIO_SESSION_ID_UNSET && videoAudioSessionId != audioSessionId) {
+                    AuvoraEqualizerManager.detachSession(videoAudioSessionId)
+                }
+                videoAudioSessionId = audioSessionId
+                AuvoraEqualizerManager.attachSession(audioSessionId, eqSettings)
+            }
         }
         exoPlayer.addListener(listener)
         onDispose {
             mp3SaveJob?.cancel()
+            AuvoraEqualizerManager.detachSession(videoAudioSessionId)
             VideoAudioSessionBridge.detach(exoPlayer)
             onSavePosition(
                 video.uriString,
@@ -545,27 +680,64 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Poll progress & periodically save playback position
+    // Sleep timer countdown with gentle volume fade-out pause
+    LaunchedEffect(videoSleepTimer) {
+        val mins = videoSleepTimer.minutes
+        if (mins == null || mins <= 0) {
+            sleepRemainingSeconds = null
+            return@LaunchedEffect
+        }
+        var remaining = mins * 60
+        sleepRemainingSeconds = remaining
+        while (remaining > 0) {
+            delay(1000L)
+            remaining -= 1
+            sleepRemainingSeconds = remaining
+        }
+        listOf(0.75f, 0.50f, 0.25f, 0.08f, 0.0f).forEach { vol ->
+            runCatching { exoPlayer.volume = vol }
+            delay(220L)
+        }
+        runCatching {
+            exoPlayer.pause()
+            exoPlayer.volume = 1.0f
+        }
+        isPlaying = false
+        videoSleepTimer = VideoSleepTimerOption.OFF
+        sleepRemainingSeconds = null
+        hudLabel = "Sleep timer paused video"
+    }
+
+    // Poll progress, enforce A-B Repeat loop, & periodically save playback position
     LaunchedEffect(exoPlayer, video.uriString) {
         var tick = 0
         while (true) {
             if (!isScrubbing) {
-                currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 if (exoPlayer.duration > 0L) {
                     totalDurationMs = exoPlayer.duration
                 }
+                val aMs = abRepeatStartMs
+                val bMs = abRepeatEndMs
+                if (aMs != null && bMs != null && bMs > aMs && pos >= bMs) {
+                    exoPlayer.seekTo(aMs)
+                    currentPositionMs = aMs
+                } else {
+                    currentPositionMs = pos
+                }
             }
-            if (tick % 4 == 0 && exoPlayer.isPlaying) {
+            if (tick % 10 == 0 && exoPlayer.isPlaying) {
                 onSavePosition(video.uriString, exoPlayer.currentPosition, totalDurationMs)
             }
             tick++
-            delay(500L)
+            delay(200L)
         }
     }
 
     // Auto-hide overlay controls when playing and no sheet/tutorial/audio-only mode open
     val anySheetOpen = showMoreOptionsSheet || showSpeedSheet || showAspectSheet ||
-        showRotationSheet || showSubtitleSheet || isAudioOnlyMode || showPlaylistSheet ||
+        showRotationSheet || showSubtitleSheet || showEqualizerSheet || showSleepTimerSheet ||
+        isAudioOnlyMode || showPlaylistSheet ||
         showDeleteConfirm || showOverlayPermissionDialog || tutorialStep > 0
     LaunchedEffect(showControls, isPlaying, anySheetOpen) {
         if (showControls && isPlaying && !anySheetOpen) {
@@ -870,6 +1042,19 @@ fun VideoPlayerScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
 
+                val activeSubSize = subSizeOverride ?: playerSettings.subtitleSize
+                val activeSubColor = subColorOverride ?: playerSettings.subtitleColor
+                val activeSubPos = subPosOverride ?: playerSettings.subtitlePosition
+                val activeCues = when {
+                    !subtitlesEnabled -> emptyList()
+                    externalSubtitleUri != null -> SubtitleParserHelper.cuesAtPosition(
+                        cues = parsedExternalCues,
+                        positionMs = currentPositionMs,
+                        timingOffsetMs = subtitleTimingOffsetMs,
+                    )
+                    else -> subtitleCues
+                }
+
                 AndroidView(
                     factory = { ctx ->
                         SubtitleView(ctx).apply {
@@ -882,7 +1067,7 @@ fun VideoPlayerScreen(
                     update = { subView ->
                         subView.setStyle(
                             CaptionStyleCompat(
-                                playerSettings.subtitleColor.argb,
+                                activeSubColor.argb,
                                 AndroidColor.argb(145, 0, 0, 0),
                                 AndroidColor.TRANSPARENT,
                                 CaptionStyleCompat.EDGE_TYPE_OUTLINE,
@@ -890,10 +1075,10 @@ fun VideoPlayerScreen(
                                 null,
                             ),
                         )
-                        subView.setFractionalTextSize(playerSettings.subtitleSize.fractionalSize)
-                        subView.setBottomPaddingFraction(playerSettings.subtitlePosition.bottomPaddingFraction)
+                        subView.setFractionalTextSize(activeSubSize.fractionalSize)
+                        subView.setBottomPaddingFraction(activeSubPos.bottomPaddingFraction)
                         subView.setApplyEmbeddedStyles(false)
-                        subView.setCues(if (subtitlesEnabled) subtitleCues else emptyList())
+                        subView.setCues(activeCues)
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -1301,6 +1486,130 @@ fun VideoPlayerScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (videoSleepTimer != VideoSleepTimerOption.OFF) {
+                        Surface(
+                            onClick = { showSleepTimerSheet = true },
+                            shape = RoundedCornerShape(50),
+                            color = AmoledPanel.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .border(0.75.dp, NeonVioletBright.copy(alpha = 0.65f), RoundedCornerShape(50))
+                                .testTag("video_sleep_timer_badge"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Filled.Nightlight, contentDescription = null, tint = NeonVioletBright, modifier = Modifier.size(15.dp))
+                                val badgeText = if (videoSleepTimer == VideoSleepTimerOption.END_OF_VIDEO) {
+                                    "Sleep: End of video"
+                                } else {
+                                    val secs = sleepRemainingSeconds ?: ((videoSleepTimer.minutes ?: 0) * 60)
+                                    val m = secs / 60
+                                    val s = secs % 60
+                                    "Sleep: ${m}:${s.toString().padStart(2, '0')}"
+                                }
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                                )
+                            }
+                        }
+                    }
+
+                    if (showAbRepeatBar || abRepeatStartMs != null || abRepeatEndMs != null) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = AmoledPanel.copy(alpha = 0.88f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(0.75.dp, NeonViolet.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                                .testTag("video_ab_repeat_bar"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "A–B",
+                                    style = MaterialTheme.typography.labelMedium.copy(color = NeonVioletBright, fontWeight = FontWeight.Bold),
+                                )
+                                Surface(
+                                    onClick = {
+                                        val pos = exoPlayer.currentPosition.coerceAtLeast(currentPositionMs).coerceAtLeast(0L)
+                                        abRepeatStartMs = pos
+                                        if (abRepeatEndMs != null && abRepeatEndMs!! <= pos) {
+                                            abRepeatEndMs = null
+                                        }
+                                        hudLabel = "A set at ${formatVideoDuration(pos)}"
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (abRepeatStartMs != null) NeonViolet.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.12f),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(34.dp)
+                                        .testTag("video_ab_set_a"),
+                                ) {
+                                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = abRepeatStartMs?.let { "A ${formatVideoDuration(it)}" } ?: "Set A",
+                                            style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        val start = abRepeatStartMs ?: 0L
+                                        val current = exoPlayer.currentPosition.coerceAtLeast(currentPositionMs)
+                                        val targetB = current.coerceAtLeast(start + 1000L)
+                                        abRepeatStartMs = start
+                                        abRepeatEndMs = targetB
+                                        if (current >= targetB) {
+                                            exoPlayer.seekTo(start)
+                                            currentPositionMs = start
+                                        }
+                                        hudLabel = "Looping ${formatVideoDuration(start)} → ${formatVideoDuration(targetB)}"
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (abRepeatEndMs != null) NeonViolet.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.12f),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(34.dp)
+                                        .testTag("video_ab_set_b"),
+                                ) {
+                                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = abRepeatEndMs?.let { "B ${formatVideoDuration(it)}" } ?: "Set B",
+                                            style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.weight(1f))
+                                Surface(
+                                    onClick = {
+                                        abRepeatStartMs = null
+                                        abRepeatEndMs = null
+                                        showAbRepeatBar = false
+                                        hudLabel = "A–B repeat cleared"
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.White.copy(alpha = 0.10f),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(34.dp)
+                                        .testTag("video_ab_clear"),
+                                ) {
+                                    Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                        Text("Clear", style = MaterialTheme.typography.labelMedium.copy(color = Color(0xFFE9D5FF)))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     val displayPos = if (isScrubbing) scrubPosMs.toLong() else currentPositionMs
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1691,7 +2000,7 @@ fun VideoPlayerScreen(
                     Box(
                         modifier = Modifier
                             .width(1.dp)
-                            .height(288.dp)
+                            .height(332.dp)
                             .background(NeonViolet.copy(alpha = 0.2f)),
                     )
 
@@ -1705,6 +2014,16 @@ fun VideoPlayerScreen(
                             label = "Background Audio",
                             testTag = "more_opt_audio_track",
                             onClick = { enterBackgroundAudioMode() },
+                        )
+                        MoreOptionItem(
+                            icon = Icons.Filled.GraphicEq,
+                            label = "Equalizer",
+                            subtitle = if (eqSettings.enabled) eqSettings.preset.label else "Off",
+                            testTag = "more_opt_equalizer",
+                            onClick = {
+                                showMoreOptionsSheet = false
+                                showEqualizerSheet = true
+                            },
                         )
                         MoreOptionItem(
                             icon = Icons.Filled.Subtitles,
@@ -1743,6 +2062,28 @@ fun VideoPlayerScreen(
                             onClick = {
                                 showMoreOptionsSheet = false
                                 showRotationSheet = true
+                            },
+                        )
+                        MoreOptionItem(
+                            icon = Icons.Filled.Nightlight,
+                            label = "Sleep Timer",
+                            subtitle = if (videoSleepTimer == VideoSleepTimerOption.OFF) "Off" else videoSleepTimer.label,
+                            testTag = "more_opt_sleep_timer",
+                            onClick = {
+                                showMoreOptionsSheet = false
+                                showSleepTimerSheet = true
+                            },
+                        )
+                        MoreOptionItem(
+                            icon = Icons.Filled.Repeat,
+                            label = "A–B Repeat",
+                            subtitle = if (abRepeatStartMs != null && abRepeatEndMs != null) {
+                                "${formatVideoDuration(abRepeatStartMs!!)} – ${formatVideoDuration(abRepeatEndMs!!)}"
+                            } else "Loop clip",
+                            testTag = "more_opt_ab_repeat",
+                            onClick = {
+                                showMoreOptionsSheet = false
+                                showAbRepeatBar = true
                             },
                         )
                         Row(
@@ -2016,8 +2357,12 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Subtitle / CC Sheet (Tracks + External SRT/VTT/ASS + Size/Color/Position Customization)
+    // Subtitle / CC Sheet (Tracks + External SRT/VTT/ASS/SSA + Timing Offset ±0.5s + Size/Color/Position per video)
     if (showSubtitleSheet) {
+        val activeSubSize = subSizeOverride ?: playerSettings.subtitleSize
+        val activeSubColor = subColorOverride ?: playerSettings.subtitleColor
+        val activeSubPos = subPosOverride ?: playerSettings.subtitlePosition
+
         ModalBottomSheet(
             onDismissRequest = { showSubtitleSheet = false },
             containerColor = AmoledSheet,
@@ -2028,7 +2373,8 @@ fun VideoPlayerScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = 28.dp)
+                    .testTag("video_subtitle_sheet"),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
@@ -2041,26 +2387,69 @@ fun VideoPlayerScreen(
                         onClick = { subtitlePicker.launch(arrayOf("*/*")) },
                         modifier = Modifier.testTag("video_load_external_subtitle_button"),
                     ) {
-                        Text("+ .SRT / .VTT / .ASS", color = NeonVioletBright)
+                        Text("+ .SRT / .VTT / .ASS / .SSA", color = NeonVioletBright)
+                    }
+                }
+
+                externalSubtitleUri?.let { extUri ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = NeonViolet.copy(alpha = 0.2f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(0.75.dp, NeonVioletBright.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                            .testTag("video_external_subtitle_card"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Subtitles, contentDescription = null, tint = NeonVioletBright, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = externalSubtitleName ?: extUri.lastPathSegment ?: "External Subtitle",
+                                    style = MaterialTheme.typography.bodyMedium.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${parsedExternalCues.size} cues loaded",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = Color(0xFFDDD6FE)),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    externalSubtitleUri = null
+                                    externalSubtitleName = null
+                                    parsedExternalCues = emptyList()
+                                    persistSubtitleConfig(extUri = null, extName = null)
+                                },
+                                modifier = Modifier.testTag("video_clear_external_subtitle_button"),
+                            ) {
+                                Icon(Icons.Filled.Close, contentDescription = "Remove external subtitle", tint = Color.White)
+                            }
+                        }
                     }
                 }
 
                 TrackSelectRow(
                     icon = Icons.Filled.Subtitles,
                     label = "Off",
-                    selected = !subtitlesEnabled || subtitleOptions.none { it.isSelected },
+                    selected = !subtitlesEnabled,
                     onClick = {
                         subtitlesEnabled = false
                         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                             .buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                             .build()
+                        persistSubtitleConfig(enabled = false)
                     },
                 )
 
-                if (subtitleOptions.isEmpty()) {
+                if (subtitleOptions.isEmpty() && externalSubtitleUri == null) {
                     Text(
-                        "No embedded subtitles. Load a local .SRT, .VTT, or .ASS file above.",
+                        "No embedded subtitles. Load a local .SRT, .VTT, .ASS, or .SSA file above.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.72f),
                     )
@@ -2069,7 +2458,7 @@ fun VideoPlayerScreen(
                         TrackSelectRow(
                             icon = Icons.Filled.Subtitles,
                             label = opt.label,
-                            selected = subtitlesEnabled && opt.isSelected,
+                            selected = subtitlesEnabled && externalSubtitleUri == null && opt.isSelected,
                             onClick = {
                                 subtitlesEnabled = true
                                 val group = exoPlayer.currentTracks.groups.getOrNull(opt.groupIndex)?.mediaTrackGroup
@@ -2080,8 +2469,73 @@ fun VideoPlayerScreen(
                                         .setOverrideForType(TrackSelectionOverride(group, opt.trackIndex))
                                         .build()
                                 }
+                                persistSubtitleConfig(enabled = true)
                             },
                         )
+                    }
+                }
+
+                HorizontalDivider(color = NeonViolet.copy(alpha = 0.25f))
+                Text("Timing Sync (0.5s)", style = MaterialTheme.typography.labelLarge, color = NeonVioletBright)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("video_sub_timing_section"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            subtitleTimingOffsetMs -= 500L
+                            persistSubtitleConfig(timingMs = subtitleTimingOffsetMs)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("video_sub_timing_minus"),
+                    ) {
+                        Text("-0.5s", fontWeight = FontWeight.Bold)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF1A102D),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .border(0.75.dp, NeonViolet.copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                            Text(
+                                text = SubtitleParserHelper.formatOffsetLabel(subtitleTimingOffsetMs),
+                                style = MaterialTheme.typography.titleSmall.copy(color = Color.White, fontWeight = FontWeight.Bold),
+                                modifier = Modifier.testTag("video_sub_timing_label"),
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            subtitleTimingOffsetMs += 500L
+                            persistSubtitleConfig(timingMs = subtitleTimingOffsetMs)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("video_sub_timing_plus"),
+                    ) {
+                        Text("+0.5s", fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(
+                        onClick = {
+                            subtitleTimingOffsetMs = 0L
+                            persistSubtitleConfig(timingMs = 0L)
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("video_sub_timing_reset"),
+                    ) {
+                        Text("Reset", color = NeonVioletBright)
                     }
                 }
 
@@ -2091,8 +2545,11 @@ fun VideoPlayerScreen(
                     SubtitleSizeOption.entries.forEach { size ->
                         SonoraFilterPill(
                             label = size.label,
-                            selected = playerSettings.subtitleSize == size,
-                            onClick = { onUpdatePlayerSettings { it.copy(subtitleSize = size) } },
+                            selected = activeSubSize == size,
+                            onClick = {
+                                subSizeOverride = size
+                                persistSubtitleConfig(sizeOpt = size)
+                            },
                             modifier = Modifier.testTag("video_sub_size_${size.name}"),
                         )
                     }
@@ -2102,8 +2559,11 @@ fun VideoPlayerScreen(
                     SubtitleColorOption.entries.forEach { color ->
                         SonoraFilterPill(
                             label = color.label,
-                            selected = playerSettings.subtitleColor == color,
-                            onClick = { onUpdatePlayerSettings { it.copy(subtitleColor = color) } },
+                            selected = activeSubColor == color,
+                            onClick = {
+                                subColorOverride = color
+                                persistSubtitleConfig(colorOpt = color)
+                            },
                             modifier = Modifier.testTag("video_sub_color_${color.name}"),
                         )
                     }
@@ -2113,10 +2573,95 @@ fun VideoPlayerScreen(
                     SubtitlePositionOption.entries.forEach { pos ->
                         SonoraFilterPill(
                             label = pos.label,
-                            selected = playerSettings.subtitlePosition == pos,
-                            onClick = { onUpdatePlayerSettings { it.copy(subtitlePosition = pos) } },
+                            selected = activeSubPos == pos,
+                            onClick = {
+                                subPosOverride = pos
+                                persistSubtitleConfig(posOpt = pos)
+                            },
                             modifier = Modifier.testTag("video_sub_pos_${pos.name}"),
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    // Equalizer Sheet (shared 5-band Equalizer + Bass Boost applied to active video audio session)
+    if (showEqualizerSheet) {
+        EqualizerSheet(
+            selectedPreset = eqSettings.preset,
+            bands = eqSettings.bands,
+            onSelectPreset = onSelectEqPreset,
+            onBandChange = onUpdateEqBand,
+            onDismiss = { showEqualizerSheet = false },
+            eqEnabled = eqSettings.enabled,
+            bassBoost = eqSettings.bassBoost,
+            onToggleEnabled = onToggleEqEnabled,
+            onBassBoostChange = onUpdateBassBoost,
+            onReset = onResetEq,
+        )
+    }
+
+    // Video Sleep Timer Sheet (15, 30, 45, 60 minutes, End of video)
+    if (showSleepTimerSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSleepTimerSheet = false },
+            containerColor = AmoledSheet,
+            contentColor = Color.White,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+                    .testTag("video_sleep_timer_sheet"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Nightlight, contentDescription = null, tint = NeonVioletBright)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Sleep Timer",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                }
+                Text(
+                    text = "Gently fades volume out and pauses video playback when time is up.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFC4B5FD),
+                )
+                VideoSleepTimerOption.entries.forEach { option ->
+                    val selected = option == videoSleepTimer
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) NeonViolet.copy(alpha = 0.25f) else AmoledPanel)
+                            .border(
+                                width = 0.75.dp,
+                                color = if (selected) NeonVioletBright else NeonViolet.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            .clickable {
+                                videoSleepTimer = option
+                                showSleepTimerSheet = false
+                                hudLabel = if (option == VideoSleepTimerOption.OFF) {
+                                    "Sleep timer off"
+                                } else {
+                                    "Sleep timer: ${option.label}"
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("video_sleep_option_${option.name}"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(option.label, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                        if (selected) {
+                            Icon(Icons.Filled.Check, contentDescription = null, tint = NeonVioletBright)
+                        }
                     }
                 }
             }

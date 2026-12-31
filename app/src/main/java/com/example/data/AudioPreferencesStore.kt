@@ -13,7 +13,9 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.example.model.AccentPalette
 import com.example.model.AppearanceMode
+import com.example.model.AudioEqualizerSettings
 import com.example.model.AudioQuality
+import com.example.model.EqPreset
 import com.example.model.MediaViewStyle
 import com.example.model.UserSettings
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +38,7 @@ data class PersistedAudioPrefs(
     val firstLaunchPermissionsPrompted: Boolean = false,
     val hiddenAudioIds: Set<String> = emptySet(),
     val userSettings: UserSettings = UserSettings(),
+    val equalizerSettings: AudioEqualizerSettings = AudioEqualizerSettings(),
 )
 
 class AudioPreferencesStore(context: Context) {
@@ -60,6 +63,10 @@ class AudioPreferencesStore(context: Context) {
         val MEDIA_VIEW_STYLE = stringPreferencesKey("setting_media_view_style")
         val ACCENT_PALETTE = stringPreferencesKey("setting_accent_palette")
         val LANGUAGE_TAG = stringPreferencesKey("setting_language_tag")
+        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+        val EQ_PRESET = stringPreferencesKey("eq_preset")
+        val EQ_BANDS = stringPreferencesKey("eq_bands")
+        val EQ_BASS_BOOST = floatPreferencesKey("eq_bass_boost")
     }
 
     val prefsFlow: Flow<PersistedAudioPrefs> = dataStore.data.map { prefs ->
@@ -76,6 +83,17 @@ class AudioPreferencesStore(context: Context) {
             AccentPalette.entries.firstOrNull { it.name == name }
         } ?: AccentPalette.VIOLET
         val langTag = prefs[Keys.LANGUAGE_TAG] ?: "en"
+
+        val eqPreset = prefs[Keys.EQ_PRESET]?.let { name ->
+            EqPreset.entries.firstOrNull { it.name == name }
+        } ?: EqPreset.NORMAL
+        val decodedBands = decodeEqBands(prefs[Keys.EQ_BANDS]) ?: eqPreset.bands
+        val eqSettings = AudioEqualizerSettings(
+            enabled = prefs[Keys.EQ_ENABLED] ?: true,
+            preset = eqPreset,
+            bands = decodedBands,
+            bassBoost = (prefs[Keys.EQ_BASS_BOOST] ?: eqPreset.defaultBassBoost).coerceIn(0f, 1f),
+        )
 
         PersistedAudioPrefs(
             podcastPositionsSec = decodePositions(prefs[Keys.PODCAST_POSITIONS].orEmpty()),
@@ -97,6 +115,7 @@ class AudioPreferencesStore(context: Context) {
                 accentPalette = accent,
                 languageTag = langTag,
             ),
+            equalizerSettings = eqSettings,
         )
     }
 
@@ -158,6 +177,21 @@ class AudioPreferencesStore(context: Context) {
             prefs[Keys.ACCENT_PALETTE] = settings.accentPalette.name
             prefs[Keys.LANGUAGE_TAG] = settings.languageTag
         }
+    }
+
+    suspend fun saveEqualizerSettings(eq: AudioEqualizerSettings) {
+        dataStore.edit { prefs ->
+            prefs[Keys.EQ_ENABLED] = eq.enabled
+            prefs[Keys.EQ_PRESET] = eq.preset.name
+            prefs[Keys.EQ_BANDS] = eq.bands.take(5).joinToString(",")
+            prefs[Keys.EQ_BASS_BOOST] = eq.bassBoost.coerceIn(0f, 1f)
+        }
+    }
+
+    private fun decodeEqBands(raw: String?): List<Float>? {
+        if (raw.isNullOrBlank()) return null
+        val parsed = raw.split(",").mapNotNull { it.trim().toFloatOrNull()?.coerceIn(0f, 1f) }
+        return if (parsed.size == 5) parsed else null
     }
 
     private fun decodePositions(raw: String): Map<String, Int> {

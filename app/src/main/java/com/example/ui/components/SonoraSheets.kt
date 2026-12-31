@@ -546,6 +546,11 @@ fun EqualizerSheet(
     onSelectPreset: (EqPreset) -> Unit,
     onBandChange: (Int, Float) -> Unit,
     onDismiss: () -> Unit,
+    eqEnabled: Boolean = true,
+    bassBoost: Float = selectedPreset.defaultBassBoost,
+    onToggleEnabled: (Boolean) -> Unit = {},
+    onBassBoostChange: (Float) -> Unit = {},
+    onReset: () -> Unit = { onSelectPreset(EqPreset.NORMAL) },
 ) {
     val cs = MaterialTheme.colorScheme
     val labels = listOf("60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz")
@@ -558,15 +563,36 @@ fun EqualizerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 28.dp)
+                .testTag("equalizer_sheet"),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = cs.primary)
                 Spacer(modifier = Modifier.width(10.dp))
-                Text("AUVORA Equalizer", style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+                Text(
+                    "AUVORA Equalizer",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = cs.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = onReset,
+                    modifier = Modifier.testTag("eq_reset_button"),
+                ) {
+                    Text("Reset", color = cs.secondary)
+                }
+                androidx.compose.material3.Switch(
+                    checked = eqEnabled,
+                    onCheckedChange = onToggleEnabled,
+                    modifier = Modifier.testTag("eq_enabled_switch"),
+                )
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -576,11 +602,12 @@ fun EqualizerSheet(
                         label = preset.label,
                         selected = preset == selectedPreset,
                         onClick = { onSelectPreset(preset) },
+                        modifier = Modifier.testTag("eq_preset_${preset.name}"),
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(18.dp))
-            bands.forEachIndexed { idx, value ->
+            Spacer(modifier = Modifier.height(16.dp))
+            bands.take(5).forEachIndexed { idx, value ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -593,21 +620,57 @@ fun EqualizerSheet(
                     )
                     Slider(
                         value = value,
+                        enabled = eqEnabled,
                         onValueChange = { onBandChange(idx, it) },
                         colors = SliderDefaults.colors(
                             thumbColor = cs.primary,
                             activeTrackColor = cs.primary,
                             inactiveTrackColor = cs.outlineVariant,
                         ),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("eq_band_slider_$idx"),
                     )
+                    val db = ((value - 0.5f) * 24f).toInt()
                     Text(
-                        text = "${((value - 0.5f) * 12).toInt()} dB",
+                        text = if (db > 0) "+$db dB" else "$db dB",
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant,
-                        modifier = Modifier.width(44.dp),
+                        modifier = Modifier.width(48.dp),
                     )
                 }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Bass",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = cs.primary,
+                    modifier = Modifier.width(56.dp),
+                )
+                Slider(
+                    value = bassBoost.coerceIn(0f, 1f),
+                    enabled = eqEnabled,
+                    onValueChange = { onBassBoostChange(it) },
+                    colors = SliderDefaults.colors(
+                        thumbColor = cs.secondary,
+                        activeTrackColor = cs.secondary,
+                        inactiveTrackColor = cs.outlineVariant,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("eq_bass_boost_slider"),
+                )
+                Text(
+                    text = "${(bassBoost.coerceIn(0f, 1f) * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall.copy(color = cs.secondary, fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier
+                        .width(48.dp)
+                        .testTag("eq_bass_boost_label"),
+                )
             }
         }
     }

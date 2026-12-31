@@ -3,7 +3,9 @@ package com.example
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -41,8 +44,12 @@ import com.example.media.DualMediaSessionPlayer
 import com.example.media.DualPlaybackCoordinator
 import com.example.media.DualPlaybackService
 import com.example.media.DualSide
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import com.example.media.MediaExportResult
+import com.example.media.MediaPlaybackFactory
 import com.example.media.StereoPcmMixer
+import com.example.media.SubtitleParserHelper
 import com.example.media.VideoAudioSessionBridge
 import com.example.media.VideoCropAspect
 import com.example.media.VideoEditSpec
@@ -66,8 +73,10 @@ import com.example.model.Artist
 import com.example.model.ArtworkFallbackType
 import com.example.model.ArtworkPreset
 import com.example.model.ArtworkRef
+import com.example.model.AudioEqualizerSettings
 import com.example.model.AudioFilterOption
 import com.example.model.AudioSortOption
+import com.example.model.EqPreset
 import com.example.model.HiddenArtist
 import com.example.model.HiddenAudioCategory
 import com.example.model.MediaViewStyle
@@ -110,6 +119,7 @@ import com.example.model.VideoAudioQuality
 import com.example.model.VideoOrientationMode
 import com.example.model.VideoPlayerSettings
 import com.example.model.VideoResizeMode
+import com.example.model.VideoSubtitleConfig
 import com.example.ui.screens.VideoLibraryScreen
 import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.screens.VideoPlayerSettingsScreen
@@ -3189,6 +3199,630 @@ class ExampleRobolectricTest {
             "This video does not contain an audio track.",
             (noTrackRes as MediaExportResult.Error).message,
         )
+    }
+
+    @Test
+    fun `all video and audio container formats and codecs resolve extractors and show friendly playback error messages`() {
+        val requiredFormats = listOf(
+            "mkv", "mp4", "avi", "mov", "webm", "ts", "flv", "3gp",
+            "mp3", "aac", "flac", "ogg", "wav",
+        )
+        requiredFormats.forEach { ext ->
+            assertTrue(
+                "Expected DefaultExtractorsFactory to resolve extractor for .$ext",
+                MediaPlaybackFactory.canResolveExtractorsForExtension(ext),
+            )
+        }
+        assertTrue(MediaPlaybackFactory.SUPPORTED_VIDEO_CODEC_MIMES.contains(MimeTypes.VIDEO_H265))
+        assertTrue(MediaPlaybackFactory.SUPPORTED_VIDEO_CODEC_MIMES.contains(MimeTypes.VIDEO_AV1))
+        assertTrue(MediaPlaybackFactory.SUPPORTED_VIDEO_CODEC_MIMES.contains(MimeTypes.VIDEO_VP9))
+
+        assertEquals("FLAC", MediaPlaybackFactory.normalizeAudioFormatLabel("audio/flac", "song.flac"))
+        assertEquals("OGG", MediaPlaybackFactory.normalizeAudioFormatLabel("application/ogg", "song.ogg"))
+        assertEquals("WAV", MediaPlaybackFactory.normalizeAudioFormatLabel("audio/x-wav", "song.wav"))
+        assertEquals("AAC", MediaPlaybackFactory.normalizeAudioFormatLabel("audio/mp4", "song.aac"))
+        assertEquals("MP3", MediaPlaybackFactory.normalizeAudioFormatLabel("audio/mpeg", "song.mp3"))
+
+        val hevcErr = PlaybackException(
+            "Decoder init failed: c2.qti.hevc.decoder",
+            IllegalStateException("HEVC codec unsupported"),
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        )
+        val friendlyVideoErr = MediaPlaybackFactory.friendlyPlaybackErrorMessage(hevcErr, "movie.mkv", isVideo = true)
+        assertTrue(friendlyVideoErr.contains("movie.mkv"))
+        assertTrue(friendlyVideoErr.contains("HEVC"))
+        assertFalse(friendlyVideoErr.contains("c2.qti"))
+
+        val unsupportedAudioErr = PlaybackException(
+            "Parsing failed",
+            null,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+        )
+        val friendlyAudioErr = MediaPlaybackFactory.friendlyPlaybackErrorMessage(unsupportedAudioErr, "broken.flac", isVideo = false)
+        assertTrue(friendlyAudioErr.contains("broken.flac"))
+        assertTrue(friendlyAudioErr.contains("supported"))
+
+        // Verify PlayerScreen renders friendly error card when audio playback errors
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = SonoraViewModel(app)
+        val track = unitTestTrack(id = "err_tr_1", title = "Damaged Track")
+        val expectedTrackErr = MediaPlaybackFactory.friendlyPlaybackErrorMessage(unsupportedAudioErr, "Damaged Track", isVideo = false)
+        vm.playTrack(track)
+        vm.handleAudioPlaybackError(unsupportedAudioErr)
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals(expectedTrackErr, vm.uiState.value.playbackErrorMessage)
+
+        composeRule.setContent {
+            AuvoraTheme {
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                com.example.ui.screens.PlayerScreen(
+                    state = state,
+                    onCollapse = {},
+                    onCastClick = {},
+                    onMoreClick = {},
+                    onArtistClick = {},
+                    onToggleFavorite = {},
+                    onSeek = {},
+                    onToggleShuffle = {},
+                    onPrevious = {},
+                    onTogglePlayPause = {},
+                    onNext = {},
+                    onCycleRepeat = {},
+                    onEqualizerClick = {},
+                    onHiFiClick = {},
+                    onQueueClick = {},
+                    onDismissPlaybackError = vm::dismissAudioPlaybackError,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("audio_playback_error_card").assertIsDisplayed()
+        composeRule.onNodeWithText("Cannot Play Audio").assertIsDisplayed()
+        composeRule.onNodeWithText(expectedTrackErr).assertIsDisplayed()
+    }
+
+    @Test
+    fun `subtitles parse srt vtt ass ssa shift timing by 0_5s and persist per video`() = kotlinx.coroutines.test.runTest {
+        // 1. Parse SRT
+        val srtRaw = """
+            1
+            00:00:01,000 --> 00:00:03,000
+            <i>Hello SRT</i>
+        """.trimIndent()
+        val srtCues = SubtitleParserHelper.parseSubtitles(srtRaw, "movie.srt")
+        assertEquals(1, srtCues.size)
+        assertEquals("Hello SRT", srtCues.first().text)
+        assertEquals(1000L, srtCues.first().startMs)
+        assertEquals(3000L, srtCues.first().endMs)
+
+        // 2. Parse VTT
+        val vttRaw = """
+            WEBVTT
+
+            00:05.000 --> 00:08.500 align:center
+            WebVTT line
+        """.trimIndent()
+        val vttCues = SubtitleParserHelper.parseSubtitles(vttRaw, "movie.vtt")
+        assertEquals(1, vttCues.size)
+        assertEquals("WebVTT line", vttCues.first().text)
+        assertEquals(5000L, vttCues.first().startMs)
+        assertEquals(8500L, vttCues.first().endMs)
+
+        // 3. Parse ASS / SSA with non-standard Format column order & tags
+        val assRaw = """
+            [Script Info]
+            Title: Test ASS
+
+            [Events]
+            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+            Dialogue: 0,0:00:10.00,0:00:12.50,Default,,0,0,0,,{\b1}Line1\NLine2
+        """.trimIndent()
+        val assCues = SubtitleParserHelper.parseSubtitles(assRaw, "episode.ass")
+        assertEquals(1, assCues.size)
+        assertEquals("Line1\nLine2", assCues.first().text)
+        assertEquals(10000L, assCues.first().startMs)
+        assertEquals(12500L, assCues.first().endMs)
+
+        // 4. Timing shift +0.5s delays cues; -0.5s advances cues
+        assertEquals(1, SubtitleParserHelper.cuesAtPosition(srtCues, positionMs = 1000L, timingOffsetMs = 0L).size)
+        assertEquals(0, SubtitleParserHelper.cuesAtPosition(srtCues, positionMs = 1000L, timingOffsetMs = 500L).size)
+        assertEquals(1, SubtitleParserHelper.cuesAtPosition(srtCues, positionMs = 1500L, timingOffsetMs = 500L).size)
+        assertEquals(1, SubtitleParserHelper.cuesAtPosition(srtCues, positionMs = 500L, timingOffsetMs = -500L).size)
+        assertEquals("+0.5s", SubtitleParserHelper.formatOffsetLabel(500L))
+        assertEquals("-0.5s", SubtitleParserHelper.formatOffsetLabel(-500L))
+
+        // 5. Load real .ssa file via ContentResolver / file URI
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val ssaFile = java.io.File(app.cacheDir, "sample_sub.ssa")
+        ssaFile.writeText(assRaw)
+        val (loadedName, loadedCues) = SubtitleParserHelper.loadAndParseSubtitles(app, Uri.fromFile(ssaFile))
+        assertEquals("sample_sub.ssa", loadedName)
+        assertEquals(1, loadedCues.size)
+        ssaFile.delete()
+
+        // 6. Per-video subtitle config persistence in DataStore (two independent videos)
+        val store = VideoPreferencesStore(app)
+        val videoA = unitTestVideo(id = 7101L, title = "Alpha Movie")
+        val videoB = unitTestVideo(id = 7102L, title = "Beta Clip")
+        val configA = VideoSubtitleConfig(
+            videoUriString = videoA.uriString,
+            externalSubtitleUriString = "content://subs/alpha.ass",
+            externalSubtitleName = "alpha.ass",
+            enabled = true,
+            timingOffsetMs = 500L,
+            sizeOption = SubtitleSizeOption.LARGE,
+            colorOption = SubtitleColorOption.YELLOW,
+            positionOption = SubtitlePositionOption.BOTTOM,
+        )
+        val configB = VideoSubtitleConfig(
+            videoUriString = videoB.uriString,
+            externalSubtitleUriString = "content://subs/beta.vtt",
+            externalSubtitleName = "beta.vtt",
+            enabled = true,
+            timingOffsetMs = -500L,
+            sizeOption = SubtitleSizeOption.SMALL,
+            colorOption = SubtitleColorOption.CYAN,
+            positionOption = SubtitlePositionOption.TOP,
+        )
+        store.saveSubtitleConfig(configA)
+        store.saveSubtitleConfig(configB)
+        val savedMap = store.prefsFlow.first().subtitleConfigsByVideo
+        assertEquals(configA, savedMap[videoA.uriString])
+        assertEquals(configB, savedMap[videoB.uriString])
+
+        // 7. VideoPlayerScreen UI subtitle sheet adjusts size, color & ±0.5s timing and saves per video
+        var latestSaved: VideoSubtitleConfig? = null
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoPlayerScreen(
+                    video = videoA,
+                    playlist = listOf(videoA),
+                    savedPositionMs = 0L,
+                    initialSpeed = 1.0f,
+                    isFavorite = false,
+                    subtitleConfig = configA,
+                    onSaveSubtitleConfig = { latestSaved = it },
+                    onBackClick = {},
+                    onSelectVideo = {},
+                    onToggleFavorite = {},
+                    onSavePosition = { _, _, _ -> },
+                    onSaveSpeed = {},
+                    onPauseMusicPlayback = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_subtitle_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_external_subtitle_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_sub_timing_label").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_sub_timing_label").assert(hasText("+0.5s"))
+
+        composeRule.onNodeWithTag("video_sub_timing_plus").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1000L, latestSaved?.timingOffsetMs)
+        composeRule.onNodeWithTag("video_sub_timing_label").assert(hasText("+1.0s"))
+
+        composeRule.onNodeWithTag("video_sub_timing_minus").performClick()
+        composeRule.waitForIdle()
+        assertEquals(500L, latestSaved?.timingOffsetMs)
+        composeRule.onNodeWithTag("video_sub_timing_label").assert(hasText("+0.5s"))
+
+        composeRule.onNodeWithTag("video_sub_size_EXTRA_LARGE").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(SubtitleSizeOption.EXTRA_LARGE, latestSaved?.sizeOption)
+
+        composeRule.onNodeWithTag("video_sub_color_GREEN").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(SubtitleColorOption.GREEN, latestSaved?.colorOption)
+    }
+
+    @Test
+    fun `equalizer provides 5 bands bass boost 5 presets persists and works in video and audio`() = kotlinx.coroutines.test.runTest {
+        // 1. All 5 required presets exist with 5 bands each
+        assertEquals(
+            listOf("Normal", "Bass", "Vocal", "Movie", "Music"),
+            EqPreset.entries.map { it.label },
+        )
+        EqPreset.entries.forEach { preset ->
+            assertEquals(5, preset.bands.size)
+        }
+
+        val app = ApplicationProvider.getApplicationContext<Application>()
+
+        // 2. DataStore persistence of Equalizer + Bass Boost settings
+        val store = com.example.data.AudioPreferencesStore(app)
+        val savedCustom = AudioEqualizerSettings(
+            enabled = true,
+            preset = EqPreset.BASS,
+            bands = listOf(0.92f, 0.78f, 0.45f, 0.55f, 0.62f),
+            bassBoost = 0.85f,
+        )
+        store.saveEqualizerSettings(savedCustom)
+        val restored = com.example.data.AudioPreferencesStore(app).prefsFlow.first().equalizerSettings
+        assertTrue(restored.enabled)
+        assertEquals(EqPreset.BASS, restored.preset)
+        assertEquals(savedCustom.bands.size, restored.bands.size)
+        savedCustom.bands.forEachIndexed { idx, expectedVal ->
+            assertEquals(expectedVal, restored.bands[idx], 0.001f)
+        }
+        assertEquals(0.85f, restored.bassBoost, 0.001f)
+
+        // 3. SonoraViewModel EQ actions update UI state, manager, and persist across restarts
+        val vm = SonoraViewModel(app)
+        vm.selectEqPreset(EqPreset.VOCAL)
+        assertEquals(EqPreset.VOCAL, vm.uiState.value.selectedEqPreset)
+        assertEquals(EqPreset.VOCAL.defaultBassBoost, vm.uiState.value.bassBoostStrength, 0.001f)
+        assertEquals(EqPreset.VOCAL, com.example.media.AuvoraEqualizerManager.getCurrentSettings().preset)
+
+        vm.updateEqBand(0, 0.80f)
+        vm.updateBassBoost(0.64f)
+        assertEquals(0.80f, vm.uiState.value.customEqBands[0], 0.001f)
+        assertEquals(0.64f, vm.uiState.value.bassBoostStrength, 0.001f)
+
+        vm.setEqEnabled(false)
+        assertFalse(vm.uiState.value.eqEnabled)
+        assertFalse(com.example.media.AuvoraEqualizerManager.getCurrentSettings().enabled)
+
+        // Shared AudioEffect manager safely handles session attach/apply/detach for audio & video sessions
+        com.example.media.AuvoraEqualizerManager.attachSession(101, savedCustom)
+        com.example.media.AuvoraEqualizerManager.applySettings(savedCustom.copy(preset = EqPreset.MOVIE))
+        com.example.media.AuvoraEqualizerManager.detachSession(101)
+
+        // 4. VideoPlayerScreen opens EqualizerSheet from More Options and shows all 5 bands, presets, and Bass boost
+        val video = unitTestVideo(id = 7201L, title = "EQ Concert")
+        var selectedVideoPreset: EqPreset? = null
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoPlayerScreen(
+                    video = video,
+                    playlist = listOf(video),
+                    savedPositionMs = 0L,
+                    initialSpeed = 1.0f,
+                    isFavorite = false,
+                    eqSettings = AudioEqualizerSettings(
+                        enabled = true,
+                        preset = EqPreset.MUSIC,
+                        bands = EqPreset.MUSIC.bands,
+                        bassBoost = 0.40f,
+                    ),
+                    onSelectEqPreset = { selectedVideoPreset = it },
+                    onBackClick = {},
+                    onSelectVideo = {},
+                    onToggleFavorite = {},
+                    onSavePosition = { _, _, _ -> },
+                    onSaveSpeed = {},
+                    onPauseMusicPlayback = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_more_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("more_opt_equalizer").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("equalizer_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("eq_enabled_switch").assertIsDisplayed()
+        EqPreset.entries.forEach { preset ->
+            composeRule.onNodeWithTag("eq_preset_${preset.name}").assertExists()
+        }
+        (0..4).forEach { bandIdx ->
+            composeRule.onNodeWithTag("eq_band_slider_$bandIdx").assertExists()
+        }
+        composeRule.onNodeWithTag("eq_bass_boost_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("eq_bass_boost_label").assert(hasText("40%"))
+
+        composeRule.onNodeWithTag("eq_preset_MOVIE").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(EqPreset.MOVIE, selectedVideoPreset)
+    }
+
+    @Test
+    fun `private folder protects videos with 4 digit pin hides from library shows wrong pin error and never deletes without asking`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_VIDEO)
+        MediaPermissions.refresh(app)
+
+        // Create a real temp file representing an original video on disk so we prove move NEVER deletes it
+        val tempFile = java.io.File(app.cacheDir, "private_keep_original.mp4").apply {
+            writeBytes(byteArrayOf(0, 1, 2, 3, 4))
+        }
+        assertTrue(tempFile.exists())
+
+        val normalVideo = unitTestVideo(id = 8101L, title = "Public Vlog", folderId = "f_pub", folderName = "Camera")
+        val secretVideo = unitTestVideo(id = 8102L, title = "Private Memo", folderId = "f_sec", folderName = "SecretSource")
+            .copy(uriString = Uri.fromFile(tempFile).toString())
+        val secondSecret = unitTestVideo(id = 8103L, title = "Private Vault Clip", folderId = "f_sec2", folderName = "VaultSrc")
+
+        // 1. PIN hashing & DataStore persistence
+        val prefsStore = com.example.data.VideoPreferencesStore(app)
+        assertFalse(com.example.data.VideoPreferencesStore.verifyPrivatePin("4321", null))
+
+        // 2. ViewModel flow: move before PIN -> prompts PIN setup -> mismatched PIN error -> valid PIN moves video
+        val vm = VideoLibraryViewModel(app)
+        vm.moveToPrivateFolder(secretVideo)
+        assertTrue(vm.uiState.value.showPrivateFolderSheet)
+        assertEquals(secretVideo.uriString, vm.uiState.value.pendingPrivateVideoToMove?.uriString)
+
+        // Mismatched confirm PIN gives clear message & keeps PIN unset
+        vm.setupPrivatePin("4321", "1111")
+        assertFalse(vm.uiState.value.hasPrivatePin)
+        assertEquals("PINs do not match. Please try again.", vm.uiState.value.privatePinError)
+
+        // Valid 4-digit PIN completes setup & moves video without deleting original file
+        vm.setupPrivatePin("4321", "4321")
+        assertTrue(vm.uiState.value.hasPrivatePin)
+        assertTrue(secretVideo.uriString in vm.uiState.value.privateVideoUris)
+        assertFalse(vm.uiState.value.videos.any { it.uriString == secretVideo.uriString })
+        assertTrue(tempFile.exists())
+
+        // Moving a second video once PIN exists moves directly & leaves normal folders empty of it
+        vm.moveToPrivateFolder(secondSecret)
+        assertTrue(secondSecret.uriString in vm.uiState.value.privateVideoUris)
+        assertTrue(vm.uiState.value.privateVideos.any { it.uriString == secondSecret.uriString })
+        assertFalse(vm.uiState.value.folders.any { it.id == secondSecret.folderId })
+
+        // Wrong PIN shows clear error message & keeps folder locked
+        vm.openPrivateFolderSheet()
+        vm.unlockPrivateFolder("0000")
+        assertFalse(vm.uiState.value.isPrivateFolderUnlocked)
+        assertEquals("Incorrect PIN. Please try again.", vm.uiState.value.privatePinError)
+
+        // Correct PIN unlocks Private Folder & exposes videos
+        vm.unlockPrivateFolder("4321")
+        assertTrue(vm.uiState.value.isPrivateFolderUnlocked)
+        assertNull(vm.uiState.value.privatePinError)
+
+        // Restoring moves video back to normal library cleanly without deleting file
+        vm.removeFromPrivateFolder(secretVideo.uriString)
+        assertFalse(secretVideo.uriString in vm.uiState.value.privateVideoUris)
+        assertTrue(vm.uiState.value.videos.any { it.uriString == secretVideo.uriString })
+        assertTrue(tempFile.exists())
+
+        // Re-lock before UI test
+        vm.lockPrivateFolder()
+        assertFalse(vm.uiState.value.isPrivateFolderUnlocked)
+
+        // Wait for ViewModel's async DataStore writes to settle, then verify persistence across a fresh store read
+        kotlinx.coroutines.runBlocking {
+            var persisted: com.example.data.PersistedVideoPrefs? = null
+            repeat(60) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                val snap = com.example.data.VideoPreferencesStore(app).prefsFlow.first()
+                if (snap.privatePinHash != null &&
+                    secondSecret.uriString in snap.privateVideoUris &&
+                    secretVideo.uriString !in snap.privateVideoUris
+                ) {
+                    persisted = snap
+                    return@repeat
+                }
+                kotlinx.coroutines.delay(50)
+            }
+            val snap = checkNotNull(persisted) { "Persisted Private Folder prefs did not save in time" }
+            assertTrue(com.example.data.VideoPreferencesStore.verifyPrivatePin("4321", snap.privatePinHash))
+            assertTrue(secondSecret.uriString in snap.privateVideoUris)
+        }
+
+        // 3. UI flow in VideoLibraryScreen (Folder tab -> Private Folder -> wrong PIN error -> unlock -> delete asks confirmation)
+        vm.selectFilter(VideoLibraryFilter.FOLDERS)
+        var deleteCalled = false
+        val allFixtures = listOf(normalVideo, secretVideo, secondSecret)
+        composeRule.setContent {
+            AuvoraTheme {
+                val raw by vm.uiState.collectAsStateWithLifecycle()
+                val displayState = remember(raw) {
+                    val visibleNormals = (allFixtures + raw.videos)
+                        .distinctBy { it.uriString }
+                        .filterNot { it.uriString in raw.privateVideoUris }
+                    val visiblePrivates = (allFixtures + raw.privateVideos)
+                        .distinctBy { it.uriString }
+                        .filter { it.uriString in raw.privateVideoUris }
+                    raw.copy(
+                        permissionStatus = VideoPermissionStatus.GRANTED,
+                        videos = visibleNormals,
+                        privateVideos = visiblePrivates,
+                    )
+                }
+                VideoLibraryScreen(
+                    state = displayState,
+                    ambientGlowEnabled = false,
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onRefreshClick = {},
+                    onSelectFilter = vm::selectFilter,
+                    onSelectFolder = vm::selectFolder,
+                    onSelectSort = vm::selectSortOption,
+                    onSearchQueryChange = vm::updateSearchQuery,
+                    onPlayVideo = { _, _ -> },
+                    onToggleFavorite = {},
+                    onOpenOptions = {},
+                    onDismissOptions = {},
+                    onOpenInfoDialog = {},
+                    onDismissInfoDialog = {},
+                    onOpenOriginalLocation = {},
+                    onRemoveFromLibraryOnly = {},
+                    onRestoreHidden = {},
+                    onClearHistory = {},
+                    loadThumbnail = { null },
+                    onDeleteVideo = { deleteCalled = true },
+                    onOpenPrivateFolder = vm::openPrivateFolderSheet,
+                    onDismissPrivateFolder = vm::dismissPrivateFolderSheet,
+                    onSetupPrivatePin = vm::setupPrivatePin,
+                    onUnlockPrivateFolder = vm::unlockPrivateFolder,
+                    onLockPrivateFolder = vm::lockPrivateFolder,
+                    onMoveToPrivateFolder = vm::moveToPrivateFolder,
+                    onRemoveFromPrivateFolder = vm::removeFromPrivateFolder,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Normal library hides secondSecret completely; Private Folder card is displayed in Folder tab
+        assertFalse(vm.uiState.value.privateVideoUris.isEmpty())
+        composeRule.onNodeWithTag("private_folder_card").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        // Unlock prompt is shown; wrong PIN shows clear error
+        composeRule.onNodeWithTag("private_pin_unlock_view").assertIsDisplayed()
+        composeRule.onNodeWithTag("private_pin_unlock_input").performTextInput("9999")
+        composeRule.onNodeWithTag("private_pin_unlock_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("private_pin_error_text").assertIsDisplayed()
+        composeRule.onNodeWithText("Incorrect PIN. Please try again.").assertIsDisplayed()
+
+        // Replace with correct PIN -> unlocks & shows private video item
+        composeRule.onNodeWithTag("private_pin_unlock_input").performTextReplacement("4321")
+        composeRule.onNodeWithTag("private_pin_unlock_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("private_folder_unlocked_view").assertIsDisplayed()
+        composeRule.onNodeWithTag("private_video_item_${secondSecret.id}").assertIsDisplayed()
+
+        // Attempting Delete inside Private Folder MUST ask confirmation first — never deletes immediately!
+        composeRule.onNodeWithTag("private_delete_btn_${secondSecret.id}").performClick()
+        composeRule.waitForIdle()
+        assertFalse(deleteCalled)
+        composeRule.onNodeWithText("Delete Video?").assertIsDisplayed()
+        composeRule.onNodeWithTag("delete_single_confirm_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("delete_single_confirm_cancel").performClick()
+        composeRule.waitForIdle()
+        assertFalse(deleteCalled)
+        tempFile.delete()
+    }
+
+    @Test
+    fun `sleep timer options gentle pause and a b repeat work across audio and video players`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = SonoraViewModel(app)
+        val track = unitTestTrack(id = "ab_song_1", title = "A-B Loop Track")
+
+        // 1. Audio Sleep Timer: 15, 30, 45, 60 min + End of track + gentle pause
+        vm.playTrack(track, listOf(track))
+        assertTrue(vm.uiState.value.isPlaying)
+        assertEquals(
+            listOf(null, 15, 30, 45, 60, 0),
+            com.example.model.SleepTimerOption.entries.map { it.minutes },
+        )
+        vm.selectSleepTimer(com.example.model.SleepTimerOption.FIFTEEN)
+        assertEquals(com.example.model.SleepTimerOption.FIFTEEN, vm.uiState.value.sleepTimerOption)
+        assertEquals(15, vm.uiState.value.sleepTimerRemainingMinutes)
+        assertEquals(900, vm.uiState.value.sleepTimerRemainingSeconds)
+
+        kotlinx.coroutines.runBlocking {
+            vm.triggerGentleSleepPause()
+        }
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals(com.example.model.SleepTimerOption.OFF, vm.uiState.value.sleepTimerOption)
+        assertEquals("Sleep timer paused playback gently", vm.uiState.value.statusBannerMessage)
+
+        // 2. Audio A-B Repeat: set A, set B, verify seeking past B returns to A, clear resets
+        vm.playTrack(track, listOf(track))
+        vm.setAbRepeatPointA(15)
+        vm.seekTo(45)
+        vm.setAbRepeatPointB(40) // B < current position -> immediately seeks to A (15s)
+        assertEquals(15, vm.uiState.value.abRepeatStartSec)
+        assertEquals(40, vm.uiState.value.abRepeatEndSec)
+        assertEquals(15, vm.uiState.value.positionSeconds)
+
+        vm.clearAbRepeat()
+        assertNull(vm.uiState.value.abRepeatStartSec)
+        assertNull(vm.uiState.value.abRepeatEndSec)
+
+        // 3 & 4. PlayerScreen + VideoPlayerScreen Sleep Timer & A-B Loop controls inside a single setContent
+        assertEquals(
+            listOf("Off", "15 minutes", "30 minutes", "45 minutes", "60 minutes", "End of video"),
+            com.example.ui.screens.VideoSleepTimerOption.entries.map { it.label },
+        )
+        val video = unitTestVideo(id = 8301L, title = "Sleep & Loop Clip", durationMs = 120_000L)
+        var sleepClicked = false
+        val showVideoPlayer = androidx.compose.runtime.mutableStateOf(false)
+        composeRule.setContent {
+            AuvoraTheme {
+                if (!showVideoPlayer.value) {
+                    val state by vm.uiState.collectAsStateWithLifecycle()
+                    com.example.ui.screens.PlayerScreen(
+                        state = state,
+                        onCollapse = {},
+                        onCastClick = {},
+                        onMoreClick = {},
+                        onArtistClick = {},
+                        onToggleFavorite = {},
+                        onSeek = vm::seekTo,
+                        onToggleShuffle = {},
+                        onPrevious = {},
+                        onTogglePlayPause = vm::togglePlayPause,
+                        onNext = {},
+                        onCycleRepeat = {},
+                        onEqualizerClick = {},
+                        onHiFiClick = {},
+                        onQueueClick = {},
+                        onSleepTimerClick = { sleepClicked = true },
+                        onSetAbA = { vm.setAbRepeatPointA(10) },
+                        onSetAbB = { vm.setAbRepeatPointB(25) },
+                        onClearAbRepeat = vm::clearAbRepeat,
+                    )
+                } else {
+                    VideoPlayerScreen(
+                        video = video,
+                        playlist = listOf(video),
+                        savedPositionMs = 0L,
+                        initialSpeed = 1.0f,
+                        isFavorite = false,
+                        onBackClick = {},
+                        onSelectVideo = {},
+                        onToggleFavorite = {},
+                        onSavePosition = { _, _, _ -> },
+                        onSaveSpeed = {},
+                        onPauseMusicPlayback = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("player_sleep_timer_button").performClick()
+        assertTrue(sleepClicked)
+        composeRule.onNodeWithTag("player_ab_repeat_row").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("player_ab_set_a_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(10, vm.uiState.value.abRepeatStartSec)
+        composeRule.onNodeWithTag("player_ab_set_b_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(25, vm.uiState.value.abRepeatEndSec)
+        composeRule.onNodeWithTag("player_ab_clear_button").performClick()
+        composeRule.waitForIdle()
+        assertNull(vm.uiState.value.abRepeatStartSec)
+
+        // Switch to VideoPlayerScreen
+        showVideoPlayer.value = true
+        composeRule.waitForIdle()
+
+        // Open Sleep Timer sheet via More Options & verify all options + End of video badge
+        composeRule.onNodeWithTag("video_more_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("more_opt_sleep_timer").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_sleep_timer_sheet").assertIsDisplayed()
+        com.example.ui.screens.VideoSleepTimerOption.entries.forEach { opt ->
+            composeRule.onNodeWithTag("video_sleep_option_${opt.name}").assertExists()
+        }
+        composeRule.onNodeWithTag("video_sleep_option_END_OF_VIDEO").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_sleep_timer_badge").assertIsDisplayed()
+        composeRule.onNodeWithText("Sleep: End of video").assertIsDisplayed()
+
+        // Open A-B Repeat bar via More Options, set A & B, then clear
+        composeRule.onNodeWithTag("video_more_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("more_opt_ab_repeat").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_ab_repeat_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_ab_set_a").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_ab_set_b").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_ab_clear").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("video_ab_repeat_bar").fetchSemanticsNodes().isEmpty())
     }
 
     private fun unitTestArtist(id: String, name: String) = Artist(

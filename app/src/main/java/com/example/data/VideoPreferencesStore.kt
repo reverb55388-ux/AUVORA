@@ -21,10 +21,12 @@ import com.example.model.VideoHistoryEntry
 import com.example.model.VideoPlayerSettings
 import com.example.model.VideoResizeMode
 import com.example.model.VideoSourceAttribution
+import com.example.model.VideoSubtitleConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 private val videoPrefsDataStores = ConcurrentHashMap<String, DataStore<Preferences>>()
@@ -49,6 +51,9 @@ data class PersistedVideoPrefs(
     val sourceAttributions: Map<String, VideoSourceAttribution> = emptyMap(),
     val discoveredSources: List<DiscoveredSourceRecord> = emptyList(),
     val hasSeenPlayerTutorial: Boolean = false,
+    val subtitleConfigsByVideo: Map<String, VideoSubtitleConfig> = emptyMap(),
+    val privateVideoUris: Set<String> = emptySet(),
+    val privatePinHash: String? = null,
 )
 
 class VideoPreferencesStore(context: Context) {
@@ -82,6 +87,9 @@ class VideoPreferencesStore(context: Context) {
         val BACKGROUND_PLAYBACK = booleanPreferencesKey("video_background_playback")
         val PIP_ENABLED = booleanPreferencesKey("video_pip_enabled")
         val HAS_SEEN_PLAYER_TUTORIAL = booleanPreferencesKey("has_seen_video_player_tutorial")
+        val SUBTITLE_CONFIGS_JSON = stringPreferencesKey("video_subtitle_configs_json")
+        val PRIVATE_VIDEO_URIS = stringSetPreferencesKey("private_folder_video_uris")
+        val PRIVATE_PIN_HASH = stringPreferencesKey("private_folder_pin_hash")
     }
 
     val prefsFlow: Flow<PersistedVideoPrefs> = dataStore.data.map { prefs ->
@@ -153,6 +161,9 @@ class VideoPreferencesStore(context: Context) {
             sourceAttributions = decodeAttributions(prefs[Keys.SOURCE_ATTRIBUTIONS]),
             discoveredSources = decodeDiscoveredSources(prefs[Keys.DISCOVERED_SOURCES]),
             hasSeenPlayerTutorial = prefs[Keys.HAS_SEEN_PLAYER_TUTORIAL] ?: false,
+            subtitleConfigsByVideo = decodeSubtitleConfigs(prefs[Keys.SUBTITLE_CONFIGS_JSON]),
+            privateVideoUris = prefs[Keys.PRIVATE_VIDEO_URIS] ?: emptySet(),
+            privatePinHash = prefs[Keys.PRIVATE_PIN_HASH]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -398,5 +409,116 @@ class VideoPreferencesStore(context: Context) {
                 }
             }
         }.getOrDefault(emptyList())
+    }
+
+    suspend fun saveSubtitleConfig(config: VideoSubtitleConfig) {
+        if (config.videoUriString.isBlank()) return
+        dataStore.edit { prefs ->
+            val current = decodeSubtitleConfigs(prefs[Keys.SUBTITLE_CONFIGS_JSON]).toMutableMap()
+            current[config.videoUriString] = config
+            prefs[Keys.SUBTITLE_CONFIGS_JSON] = encodeSubtitleConfigs(current)
+        }
+    }
+
+    private fun encodeSubtitleConfigs(map: Map<String, VideoSubtitleConfig>): String {
+        val array = JSONArray()
+        map.values.forEach { cfg ->
+            val obj = JSONObject()
+            obj.put("videoUriString", cfg.videoUriString)
+            cfg.externalSubtitleUriString?.let { obj.put("extUri", it) }
+            cfg.externalSubtitleName?.let { obj.put("extName", it) }
+            obj.put("enabled", cfg.enabled)
+            obj.put("timingOffsetMs", cfg.timingOffsetMs)
+            cfg.sizeOption?.let { obj.put("size", it.name) }
+            cfg.colorOption?.let { obj.put("color", it.name) }
+            cfg.positionOption?.let { obj.put("pos", it.name) }
+            array.put(obj)
+        }
+        return array.toString()
+    }
+
+    private fun decodeSubtitleConfigs(raw: String?): Map<String, VideoSubtitleConfig> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val array = JSONArray(raw)
+            val result = LinkedHashMap<String, VideoSubtitleConfig>(array.length())
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val uri = obj.optString("videoUriString", "").takeIf { it.isNotBlank() } ?: continue
+                val sizeOpt = obj.optString("size", "").takeIf { it.isNotBlank() }
+                    ?.let { runCatching { SubtitleSizeOption.valueOf(it) }.getOrNull() }
+                val colorOpt = obj.optString("color", "").takeIf { it.isNotBlank() }
+                    ?.let { runCatching { SubtitleColorOption.valueOf(it) }.getOrNull() }
+                val posOpt = obj.optString("pos", "").takeIf { it.isNotBlank() }
+                    ?.let { runCatching { SubtitlePositionOption.valueOf(it) }.getOrNull() }
+                result[uri] = VideoSubtitleConfig(
+                    videoUriString = uri,
+                    externalSubtitleUriString = obj.optString("extUri", "").takeIf { it.isNotBlank() },
+                    externalSubtitleName = obj.optString("extName", "").takeIf { it.isNotBlank() },
+                    enabled = obj.optBoolean("enabled", true),
+                    timingOffsetMs = obj.optLong("timingOffsetMs", 0L),
+                    sizeOption = sizeOpt,
+                    colorOption = colorOpt,
+                    positionOption = posOpt,
+                )
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    suspend fun setPrivatePin(pin: String) {
+        val clean = pin.trim()
+        if (clean.length != 4 || !clean.all { it.isDigit() }) return
+        val hashed = hashPrivatePin(clean)
+        dataStore.edit { prefs ->
+            prefs[Keys.PRIVATE_PIN_HASH] = hashed
+        }
+    }
+
+    suspend fun addVideoToPrivateFolder(uriString: String) {
+        if (uriString.isBlank()) return
+        dataStore.edit { prefs ->
+            val existing = prefs[Keys.PRIVATE_VIDEO_URIS] ?: emptySet()
+            prefs[Keys.PRIVATE_VIDEO_URIS] = existing + uriString
+            val pinned = prefs[Keys.PINNED] ?: emptySet()
+            if (uriString in pinned) {
+                prefs[Keys.PINNED] = pinned - uriString
+            }
+            val hidden = prefs[Keys.HIDDEN] ?: emptySet()
+            if (uriString in hidden) {
+                prefs[Keys.HIDDEN] = hidden - uriString
+            }
+        }
+    }
+
+    suspend fun removeVideoFromPrivateFolder(uriString: String) {
+        if (uriString.isBlank()) return
+        dataStore.edit { prefs ->
+            val existing = prefs[Keys.PRIVATE_VIDEO_URIS] ?: emptySet()
+            prefs[Keys.PRIVATE_VIDEO_URIS] = existing - uriString
+        }
+    }
+
+    suspend fun removeVideosFromPrivateFolder(uris: Collection<String>) {
+        if (uris.isEmpty()) return
+        dataStore.edit { prefs ->
+            val existing = prefs[Keys.PRIVATE_VIDEO_URIS] ?: emptySet()
+            prefs[Keys.PRIVATE_VIDEO_URIS] = existing - uris.toSet()
+        }
+    }
+
+    companion object {
+        fun hashPrivatePin(pin: String): String {
+            val bytes = MessageDigest.getInstance("SHA-256")
+                .digest("auvora_private_v1:${pin.trim()}".toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
+
+        fun verifyPrivatePin(pin: String, storedHash: String?): Boolean {
+            if (storedHash.isNullOrBlank()) return false
+            val clean = pin.trim()
+            if (clean.length != 4 || !clean.all { it.isDigit() }) return false
+            return hashPrivatePin(clean) == storedHash
+        }
     }
 }

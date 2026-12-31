@@ -47,6 +47,8 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
@@ -56,7 +58,10 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -86,6 +91,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -172,6 +179,13 @@ fun VideoLibraryScreen(
     onDeleteVideo: (LocalVideo) -> Unit = {},
     mediaViewStyle: MediaViewStyle = MediaViewStyle.LIST,
     onSelectSourceFilter: (MediaSourceFilter) -> Unit = {},
+    onOpenPrivateFolder: () -> Unit = {},
+    onDismissPrivateFolder: () -> Unit = {},
+    onSetupPrivatePin: (String, String) -> Unit = { _, _ -> },
+    onUnlockPrivateFolder: (String) -> Unit = {},
+    onLockPrivateFolder: () -> Unit = {},
+    onMoveToPrivateFolder: (LocalVideo) -> Unit = {},
+    onRemoveFromPrivateFolder: (String) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -422,6 +436,15 @@ fun VideoLibraryScreen(
 
         // Folders Tab View
         if (state.selectedFilter == VideoLibraryFilter.FOLDERS && activeFolder == null && activePlaylist == null) {
+            item {
+                PrivateFolderEntryCard(
+                    hasPin = state.hasPrivatePin,
+                    isUnlocked = state.isPrivateFolderUnlocked,
+                    privateCount = state.privateVideos.size,
+                    onClick = onOpenPrivateFolder,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+            }
             val visibleFolders = state.filteredFolders
             if (visibleFolders.isEmpty()) {
                 item {
@@ -734,11 +757,28 @@ fun VideoLibraryScreen(
                 onDismissOptions()
                 onOpenOriginalLocation(video)
             },
+            onMoveToPrivateFolder = { onMoveToPrivateFolder(video) },
             onRemoveFromLibrary = { onRemoveFromLibraryOnly(video) },
             onDeleteVideo = {
                 onDismissOptions()
                 onDeleteVideo(video)
             },
+        )
+    }
+
+    if (state.showPrivateFolderSheet) {
+        PrivateFolderSheet(
+            state = state,
+            loadThumbnail = loadThumbnail,
+            onDismiss = onDismissPrivateFolder,
+            onSetupPin = onSetupPrivatePin,
+            onUnlock = onUnlockPrivateFolder,
+            onLock = onLockPrivateFolder,
+            onPlayPrivateVideo = { video ->
+                onPlayVideo(video, state.privateVideos)
+            },
+            onRemoveFromPrivateFolder = onRemoveFromPrivateFolder,
+            onDeleteVideo = onDeleteVideo,
         )
     }
 
@@ -1361,6 +1401,7 @@ fun VideoOptionsSheet(
     onShowInfo: () -> Unit,
     onShare: () -> Unit = {},
     onOpenLocation: () -> Unit,
+    onMoveToPrivateFolder: () -> Unit = {},
     onRemoveFromLibrary: () -> Unit,
     onDeleteVideo: () -> Unit = {},
 ) {
@@ -1464,6 +1505,13 @@ fun VideoOptionsSheet(
                 icon = Icons.Filled.FolderOpen,
                 label = "Open Original Location",
                 onClick = onOpenLocation,
+            )
+            VideoSheetRow(
+                icon = Icons.Filled.Lock,
+                iconTint = cs.primary,
+                label = "Move to Private Folder",
+                onClick = onMoveToPrivateFolder,
+                modifier = Modifier.testTag("video_options_private_folder"),
             )
             VideoSheetRow(
                 icon = Icons.Filled.VisibilityOff,
@@ -1956,5 +2004,392 @@ private fun InfoPair(label: String, value: String) {
     Column {
         Text(label, style = MaterialTheme.typography.labelSmall.copy(color = cs.onSurfaceVariant))
         Text(value, style = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurface))
+    }
+}
+
+@Composable
+private fun PrivateFolderEntryCard(
+    hasPin: Boolean,
+    isUnlocked: Boolean,
+    privateCount: Int,
+    onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = cs.primary.copy(alpha = 0.14f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .border(1.dp, cs.primary.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .testTag("private_folder_card"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(cs.primary.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isUnlocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                    contentDescription = "Private Folder",
+                    tint = cs.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Private Folder",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = cs.onSurface,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = when {
+                        !hasPin -> "Tap to set a 4-digit PIN & lock private videos"
+                        isUnlocked -> "$privateCount private video${if (privateCount == 1) "" else "s"} • Unlocked"
+                        else -> "Protected by 4-digit PIN • Tap to unlock"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = cs.primary,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PrivateFolderSheet(
+    state: VideoLibraryUiState,
+    loadThumbnail: suspend (LocalVideo) -> Bitmap?,
+    onDismiss: () -> Unit,
+    onSetupPin: (String, String) -> Unit,
+    onUnlock: (String) -> Unit,
+    onLock: () -> Unit,
+    onPlayPrivateVideo: (LocalVideo) -> Unit,
+    onRemoveFromPrivateFolder: (String) -> Unit,
+    onDeleteVideo: (LocalVideo) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    var pinInput by remember { mutableStateOf("") }
+    var confirmPinInput by remember { mutableStateOf("") }
+    var videoPendingDelete by remember { mutableStateOf<LocalVideo?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = cs.surfaceContainerLow,
+        contentColor = cs.onSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                !state.hasPrivatePin -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("private_pin_setup_view"),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Lock, contentDescription = null, tint = cs.primary)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                "Set 4-Digit Private PIN",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                        state.pendingPrivateVideoToMove?.let { pending ->
+                            Text(
+                                "Create a 4-digit PIN to move \"${pending.title}\" to Private Folder. Original file stays safe on your device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        } ?: Text(
+                            "Create a 4-digit PIN to protect videos inside your Private Folder.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = pinInput,
+                            onValueChange = { raw ->
+                                pinInput = raw.filter { it.isDigit() }.take(4)
+                            },
+                            label = { Text("Enter 4-digit PIN") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = cs.primary,
+                                unfocusedBorderColor = cs.outline,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("private_pin_setup_input"),
+                        )
+                        OutlinedTextField(
+                            value = confirmPinInput,
+                            onValueChange = { raw ->
+                                confirmPinInput = raw.filter { it.isDigit() }.take(4)
+                            },
+                            label = { Text("Confirm 4-digit PIN") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = cs.primary,
+                                unfocusedBorderColor = cs.outline,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("private_pin_confirm_input"),
+                        )
+                        state.privatePinError?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = Color(0xFFF87171),
+                                modifier = Modifier.testTag("private_pin_error_text"),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            TextButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Cancel", color = cs.onSurfaceVariant)
+                            }
+                            Button(
+                                onClick = { onSetupPin(pinInput, confirmPinInput) },
+                                colors = ButtonDefaults.buttonColors(containerColor = cs.primary),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("private_pin_save_button"),
+                            ) {
+                                Text("Save PIN", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
+                !state.isPrivateFolderUnlocked -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("private_pin_unlock_view"),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Lock, contentDescription = null, tint = cs.primary)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                "Unlock Private Folder",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            )
+                        }
+                        Text(
+                            "Enter your 4-digit PIN to view your private videos.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = pinInput,
+                            onValueChange = { raw ->
+                                pinInput = raw.filter { it.isDigit() }.take(4)
+                            },
+                            label = { Text("4-digit PIN") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = cs.primary,
+                                unfocusedBorderColor = cs.outline,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("private_pin_unlock_input"),
+                        )
+                        state.privatePinError?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = Color(0xFFF87171),
+                                modifier = Modifier.testTag("private_pin_error_text"),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            TextButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Cancel", color = cs.onSurfaceVariant)
+                            }
+                            Button(
+                                onClick = { onUnlock(pinInput) },
+                                colors = ButtonDefaults.buttonColors(containerColor = cs.primary),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("private_pin_unlock_button"),
+                            ) {
+                                Text("Unlock", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("private_folder_unlocked_view"),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.LockOpen, contentDescription = null, tint = cs.primary)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Private Folder",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                )
+                                Text(
+                                    "${state.privateVideos.size} private video${if (state.privateVideos.size == 1) "" else "s"} • Original files kept safe",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(
+                                onClick = onLock,
+                                modifier = Modifier.testTag("private_lock_button"),
+                            ) {
+                                Text("Lock", color = cs.primary, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        if (state.privateVideos.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = cs.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "No videos in Private Folder yet. Open any video's 3-dot menu and choose \"Move to Private Folder\".",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(14.dp),
+                                )
+                            }
+                        } else {
+                            state.privateVideos.forEach { video ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = cs.surfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("private_video_item_${video.id}"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onDismiss()
+                                                onPlayPrivateVideo(video)
+                                            }
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        VideoThumbnailBox(
+                                            video = video,
+                                            loadThumbnail = loadThumbnail,
+                                            modifier = Modifier
+                                                .width(72.dp)
+                                                .aspectRatio(16f / 9f)
+                                                .clip(RoundedCornerShape(8.dp)),
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = video.title,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "${formatVideoDuration(video.durationMs)} • ${formatFileSize(video.sizeBytes)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = cs.onSurfaceVariant,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onRemoveFromPrivateFolder(video.uriString) },
+                                            modifier = Modifier.testTag("private_restore_btn_${video.id}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Restore,
+                                                contentDescription = "Restore to library",
+                                                tint = cs.primary,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { videoPendingDelete = video },
+                                            modifier = Modifier.testTag("private_delete_btn_${video.id}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.DeleteOutline,
+                                                contentDescription = "Delete video",
+                                                tint = Color(0xFFF87171),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    videoPendingDelete?.let { victim ->
+        DeleteSingleMediaConfirmDialog(
+            title = victim.title,
+            fileInfo = "${victim.resolutionLabel} • ${formatVideoDuration(victim.durationMs)} • ${formatFileSize(victim.sizeBytes)}",
+            mediaTypeLabel = "Video",
+            onConfirm = {
+                videoPendingDelete = null
+                onDeleteVideo(victim)
+            },
+            onDismiss = { videoPendingDelete = null },
+        )
     }
 }

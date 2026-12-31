@@ -211,13 +211,25 @@ enum class AudioQuality(val label: String, val badge: String, val detail: String
     BALANCED("Balanced", "160 kbps", "Data saver • Smooth mobile streaming"),
 }
 
-enum class EqPreset(val label: String, val bands: List<Float>) {
-    STUDIO_HIFI("Studio Hi-Fi", listOf(0.55f, 0.50f, 0.60f, 0.65f, 0.72f)),
-    DEEP_BASS("Deep Bass", listOf(0.88f, 0.74f, 0.48f, 0.52f, 0.60f)),
-    VOCAL_CLARITY("Vocal Clarity", listOf(0.42f, 0.52f, 0.78f, 0.74f, 0.58f)),
-    LATE_NIGHT("Late Night", listOf(0.68f, 0.60f, 0.52f, 0.48f, 0.44f)),
-    FLAT("Flat", listOf(0.50f, 0.50f, 0.50f, 0.50f, 0.50f)),
+enum class EqPreset(
+    val label: String,
+    val bands: List<Float>,
+    val defaultBassBoost: Float,
+) {
+    NORMAL("Normal", listOf(0.50f, 0.50f, 0.50f, 0.50f, 0.50f), 0.0f),
+    BASS("Bass", listOf(0.88f, 0.74f, 0.48f, 0.52f, 0.58f), 0.72f),
+    VOCAL("Vocal", listOf(0.38f, 0.52f, 0.80f, 0.74f, 0.56f), 0.12f),
+    MOVIE("Movie", listOf(0.76f, 0.62f, 0.66f, 0.58f, 0.70f), 0.52f),
+    MUSIC("Music", listOf(0.64f, 0.56f, 0.52f, 0.62f, 0.72f), 0.35f),
 }
+
+@Immutable
+data class AudioEqualizerSettings(
+    val enabled: Boolean = true,
+    val preset: EqPreset = EqPreset.NORMAL,
+    val bands: List<Float> = EqPreset.NORMAL.bands,
+    val bassBoost: Float = EqPreset.NORMAL.defaultBassBoost,
+)
 
 @Immutable
 data class OutputDevice(

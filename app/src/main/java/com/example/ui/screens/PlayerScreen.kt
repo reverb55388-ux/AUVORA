@@ -27,9 +27,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -65,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.MediaKind
 import com.example.model.RepeatMode
+import com.example.model.SleepTimerOption
 import com.example.state.SonoraUiState
 import com.example.state.formatDuration
 import com.example.state.formatSpeedLabel
@@ -90,6 +93,12 @@ fun PlayerScreen(
     onHiFiClick: () -> Unit,
     onQueueClick: () -> Unit,
     onCycleSpeed: () -> Unit = {},
+    onRetryPlayback: () -> Unit = {},
+    onDismissPlaybackError: () -> Unit = {},
+    onSleepTimerClick: () -> Unit = {},
+    onSetAbA: () -> Unit = {},
+    onSetAbB: () -> Unit = {},
+    onClearAbRepeat: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val track = state.currentTrack
@@ -196,6 +205,17 @@ fun PlayerScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
+                    onClick = onSleepTimerClick,
+                    modifier = Modifier.testTag("player_sleep_timer_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Nightlight,
+                        contentDescription = "Sleep Timer",
+                        tint = if (state.sleepTimerOption != SleepTimerOption.OFF) cs.primary else cs.onBackground,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                IconButton(
                     onClick = onCastClick,
                     modifier = Modifier.testTag("player_cast_button"),
                 ) {
@@ -226,6 +246,53 @@ fun PlayerScreen(
                 .widthIn(max = 540.dp)
                 .padding(horizontal = 26.dp),
         ) {
+            state.playbackErrorMessage?.let { errMsg ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF2B1020),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                        .testTag("audio_playback_error_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ErrorOutline,
+                                contentDescription = "Playback error",
+                                tint = Color(0xFFFCA5A5),
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "Cannot Play Audio",
+                                style = MaterialTheme.typography.titleSmall.copy(color = Color.White, fontWeight = FontWeight.Bold),
+                            )
+                        }
+                        Text(
+                            text = errMsg,
+                            style = MaterialTheme.typography.bodySmall.copy(color = Color(0xFFFECACA)),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            androidx.compose.material3.TextButton(onClick = onDismissPlaybackError) {
+                                Text("Dismiss", color = Color(0xFFE9D5FF))
+                            }
+                            androidx.compose.material3.TextButton(onClick = onRetryPlayback) {
+                                Text("Retry", color = cs.primary)
+                            }
+                        }
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
 
             // Hero Artwork matching Screen 3
@@ -482,6 +549,96 @@ fun PlayerScreen(
                             tint = cs.onSurfaceVariant,
                             modifier = Modifier.size(24.dp),
                         )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // A-B Repeat Loop Bar
+            val hasAb = state.abRepeatStartSec != null || state.abRepeatEndSec != null
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (hasAb) cs.primary.copy(alpha = 0.14f) else cs.surfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 0.75.dp,
+                        color = if (hasAb) cs.primary.copy(alpha = 0.55f) else cs.outline.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(16.dp),
+                    )
+                    .testTag("player_ab_repeat_row"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "A–B Loop",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = if (hasAb) cs.primary else cs.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Surface(
+                        onClick = onSetAbA,
+                        shape = RoundedCornerShape(50),
+                        color = if (state.abRepeatStartSec != null) cs.primary.copy(alpha = 0.25f) else cs.secondaryContainer,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(34.dp)
+                            .testTag("player_ab_set_a_button"),
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = state.abRepeatStartSec?.let { "A ${formatDuration(it)}" } ?: "Set A",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = if (state.abRepeatStartSec != null) cs.primary else cs.onSecondaryContainer,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = onSetAbB,
+                        shape = RoundedCornerShape(50),
+                        color = if (state.abRepeatEndSec != null) cs.primary.copy(alpha = 0.25f) else cs.secondaryContainer,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(34.dp)
+                            .testTag("player_ab_set_b_button"),
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = state.abRepeatEndSec?.let { "B ${formatDuration(it)}" } ?: "Set B",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = if (state.abRepeatEndSec != null) cs.primary else cs.onSecondaryContainer,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            )
+                        }
+                    }
+                    if (hasAb) {
+                        Surface(
+                            onClick = onClearAbRepeat,
+                            shape = RoundedCornerShape(50),
+                            color = cs.surfaceVariant,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(34.dp)
+                                .testTag("player_ab_clear_button"),
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Clear",
+                                    style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurfaceVariant),
+                                )
+                            }
+                        }
                     }
                 }
             }
