@@ -10,11 +10,15 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -37,7 +41,9 @@ import com.example.media.DualMediaSessionPlayer
 import com.example.media.DualPlaybackCoordinator
 import com.example.media.DualPlaybackService
 import com.example.media.DualSide
+import com.example.media.MediaExportResult
 import com.example.media.StereoPcmMixer
+import com.example.media.VideoAudioSessionBridge
 import com.example.media.VideoCropAspect
 import com.example.media.VideoEditSpec
 import com.example.media.VideoMediaProcessor
@@ -2869,6 +2875,320 @@ class ExampleRobolectricTest {
         assertEquals(MediaSourceType.YOUTUBE, persistedSep?.sourceWebsite)
         assertEquals(MediaSourceType.SNAPTUBE, persistedSep?.downloadedByApp)
         assertTrue(reloaded.discoveredSources.any { it.sourceKey == "vimeo.com" && it.status == "UNREGISTERED_NEEDS_OFFICIAL_ASSET" })
+    }
+
+    @Test
+    fun `first time video player gesture tutorial shows screens 1 and 2 then 4 tooltips and persists seen state`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val store = VideoPreferencesStore(app)
+        store.setPlayerTutorialSeen(false)
+        assertFalse(store.prefsFlow.first().hasSeenPlayerTutorial)
+
+        val video = unitTestVideo(id = 8801L, title = "Tutorial Sample", durationMs = 120_000L)
+        var seenState by mutableStateOf(false)
+
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoPlayerScreen(
+                    video = video,
+                    playlist = listOf(video),
+                    savedPositionMs = 0L,
+                    initialSpeed = 1.0f,
+                    isFavorite = false,
+                    playerSettings = VideoPlayerSettings(),
+                    hasSeenGestureTutorial = seenState,
+                    onMarkGestureTutorialSeen = {
+                        seenState = true
+                        runBlocking { store.setPlayerTutorialSeen(true) }
+                    },
+                    onBackClick = {},
+                    onSelectVideo = {},
+                    onToggleFavorite = {},
+                    onSavePosition = { _, _, _ -> },
+                    onSaveSpeed = {},
+                    onPauseMusicPlayback = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Screen 1 checks
+        composeRule.onNodeWithTag("video_gesture_tutorial_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorial_skip_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Brightness").assertIsDisplayed()
+        composeRule.onNodeWithText("100% display").assertIsDisplayed()
+        composeRule.onNodeWithText("Volume").assertIsDisplayed()
+        assertEquals(2, composeRule.onAllNodesWithText("50").fetchSemanticsNodes().size)
+        composeRule.onNodeWithTag("tutorial_next_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        // Screen 2 checks
+        composeRule.onNodeWithTag("tutorial_skip_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Rewind -10s").assertIsDisplayed()
+        composeRule.onNodeWithText("Pause/Play").assertIsDisplayed()
+        composeRule.onNodeWithText("Fast forward +10s").assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorial_got_it_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        // Persisted immediately upon "Got it"
+        assertTrue(seenState)
+        assertTrue(store.prefsFlow.first().hasSeenPlayerTutorial)
+
+        // 4 sequential green tooltip bubbles (1/4 .. 4/4) with "skip" at top right on each
+        composeRule.onNodeWithTag("tutorial_skip_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Watching videos in floating Pop-up window (1/4)").assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorial_tooltip_bubble").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("tutorial_skip_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Adjust playback speed from 0.25x to 4.0x (2/4)").assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorial_tooltip_bubble").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("tutorial_skip_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Lock screen controls to prevent accidental touches (3/4)").assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorial_tooltip_bubble").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("tutorial_skip_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Listen in background audio mode or save to MP3 (4/4)").assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorial_tooltip_bubble").performClick()
+        composeRule.waitForIdle()
+
+        // Tutorial dismissed completely after 4/4
+        assertTrue(composeRule.onAllNodesWithTag("video_gesture_tutorial_overlay").fetchSemanticsNodes().isEmpty())
+
+        // Reset and verify "skip" dismisses immediately and persists
+        seenState = false
+        store.setPlayerTutorialSeen(false)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_gesture_tutorial_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("tutorial_skip_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("video_gesture_tutorial_overlay").fetchSemanticsNodes().isEmpty())
+        assertTrue(store.prefsFlow.first().hasSeenPlayerTutorial)
+    }
+
+    @Test
+    fun `video player touch gestures adjust brightness volume double tap seek and center single tap pause play`() {
+        val video = unitTestVideo(id = 8802L, title = "Gesture Test Clip", durationMs = 120_000L)
+
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoPlayerScreen(
+                    video = video,
+                    playlist = listOf(video),
+                    savedPositionMs = 30_000L,
+                    initialSpeed = 1.0f,
+                    isFavorite = false,
+                    playerSettings = VideoPlayerSettings(),
+                    hasSeenGestureTutorial = true,
+                    onBackClick = {},
+                    onSelectVideo = {},
+                    onToggleFavorite = {},
+                    onSavePosition = { _, _, _ -> },
+                    onSaveSpeed = {},
+                    onPauseMusicPlayback = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Double tap right half (+10s) -> shows animated seek badge, then double tap left (-10s)
+        composeRule.onNodeWithTag("video_player_screen").performTouchInput {
+            doubleClick(Offset(width * 0.80f, height * 0.40f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("+10s ↻").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("video_player_screen").performTouchInput {
+            doubleClick(Offset(width * 0.20f, height * 0.40f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("↺ -10s").assertIsDisplayed()
+
+        // Vertical drag on left side -> changes Brightness
+        composeRule.onNodeWithTag("video_player_screen").performTouchInput {
+            swipe(
+                start = Offset(width * 0.22f, height * 0.70f),
+                end = Offset(width * 0.22f, height * 0.30f),
+            )
+        }
+        composeRule.waitForIdle()
+        assertTrue(
+            composeRule.onAllNodesWithTag("video_gesture_hud").fetchSemanticsNodes().any { node ->
+                node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+                    .any { it.text.startsWith("Brightness ") }
+            }
+        )
+
+        // Vertical drag on right side -> changes Volume
+        composeRule.onNodeWithTag("video_player_screen").performTouchInput {
+            swipe(
+                start = Offset(width * 0.78f, height * 0.70f),
+                end = Offset(width * 0.78f, height * 0.30f),
+            )
+        }
+        composeRule.waitForIdle()
+        assertTrue(
+            composeRule.onAllNodesWithTag("video_gesture_hud").fetchSemanticsNodes().any { node ->
+                node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+                    .any { it.text.startsWith("Volume ") }
+            }
+        )
+
+        // Single tap in center (between play button and sliders) -> toggles Pause/Play
+        composeRule.onNodeWithTag("video_player_screen").performTouchInput {
+            click(Offset(width * 0.50f, height * 0.28f))
+        }
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Paused").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("video_player_screen").performTouchInput {
+            click(Offset(width * 0.50f, height * 0.28f))
+        }
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Playing").assertIsDisplayed()
+    }
+
+    @Test
+    fun `headphone button switches directly to background audio screen with exact notice back to video and mp3 error when no audio track`() {
+        val video = unitTestVideo(id = 8803L, title = "Background Concert", durationMs = 180_000L)
+
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoPlayerScreen(
+                    video = video,
+                    playlist = listOf(video),
+                    savedPositionMs = 15_000L,
+                    initialSpeed = 1.0f,
+                    isFavorite = false,
+                    playerSettings = VideoPlayerSettings(),
+                    hasSeenGestureTutorial = true,
+                    onBackClick = {},
+                    onSelectVideo = {},
+                    onToggleFavorite = {},
+                    onSavePosition = { _, _, _ -> },
+                    onSaveSpeed = {},
+                    onPauseMusicPlayback = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Ensure legacy Audio Track sheet & labels are completely absent
+        assertTrue(composeRule.onAllNodesWithText("Audio Track").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Track 1").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("+ External Audio").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Play as Audio (Background)").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Style Center").fetchSemanticsNodes().isEmpty())
+
+        // Tapping headphone button switches directly to Background Audio screen (no bottom sheet)
+        composeRule.onNodeWithTag("video_audio_track_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("background_audio_mode_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("bg_audio_music_icon").assertIsDisplayed()
+        composeRule.onNodeWithTag("bg_audio_video_title").assertIsDisplayed()
+        composeRule.onNodeWithText("Background Concert.mp4").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Audio can be background played while using other apps or lock screen"
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("bg_audio_back_to_video_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Back to video").assertIsDisplayed()
+        composeRule.onNodeWithTag("bg_audio_save_mp3_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Save to mp3").assertIsDisplayed()
+
+        // Still zero legacy Audio Track strings
+        assertTrue(composeRule.onAllNodesWithText("Audio Track").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Track 1").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("+ External Audio").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Play as Audio (Background)").fetchSemanticsNodes().isEmpty())
+
+        // MediaSession bridge is attached with video metadata for notification / lock-screen controls
+        val bridged = VideoAudioSessionBridge.attachedPlayer.value
+        assertNotNull(bridged)
+        assertEquals(video.title, bridged?.mediaMetadata?.title?.toString())
+
+        // Clicking "Save to mp3" on a source without an audio track surfaces clear error without crashing
+        composeRule.onNodeWithTag("bg_audio_save_mp3_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag("bg_audio_mp3_error_banner").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("This video does not contain an audio track.").assertIsDisplayed()
+
+        // Tapping "Back to video" returns cleanly to video mode and detaches background audio bridge
+        composeRule.onNodeWithTag("bg_audio_back_to_video_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("background_audio_mode_screen").fetchSemanticsNodes().isEmpty())
+        assertNull(VideoAudioSessionBridge.attachedPlayer.value)
+
+        // More Options uses "Background Audio" label (with preserved testTag more_opt_audio_track)
+        composeRule.onNodeWithTag("video_more_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("more_opt_audio_track").assertIsDisplayed()
+        composeRule.onNodeWithText("Background Audio").assertIsDisplayed()
+        composeRule.onNodeWithTag("more_opt_audio_track").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("background_audio_mode_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("bg_audio_back_to_video_button").performClick()
+        composeRule.waitForIdle()
+        assertNull(VideoAudioSessionBridge.attachedPlayer.value)
+    }
+
+    @Test
+    fun `lame mp3 encoder produces valid mpeg frames for mono and stereo pcm and mp3 export checks audio track`() = runBlocking {
+        // Stereo 44.1kHz sine wave -> real MP3 frames via LAME (jump3r)
+        val sampleRate = 44100
+        val frames = sampleRate / 5 // 0.2s audio
+        val stereoPcm = ShortArray(frames * 2) { idx ->
+            val t = (idx / 2) / sampleRate.toDouble()
+            (kotlin.math.sin(2.0 * kotlin.math.PI * 440.0 * t) * 14000.0).toInt().toShort()
+        }
+        val stereoMp3 = VideoMediaProcessor.encodePcm16ToMp3Bytes(
+            pcm16Samples = stereoPcm,
+            sampleRate = sampleRate,
+            channels = 2,
+            bitrateKbps = 192,
+        )
+        assertTrue("Expected non-empty stereo MP3 byte stream", stereoMp3.size > 1000)
+        val stereoHasMpegSync = (0 until (stereoMp3.size - 1)).any { i ->
+            (stereoMp3[i].toInt() and 0xFF) == 0xFF && (stereoMp3[i + 1].toInt() and 0xE0) == 0xE0
+        }
+        assertTrue("Expected valid MPEG audio frame sync header in stereo MP3", stereoHasMpegSync)
+
+        // Mono 44.1kHz sine wave -> real MP3 frames
+        val monoPcm = ShortArray(frames) { idx ->
+            val t = idx / sampleRate.toDouble()
+            (kotlin.math.sin(2.0 * kotlin.math.PI * 523.25 * t) * 14000.0).toInt().toShort()
+        }
+        val monoMp3 = VideoMediaProcessor.encodePcm16ToMp3Bytes(
+            pcm16Samples = monoPcm,
+            sampleRate = sampleRate,
+            channels = 1,
+            bitrateKbps = 128,
+        )
+        assertTrue("Expected non-empty mono MP3 byte stream", monoMp3.size > 600)
+        val monoHasMpegSync = (0 until (monoMp3.size - 1)).any { i ->
+            (monoMp3[i].toInt() and 0xFF) == 0xFF && (monoMp3[i + 1].toInt() and 0xE0) == 0xE0
+        }
+        assertTrue("Expected valid MPEG audio frame sync header in mono MP3", monoHasMpegSync)
+
+        // Video without audio track returns friendly error instead of crashing
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val noTrackRes = VideoMediaProcessor.extractAudioToMp3(
+            context = app,
+            video = unitTestVideo(id = 8804L, title = "NoAudioClip"),
+            desiredBaseName = "NoAudioClip",
+            onProgress = {},
+        )
+        assertTrue(noTrackRes is MediaExportResult.Error)
+        assertEquals(
+            "This video does not contain an audio track.",
+            (noTrackRes as MediaExportResult.Error).message,
+        )
     }
 
     private fun unitTestArtist(id: String, name: String) = Artist(

@@ -67,6 +67,7 @@ data class VideoLibraryUiState(
     val selectedVideoUris: Set<String> = emptySet(),
     val selectedVideoOrder: List<String> = emptyList(),
     val discoveredSources: List<DiscoveredSourceRecord> = emptyList(),
+    val hasSeenPlayerTutorial: Boolean = false,
     val statusMessage: String? = null,
 ) {
     val recentlyAdded: List<LocalVideo>
@@ -243,6 +244,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                         preferredSpeed = prefs.playbackSpeed,
                         playerSettings = prefs.playerSettings,
                         discoveredSources = prefs.discoveredSources,
+                        hasSeenPlayerTutorial = prefs.hasSeenPlayerTutorial,
                         videos = updatedVideos,
                         hiddenVideos = updatedHidden,
                     )
@@ -699,6 +701,14 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         }
         viewModelScope.launch {
             prefsStore.savePlayerSettings(updated)
+        }
+    }
+
+    fun markPlayerTutorialSeen() {
+        if (_uiState.value.hasSeenPlayerTutorial) return
+        _uiState.update { it.copy(hasSeenPlayerTutorial = true) }
+        viewModelScope.launch {
+            prefsStore.setPlayerTutorialSeen(true)
         }
     }
 

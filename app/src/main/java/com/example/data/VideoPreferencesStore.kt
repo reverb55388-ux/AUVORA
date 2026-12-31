@@ -48,6 +48,7 @@ data class PersistedVideoPrefs(
     val playerSettings: VideoPlayerSettings = VideoPlayerSettings(),
     val sourceAttributions: Map<String, VideoSourceAttribution> = emptyMap(),
     val discoveredSources: List<DiscoveredSourceRecord> = emptyList(),
+    val hasSeenPlayerTutorial: Boolean = false,
 )
 
 class VideoPreferencesStore(context: Context) {
@@ -80,6 +81,7 @@ class VideoPreferencesStore(context: Context) {
         val SUBTITLE_POSITION = stringPreferencesKey("video_subtitle_position")
         val BACKGROUND_PLAYBACK = booleanPreferencesKey("video_background_playback")
         val PIP_ENABLED = booleanPreferencesKey("video_pip_enabled")
+        val HAS_SEEN_PLAYER_TUTORIAL = booleanPreferencesKey("has_seen_video_player_tutorial")
     }
 
     val prefsFlow: Flow<PersistedVideoPrefs> = dataStore.data.map { prefs ->
@@ -150,6 +152,7 @@ class VideoPreferencesStore(context: Context) {
             playerSettings = settings,
             sourceAttributions = decodeAttributions(prefs[Keys.SOURCE_ATTRIBUTIONS]),
             discoveredSources = decodeDiscoveredSources(prefs[Keys.DISCOVERED_SOURCES]),
+            hasSeenPlayerTutorial = prefs[Keys.HAS_SEEN_PLAYER_TUTORIAL] ?: false,
         )
     }
 
@@ -257,6 +260,12 @@ class VideoPreferencesStore(context: Context) {
             prefs[Keys.SUBTITLE_POSITION] = settings.subtitlePosition.name
             prefs[Keys.BACKGROUND_PLAYBACK] = settings.backgroundPlaybackEnabled
             prefs[Keys.PIP_ENABLED] = settings.pipEnabled
+        }
+    }
+
+    suspend fun setPlayerTutorialSeen(seen: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.HAS_SEEN_PLAYER_TUTORIAL] = seen
         }
     }
 

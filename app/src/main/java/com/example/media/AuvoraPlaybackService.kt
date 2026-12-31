@@ -17,11 +17,18 @@ import androidx.media3.session.SessionResult
 import com.example.MainActivity
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
 class AuvoraPlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private var defaultPlayer: ExoPlayer? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val stopCommand = SessionCommand(ACTION_STOP_PLAYBACK, Bundle.EMPTY)
 
@@ -67,10 +74,13 @@ class AuvoraPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val player = ExoPlayer.Builder(this)
+        val createdDefault = ExoPlayer.Builder(this)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        defaultPlayer = createdDefault
+
+        val initialPlayer: Player = VideoAudioSessionBridge.attachedPlayer.value ?: createdDefault
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -82,11 +92,24 @@ class AuvoraPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        mediaSession = MediaSession.Builder(this, player)
+        mediaSession = MediaSession.Builder(this, initialPlayer)
             .setSessionActivity(sessionActivityPendingIntent)
             .setCallback(sessionCallback)
             .setCustomLayout(listOf(stopCommandButton))
             .build()
+
+        serviceScope.launch {
+            VideoAudioSessionBridge.attachedPlayer.collect { attached ->
+                val session = mediaSession ?: return@collect
+                val target = attached ?: defaultPlayer ?: return@collect
+                if (attached != null && createdDefault.isPlaying) {
+                    createdDefault.pause()
+                }
+                if (session.player !== target) {
+                    session.player = target
+                }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -108,16 +131,20 @@ class AuvoraPlaybackService : MediaSessionService() {
     private fun stopPlaybackAndService(session: MediaSession) {
         session.player.playWhenReady = false
         session.player.stop()
-        session.player.clearMediaItems()
+        if (session.player === defaultPlayer) {
+            session.player.clearMediaItems()
+        } else {
+            VideoAudioSessionBridge.detach(session.player)
+        }
         stopSelf()
     }
 
     override fun onDestroy() {
-        mediaSession?.run {
-            player.release()
-            release()
-            mediaSession = null
-        }
+        serviceScope.cancel()
+        mediaSession?.release()
+        mediaSession = null
+        defaultPlayer?.release()
+        defaultPlayer = null
         super.onDestroy()
     }
 

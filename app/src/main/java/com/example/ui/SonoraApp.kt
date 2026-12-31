@@ -1440,6 +1440,8 @@ fun SonoraApp(
                                     navController.navigate(SonoraRoutes.VIDEO_PLAYER_SETTINGS)
                                 },
                                 onUpdatePlayerSettings = videoViewModel::updatePlayerSettings,
+                                hasSeenGestureTutorial = videoState.hasSeenPlayerTutorial,
+                                onMarkGestureTutorialSeen = videoViewModel::markPlayerTutorialSeen,
                             )
                         } else {
                             LaunchedEffect(Unit) {
