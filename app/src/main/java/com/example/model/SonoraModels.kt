@@ -144,6 +144,7 @@ data class Playlist(
     val artwork: ArtworkRef,
     val isCurated: Boolean = true,
     val isUserCreated: Boolean = false,
+    val isSmartPlaylist: Boolean = false,
 )
 
 @Immutable

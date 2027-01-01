@@ -68,6 +68,7 @@ import com.example.ui.components.SonoraFilterPill
 import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.SuccessMint
+import com.example.ui.theme.auvoraString
 
 @Composable
 fun LibraryScreen(
@@ -163,22 +164,32 @@ fun LibraryScreen(
             }
         }
 
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(LibraryTab.entries) { tab ->
-                    SonoraFilterPill(
-                        label = tab.label,
-                        selected = state.selectedLibraryTab == tab,
-                        onClick = { onSelectTab(tab) },
-                        modifier = Modifier.testTag("library_tab_${tab.name.lowercase()}"),
-                    )
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(LibraryTab.entries) { tab ->
+                            val tabLabel = when (tab) {
+                                LibraryTab.PLAYLISTS -> auvoraString(R.string.search_section_playlists)
+                                LibraryTab.MUSIC -> auvoraString(R.string.nav_music)
+                                LibraryTab.ALBUMS -> auvoraString(R.string.home_albums)
+                                LibraryTab.PODCASTS -> auvoraString(R.string.search_section_podcasts)
+                                LibraryTab.DOWNLOADS -> auvoraString(R.string.profile_downloads)
+                                LibraryTab.VIDEOS -> auvoraString(R.string.home_videos)
+                                LibraryTab.FAVORITES -> auvoraString(R.string.menu_favorites)
+                                LibraryTab.HISTORY -> auvoraString(R.string.profile_history)
+                            }
+                            SonoraFilterPill(
+                                label = tabLabel,
+                                selected = state.selectedLibraryTab == tab,
+                                onClick = { onSelectTab(tab) },
+                                modifier = Modifier.testTag("library_tab_${tab.name.lowercase()}"),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
                 }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-        }
 
         when (state.selectedLibraryTab) {
             LibraryTab.PLAYLISTS -> {
@@ -201,10 +212,46 @@ fun LibraryScreen(
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null, tint = cs.onSecondaryContainer, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("New Playlist", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSecondaryContainer))
+                            Text(auvoraString(R.string.action_new_playlist), style = MaterialTheme.typography.titleSmall.copy(color = cs.onSecondaryContainer))
                         }
                     }
                     Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                item {
+                    Text(
+                        text = auvoraString(R.string.smart_playlists_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                            .testTag("smart_audio_playlists_section"),
+                    )
+                }
+                items(state.smartPlaylists, key = { it.id }) { playlist ->
+                    val localizedTitle = when (playlist.id) {
+                        "smart_audio_recently_added" -> auvoraString(R.string.smart_recently_added)
+                        "smart_audio_most_played" -> auvoraString(R.string.smart_most_played)
+                        "smart_audio_favorites" -> auvoraString(R.string.smart_favorites)
+                        "smart_audio_never_played" -> auvoraString(R.string.smart_never_played)
+                        else -> playlist.title
+                    }
+                    LibraryMediaRow(
+                        artwork = playlist.artwork,
+                        title = localizedTitle,
+                        subtitle = playlist.description,
+                        onClick = { onPlaylistClick(playlist.id) },
+                        onMoreClick = { onPlaylistClick(playlist.id) },
+                        modifier = Modifier.testTag("smart_audio_playlist_${playlist.id}"),
+                    )
+                }
+
+                item {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = auvoraString(R.string.your_playlists_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    )
                 }
 
                 if (state.playlists.isEmpty()) {

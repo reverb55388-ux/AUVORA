@@ -338,6 +338,7 @@ fun SettingsScreen(
     onOpenTheme: () -> Unit = {},
     onOpenLanguage: () -> Unit = {},
     onOpenHiddenFiles: () -> Unit = {},
+    onOpenNetworkStream: () -> Unit = {},
     onRestoreArtist: (String) -> Unit = {},
     onRestoreAllHiddenArtists: () -> Unit = {},
 ) {
@@ -488,6 +489,32 @@ fun SettingsScreen(
                             Text(auvoraString(R.string.menu_hidden_files), style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
                             Text(
                                 auvoraString(R.string.menu_hidden_files_desc),
+                                style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenNetworkStream,
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.75.dp, cs.outline.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .testTag("settings_network_stream_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Language, contentDescription = null, tint = cs.primary, modifier = Modifier.size(21.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Network Play", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                            Text(
+                                "Direct http/https links & local SMB, FTP, DLNA shares",
                                 style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
                             )
                         }

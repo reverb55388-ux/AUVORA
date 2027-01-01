@@ -34,6 +34,8 @@ private fun getAudioPrefsDataStore(context: Context): DataStore<Preferences> {
 
 data class PersistedAudioPrefs(
     val podcastPositionsSec: Map<String, Int> = emptyMap(),
+    val trackPositionsSec: Map<String, Int> = emptyMap(),
+    val audioPlayCounts: Map<String, Int> = emptyMap(),
     val playbackSpeed: Float = 1.0f,
     val firstLaunchPermissionsPrompted: Boolean = false,
     val hiddenAudioIds: Set<String> = emptySet(),
@@ -47,6 +49,8 @@ class AudioPreferencesStore(context: Context) {
 
     private object Keys {
         val PODCAST_POSITIONS = stringPreferencesKey("podcast_positions_sec")
+        val TRACK_POSITIONS = stringPreferencesKey("track_positions_sec")
+        val AUDIO_PLAY_COUNTS = stringPreferencesKey("audio_play_counts")
         val PLAYBACK_SPEED = floatPreferencesKey("audio_playback_speed")
         val FIRST_LAUNCH_PROMPTED = booleanPreferencesKey("first_launch_permissions_prompted")
         val HIDDEN_AUDIO_IDS = stringSetPreferencesKey("hidden_audio_ids")
@@ -97,6 +101,8 @@ class AudioPreferencesStore(context: Context) {
 
         PersistedAudioPrefs(
             podcastPositionsSec = decodePositions(prefs[Keys.PODCAST_POSITIONS].orEmpty()),
+            trackPositionsSec = decodePositions(prefs[Keys.TRACK_POSITIONS].orEmpty()),
+            audioPlayCounts = decodePositions(prefs[Keys.AUDIO_PLAY_COUNTS].orEmpty()),
             playbackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
             firstLaunchPermissionsPrompted = prefs[Keys.FIRST_LAUNCH_PROMPTED] ?: false,
             hiddenAudioIds = prefs[Keys.HIDDEN_AUDIO_IDS] ?: emptySet(),
@@ -124,6 +130,24 @@ class AudioPreferencesStore(context: Context) {
             val current = decodePositions(prefs[Keys.PODCAST_POSITIONS].orEmpty()).toMutableMap()
             if (seconds <= 1) current.remove(episodeId) else current[episodeId] = seconds
             prefs[Keys.PODCAST_POSITIONS] = encodePositions(current)
+        }
+    }
+
+    suspend fun saveTrackPosition(trackId: String, seconds: Int) {
+        if (trackId.isBlank()) return
+        dataStore.edit { prefs ->
+            val current = decodePositions(prefs[Keys.TRACK_POSITIONS].orEmpty()).toMutableMap()
+            if (seconds <= 1) current.remove(trackId) else current[trackId] = seconds
+            prefs[Keys.TRACK_POSITIONS] = encodePositions(current)
+        }
+    }
+
+    suspend fun incrementTrackPlayCount(trackId: String) {
+        if (trackId.isBlank()) return
+        dataStore.edit { prefs ->
+            val current = decodePositions(prefs[Keys.AUDIO_PLAY_COUNTS].orEmpty()).toMutableMap()
+            current[trackId] = (current[trackId] ?: 0) + 1
+            prefs[Keys.AUDIO_PLAY_COUNTS] = encodePositions(current)
         }
     }
 

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
@@ -73,6 +74,7 @@ import com.example.ui.components.SonoraBrandTopBar
 import com.example.ui.components.SonoraEmptyState
 import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.sonoraRadialGlow
+import com.example.ui.theme.auvoraString
 
 @Composable
 fun HomeScreen(
@@ -104,6 +106,7 @@ fun HomeScreen(
     loadVideoThumbnail: (suspend (LocalVideo) -> Bitmap?)? = null,
     onPlayVideo: (LocalVideo, List<LocalVideo>) -> Unit = { _, _ -> },
     onUnpinVideo: (LocalVideo) -> Unit = {},
+    onNetworkPlayClick: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
 
@@ -162,7 +165,7 @@ fun HomeScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Your Device Library",
+                                        text = auvoraString(R.string.home_device_library),
                                         style = MaterialTheme.typography.headlineSmall.copy(
                                             color = cs.onSurface,
                                             fontWeight = FontWeight.Bold,
@@ -170,7 +173,7 @@ fun HomeScreen(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "100% offline • Real MediaStore files only",
+                                        text = auvoraString(R.string.home_offline_subtitle),
                                         style = MaterialTheme.typography.bodySmall.copy(color = cs.primary),
                                     )
                                 }
@@ -190,10 +193,10 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                DeviceStatItem(value = "${state.localTracks.size}", label = "Songs")
-                                DeviceStatItem(value = "${state.albums.size}", label = "Albums")
-                                DeviceStatItem(value = "${state.artists.size}", label = "Artists")
-                                DeviceStatItem(value = "$localVideoCount", label = "Videos")
+                                DeviceStatItem(value = "${state.localTracks.size}", label = auvoraString(R.string.home_songs))
+                                DeviceStatItem(value = "${state.albums.size}", label = auvoraString(R.string.home_albums))
+                                DeviceStatItem(value = "${state.artists.size}", label = auvoraString(R.string.home_artists))
+                                DeviceStatItem(value = "$localVideoCount", label = auvoraString(R.string.home_videos))
                             }
                         }
                     }
@@ -212,7 +215,7 @@ fun HomeScreen(
             ) {
                 HomeQuickTile(
                     icon = Icons.Outlined.MusicNote,
-                    label = "Music",
+                    label = auvoraString(R.string.nav_music),
                     onClick = onMusicClick,
                     modifier = Modifier
                         .weight(1f)
@@ -220,7 +223,7 @@ fun HomeScreen(
                 )
                 HomeQuickTile(
                     icon = Icons.Outlined.VideoLibrary,
-                    label = "Videos",
+                    label = auvoraString(R.string.home_videos),
                     onClick = onLocalVideosClick,
                     modifier = Modifier
                         .weight(1f)
@@ -228,7 +231,7 @@ fun HomeScreen(
                 )
                 HomeQuickTile(
                     icon = Icons.Outlined.Album,
-                    label = "Albums",
+                    label = auvoraString(R.string.home_albums),
                     onClick = onSeeAllAlbumsClick,
                     modifier = Modifier
                         .weight(1f)
@@ -236,7 +239,7 @@ fun HomeScreen(
                 )
                 HomeQuickTile(
                     icon = Icons.Outlined.Person,
-                    label = "Artists",
+                    label = auvoraString(R.string.home_artists),
                     onClick = onArtistsClick,
                     modifier = Modifier
                         .weight(1f)
@@ -287,6 +290,43 @@ fun HomeScreen(
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.primary)
                 }
             }
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                onClick = onNetworkPlayClick,
+                shape = RoundedCornerShape(18.dp),
+                color = cs.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .border(0.75.dp, cs.outline.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+                    .testTag("home_network_stream_card"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(cs.primary.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Language, contentDescription = null, tint = cs.primary, modifier = Modifier.size(21.dp))
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Network Play", style = MaterialTheme.typography.titleSmall.copy(color = cs.onSurface))
+                        Text(
+                            text = "Open http/https URL or SMB, FTP & DLNA share",
+                            style = MaterialTheme.typography.bodySmall.copy(color = cs.onSurfaceVariant),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = cs.primary)
+                }
+            }
         }
 
         // Pinned Videos on Home (removable via X without deleting original file)
@@ -323,8 +363,8 @@ fun HomeScreen(
             item {
                 Spacer(modifier = Modifier.height(22.dp))
                 SectionHeader(
-                    title = "Continue Watching",
-                    actionLabel = "See All",
+                    title = auvoraString(R.string.home_continue_watching),
+                    actionLabel = auvoraString(R.string.action_see_all),
                     onActionClick = onLocalVideosClick,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -339,6 +379,7 @@ fun HomeScreen(
                         HomeVideoCard(
                             video = video,
                             progressFraction = frac,
+                            resumedPositionMs = pos.takeIf { it > 0L },
                             showPinBadge = false,
                             loadThumbnail = loadVideoThumbnail,
                             onClick = { onPlayVideo(video, continueWatchingVideos) },
@@ -354,8 +395,8 @@ fun HomeScreen(
             item {
                 Spacer(modifier = Modifier.height(22.dp))
                 SectionHeader(
-                    title = "Recently Added Videos",
-                    actionLabel = "See All",
+                    title = auvoraString(R.string.home_recently_added_videos),
+                    actionLabel = auvoraString(R.string.action_see_all),
                     onActionClick = onLocalVideosClick,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -383,8 +424,8 @@ fun HomeScreen(
             item {
                 Spacer(modifier = Modifier.height(22.dp))
                 SectionHeader(
-                    title = "Favorite Videos",
-                    actionLabel = "See All",
+                    title = auvoraString(R.string.home_favorite_videos),
+                    actionLabel = auvoraString(R.string.action_see_all),
                     onActionClick = onLocalVideosClick,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -852,6 +893,7 @@ private fun HomeVideoCard(
     loadThumbnail: (suspend (LocalVideo) -> Bitmap?)?,
     onClick: () -> Unit,
     onUnpin: (() -> Unit)?,
+    resumedPositionMs: Long? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val thumb by produceState<Bitmap?>(initialValue = null, video.uriString, video.customThumbnailUriString) {
@@ -901,6 +943,20 @@ private fun HomeVideoCard(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Filled.PushPin, contentDescription = "Pinned", tint = cs.primary, modifier = Modifier.size(13.dp))
+                    }
+                } else if (resumedPositionMs != null && resumedPositionMs > 0L) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = cs.primary.copy(alpha = 0.88f),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp),
+                    ) {
+                        Text(
+                            text = formatVideoDuration(resumedPositionMs),
+                            style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        )
                     }
                 }
                 if (onUnpin != null) {

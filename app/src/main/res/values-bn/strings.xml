@@ -132,4 +132,59 @@
     <string name="cd_cast">ডিভাইসে কাস্ট</string>
     <string name="cd_equalizer">অডিও ইকুয়ালাইজার</string>
     <string name="cd_queue">প্লেব্যাক কিউ</string>
+
+    <!-- Smart Upgrades: Home, Smart Playlists, Video Tabs, Search & Voice Search -->
+    <string name="home_device_library">আপনার ডিভাইস লাইব্রেরি</string>
+    <string name="home_offline_subtitle">১০০% অফলাইন • শুধুমাত্র ফোনের আসল মিডিয়া ফাইল</string>
+    <string name="home_songs">গান</string>
+    <string name="home_albums">অ্যালবাম</string>
+    <string name="home_artists">শিল্পী</string>
+    <string name="home_videos">ভিডিও</string>
+    <string name="home_local_video_library">লোকাল ভিডিও লাইব্রেরি</string>
+    <string name="home_continue_watching">দেখা চালিয়ে যান</string>
+    <string name="home_recently_added_videos">সম্প্রতি যোগ করা ভিডিও</string>
+    <string name="home_favorite_videos">প্রিয় ভিডিও</string>
+    <string name="home_your_albums">আপনার অ্যালবাম</string>
+
+    <string name="video_tab_video">ভিডিও</string>
+    <string name="video_tab_folder">ফোল্ডার</string>
+    <string name="video_tab_playlist">প্লেলিস্ট</string>
+    <string name="video_all_videos">সব ভিডিও</string>
+    <string name="video_playlists_title">ভিডিও প্লেলিস্ট</string>
+
+    <string name="smart_playlists_title">স্মার্ট প্লেলিস্ট</string>
+    <string name="your_playlists_title">আপনার প্লেলিস্ট</string>
+    <string name="smart_recently_added">সম্প্রতি যোগ করা</string>
+    <string name="smart_most_played">সবচেয়ে বেশি শোনা</string>
+    <string name="smart_favorites">পছন্দসমূহ</string>
+    <string name="smart_never_played">কখনো চালানো হয়নি</string>
+    <string name="smart_long_videos">দীর্ঘ ভিডিও</string>
+
+    <string name="search_title">খুঁজুন</string>
+    <string name="search_placeholder">গান, ভিডিও, অ্যালবাম, শিল্পী, প্লেলিস্ট...</string>
+    <string name="search_recent">সাম্প্রতিক অনুসন্ধান</string>
+    <string name="search_on_device">আপনার ডিভাইসে</string>
+    <string name="search_no_matches">কোনো মিল পাওয়া যায়নি</string>
+    <string name="search_no_matches_subtitle">ডিভাইসে থাকা গান, ভিডিও, অ্যালবাম, শিল্পী বা প্লেলিস্ট খুঁজে দেখুন।</string>
+    <string name="search_section_tracks">গান</string>
+    <string name="search_section_videos">লোকাল ভিডিও</string>
+    <string name="search_section_albums">অ্যালবাম</string>
+    <string name="search_section_artists">শিল্পী</string>
+    <string name="search_section_podcasts">পডকাস্ট</string>
+    <string name="search_section_playlists">প্লেলিস্ট</string>
+    <string name="search_filter_all">সব</string>
+    <string name="search_filter_tracks">গান</string>
+    <string name="search_filter_videos">ভিডিও</string>
+    <string name="search_filter_albums">অ্যালবাম</string>
+    <string name="search_filter_artists">শিল্পী</string>
+    <string name="search_filter_podcasts">পডকাস্ট</string>
+    <string name="search_filter_playlists">প্লেলিস্ট</string>
+    <string name="voice_search_cd">ভয়েস সার্চ</string>
+    <string name="voice_listening">শুনছি… গান বা ভিডিওর নাম বলুন</string>
+    <string name="voice_prompt">গান বা ভিডিওর নাম বলুন</string>
+    <string name="voice_permission_needed">ভয়েস সার্চের জন্য মাইক্রোফোনের অনুমতি প্রয়োজন।</string>
+    <string name="voice_unavailable">এই ডিভাইসে ভয়েস সার্চ উপলব্ধ নয়।</string>
+    <string name="widget_description">হোম স্ক্রিন থেকে গান ও ভিডিও প্লেব্যাক নিয়ন্ত্রণ করুন</string>
+    <string name="widget_idle_title">AUVORA প্লেয়ার</string>
+    <string name="widget_idle_subtitle">গান বা ভিডিও চালাতে ট্যাপ করুন</string>
 </resources>

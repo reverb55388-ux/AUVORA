@@ -3,6 +3,8 @@ package com.example
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -3823,6 +3825,624 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("video_ab_clear").performClick()
         composeRule.waitForIdle()
         assertTrue(composeRule.onAllNodesWithTag("video_ab_repeat_bar").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `network play supports http https smb ftp dlna validates links shows clear errors and remembers recent links`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val store = com.example.data.NetworkMediaStore(app)
+        kotlinx.coroutines.runBlocking { store.clearRecentLinks() }
+
+        // 1. Direct HTTPS video URL validation
+        val httpsRes = com.example.media.NetworkMediaHelper.validateAndPrepare(
+            "https://example.org/videos/concert.mkv",
+            com.example.media.NetworkMediaKind.AUTO,
+        )
+        assertTrue(httpsRes is com.example.media.NetworkLinkResolution.ReadyToPlay)
+        val readyVideo = httpsRes as com.example.media.NetworkLinkResolution.ReadyToPlay
+        assertEquals(com.example.media.NetworkProtocol.HTTPS, readyVideo.protocol)
+        assertEquals(com.example.media.NetworkMediaKind.VIDEO, readyVideo.resolvedKind)
+        assertEquals("concert.mkv", readyVideo.displayTitle)
+        assertEquals(MimeTypes.VIDEO_MATROSKA, readyVideo.mimeType)
+
+        // 2. Direct HTTP audio URL + FTP audio URL
+        val httpAudio = com.example.media.NetworkMediaHelper.validateAndPrepare(
+            "http://192.168.1.50:8080/music/theme.flac",
+            com.example.media.NetworkMediaKind.AUTO,
+        ) as com.example.media.NetworkLinkResolution.ReadyToPlay
+        assertEquals(com.example.media.NetworkProtocol.HTTP, httpAudio.protocol)
+        assertEquals(com.example.media.NetworkMediaKind.AUDIO, httpAudio.resolvedKind)
+
+        val ftpRes = com.example.media.NetworkMediaHelper.validateAndPrepare(
+            "ftp://192.168.1.20/share/live.mp4",
+            com.example.media.NetworkMediaKind.AUTO,
+        ) as com.example.media.NetworkLinkResolution.ReadyToPlay
+        assertEquals(com.example.media.NetworkProtocol.FTP, ftpRes.protocol)
+
+        // 3. DLNA host:port/path maps cleanly to HTTP stream; DLNA without path shows friendly error
+        val dlnaReady = com.example.media.NetworkMediaHelper.validateAndPrepare(
+            "dlna://192.168.1.88:8200/MediaItems/101.mp4",
+            com.example.media.NetworkMediaKind.AUTO,
+        ) as com.example.media.NetworkLinkResolution.ReadyToPlay
+        assertEquals("http://192.168.1.88:8200/MediaItems/101.mp4", dlnaReady.playableUri)
+
+        val dlnaErr = com.example.media.NetworkMediaHelper.validateAndPrepare(
+            "dlna://192.168.1.88",
+            com.example.media.NetworkMediaKind.AUTO,
+        )
+        assertTrue(dlnaErr is com.example.media.NetworkLinkResolution.Error)
+
+        // 4. Unreachable SMB share gives clear message & records saveable URL cleanly
+        val smbErr = kotlinx.coroutines.runBlocking {
+            com.example.media.NetworkMediaHelper.resolveForPlayback(
+                "smb://127.0.0.1/Movies/film.mp4",
+                com.example.media.NetworkMediaKind.AUTO,
+            )
+        }
+        assertTrue(smbErr is com.example.media.NetworkLinkResolution.Error)
+        assertTrue((smbErr as com.example.media.NetworkLinkResolution.Error).message.contains("SMB", ignoreCase = true))
+
+        // 5. Friendly PlaybackException messages for network failures
+        val netErrMsg = MediaPlaybackFactory.friendlyPlaybackErrorMessage(
+            PlaybackException(
+                "connect failed",
+                null,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            ),
+            mediaLabel = "concert.mkv",
+            isVideo = true,
+        )
+        assertTrue(netErrMsg.contains("Could not connect", ignoreCase = true))
+
+        // 6. Persist & deduplicate recent network links in DataStore
+        kotlinx.coroutines.runBlocking {
+            store.saveRecentLink(
+                com.example.media.RecentNetworkLink(
+                    url = "https://example.org/videos/concert.mkv",
+                    title = "concert.mkv",
+                    protocol = com.example.media.NetworkProtocol.HTTPS,
+                    mediaKind = com.example.media.NetworkMediaKind.VIDEO,
+                    lastPlayedAtMs = 100L,
+                )
+            )
+            store.saveRecentLink(
+                com.example.media.RecentNetworkLink(
+                    url = "http://192.168.1.50:8080/music/theme.flac",
+                    title = "theme.flac",
+                    protocol = com.example.media.NetworkProtocol.HTTP,
+                    mediaKind = com.example.media.NetworkMediaKind.AUDIO,
+                    lastPlayedAtMs = 200L,
+                )
+            )
+        }
+        val persistedLinks = kotlinx.coroutines.runBlocking { store.recentLinksFlow.first() }
+        assertEquals(2, persistedLinks.size)
+        assertEquals("http://192.168.1.50:8080/music/theme.flac", persistedLinks.first().url)
+
+        // 7. NetworkStreamSheet UI: invalid link shows error banner; valid link triggers playback & lists recent links
+        var playedResolved by mutableStateOf<com.example.media.NetworkLinkResolution.ReadyToPlay?>(null)
+        var recordedLinks by mutableStateOf(persistedLinks)
+        composeRule.setContent {
+            AuvoraTheme {
+                com.example.ui.components.NetworkStreamSheet(
+                    recentLinks = recordedLinks,
+                    onDismiss = {},
+                    onPlayResolvedStream = { playedResolved = it },
+                    onRecordRecentLink = { link ->
+                        recordedLinks = (listOf(link) + recordedLinks.filterNot { it.url == link.url })
+                    },
+                    onRemoveRecentLink = { url -> recordedLinks = recordedLinks.filterNot { it.url == url } },
+                    onClearRecentLinks = { recordedLinks = emptyList() },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("network_recent_links_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("network_recent_item_0").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("network_url_input").performTextReplacement("not-a-valid-link")
+        composeRule.onNodeWithTag("network_play_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("network_error_banner").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("network_url_input").performTextReplacement("https://example.org/audio/demo.mp3")
+        composeRule.onNodeWithTag("network_play_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals("https://example.org/audio/demo.mp3", playedResolved?.normalizedUrl)
+        assertEquals(com.example.media.NetworkMediaKind.AUDIO, playedResolved?.resolvedKind)
+    }
+
+    @Test
+    fun `resume and history persists exact song and video positions offers continue and shows Continue Watching row on Home`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val trackA = unitTestTrack(id = "resume_song_a", title = "Midnight Signal")
+        val trackB = unitTestTrack(id = "resume_song_b", title = "Dawn Echo")
+        val vm1 = SonoraViewModel(app)
+
+        vm1.playTrack(trackA, listOf(trackA, trackB))
+        vm1.seekTo(84)
+        vm1.pauseIfPlaying()
+        assertEquals(84, vm1.uiState.value.trackPositionsSec[trackA.id])
+
+        // Switch to another track then reopen trackA -> should offer Continue from 1:24
+        vm1.playTrack(trackB, listOf(trackA, trackB))
+        assertEquals(trackB.id, vm1.uiState.value.currentTrack?.id)
+
+        // Fresh ViewModel reloads persisted song position from DataStore
+        val vm2 = SonoraViewModel(app)
+        kotlinx.coroutines.runBlocking<Unit> {
+            repeat(80) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                if ((vm2.uiState.value.trackPositionsSec[trackA.id] ?: 0) == 84) return@runBlocking
+                kotlinx.coroutines.delay(25L)
+            }
+        }
+        assertEquals(84, vm2.uiState.value.trackPositionsSec[trackA.id])
+
+        // Reopening song offers Continue from 1:24 or Start Over
+        vm2.playTrack(trackA, listOf(trackA, trackB))
+        val offer = vm2.uiState.value.pendingTrackResumeOffer
+        assertNotNull(offer)
+        assertEquals(trackA.id, offer?.track?.id)
+        assertEquals(84, offer?.savedPositionSec)
+
+        vm2.confirmTrackResume(resumeFromSaved = true)
+        assertNull(vm2.uiState.value.pendingTrackResumeOffer)
+        assertEquals(trackA.id, vm2.uiState.value.currentTrack?.id)
+        assertEquals(84, vm2.uiState.value.positionSeconds)
+
+        // Saving video position persists and populates Continue Watching on Home + VideoPlayer offer card
+        val videoVm = VideoLibraryViewModel(app)
+        val clip = unitTestVideo(id = 8901L, title = "Sunset Timelapse", durationMs = 150_000L)
+        videoVm.savePlaybackPosition(clip.uriString, positionMs = 46_000L, durationMs = clip.durationMs)
+        assertEquals(46_000L, videoVm.uiState.value.playbackPositionsMs[clip.uriString])
+
+        val videoVmReloaded = VideoLibraryViewModel(app)
+        kotlinx.coroutines.runBlocking<Unit> {
+            repeat(80) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                if ((videoVmReloaded.uiState.value.playbackPositionsMs[clip.uriString] ?: 0L) == 46_000L) return@runBlocking
+                kotlinx.coroutines.delay(25L)
+            }
+        }
+        assertEquals(46_000L, videoVmReloaded.uiState.value.playbackPositionsMs[clip.uriString])
+
+        val showVideoPlayer = androidx.compose.runtime.mutableStateOf(false)
+        composeRule.setContent {
+            AuvoraTheme {
+                if (!showVideoPlayer.value) {
+                    com.example.ui.screens.HomeScreen(
+                        state = vm2.uiState.value,
+                        localVideoCount = 1,
+                        videoPermissionStatus = VideoPermissionStatus.GRANTED,
+                        bottomPadding = 0.dp,
+                        onSearchClick = {},
+                        onNotificationsClick = {},
+                        onMusicClick = {},
+                        onLocalVideosClick = {},
+                        onSeeAllAlbumsClick = {},
+                        onArtistsClick = {},
+                        onPodcastsClick = {},
+                        onAlbumClick = {},
+                        onPlayAlbum = {},
+                        onArtistClick = {},
+                        onPodcastEpisodeClick = {},
+                        onPlayPodcastEpisode = {},
+                        onTrackClick = {},
+                        onRefreshMedia = {},
+                        continueWatchingVideos = listOf(clip),
+                        videoPositionsMs = videoVmReloaded.uiState.value.playbackPositionsMs,
+                    )
+                } else {
+                    VideoPlayerScreen(
+                        video = clip,
+                        playlist = listOf(clip),
+                        savedPositionMs = videoVmReloaded.uiState.value.playbackPositionsMs[clip.uriString] ?: 0L,
+                        initialSpeed = 1.0f,
+                        isFavorite = false,
+                        playerSettings = VideoPlayerSettings(),
+                        hasSeenGestureTutorial = true,
+                        onBackClick = {},
+                        onSelectVideo = {},
+                        onToggleFavorite = {},
+                        onSavePosition = videoVmReloaded::savePlaybackPosition,
+                        onSaveSpeed = {},
+                        onPauseMusicPlayback = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Continue Watching").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_continue_watching_row").assertIsDisplayed()
+        composeRule.onNodeWithText("Sunset Timelapse").assertIsDisplayed()
+
+        showVideoPlayer.value = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_resume_offer_card").assertIsDisplayed()
+        composeRule.onNodeWithText("Continue from 00:46?").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_resume_continue_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_resume_restart_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(null, videoVmReloaded.uiState.value.playbackPositionsMs[clip.uriString])
+    }
+
+    @Test
+    fun smartPlaylistsAutoUpdateFromLibraryAndCoexistWithUserPlaylists() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+
+        val shortOld = unitTestVideo(id = 7101L, title = "Short Intro", durationMs = 45_000L).copy(dateAddedSeconds = 100L)
+        val longRecent = unitTestVideo(id = 7102L, title = "Full Concert Documentary", durationMs = 420_000L).copy(dateAddedSeconds = 300L)
+        val midFav = unitTestVideo(id = 7103L, title = "Travel Vlog", durationMs = 180_000L).copy(dateAddedSeconds = 200L)
+        val allVideos = listOf(shortOld, longRecent, midFav)
+
+        // Play shortOld twice via ViewModel so playCount & history persist cleanly
+        val videoVm = VideoLibraryViewModel(app)
+        videoVm.prepareVideoPlayback(shortOld, allVideos)
+        videoVm.prepareVideoPlayback(shortOld, allVideos)
+        videoVm.toggleFavorite(midFav.uriString)
+        videoVm.createVideoPlaylist("Roadtrip Favorites", "Custom clips")
+
+        val videoUi = VideoLibraryUiState(
+            videos = allVideos,
+            videoPlaylists = videoVm.uiState.value.videoPlaylists,
+            favoriteUris = videoVm.uiState.value.favoriteUris,
+            history = videoVm.uiState.value.history,
+            videoPlayCounts = videoVm.uiState.value.videoPlayCounts,
+            selectedFilter = VideoLibraryFilter.PLAYLISTS,
+        )
+        val smartMap = videoUi.smartVideoPlaylists.associateBy { it.title }
+        assertEquals(
+            setOf("Recently Added", "Most Played", "Favorites", "Never Played", "Long Videos"),
+            smartMap.keys,
+        )
+        // Recently Added ordered newest first
+        assertEquals(
+            listOf(longRecent.uriString, midFav.uriString, shortOld.uriString),
+            smartMap.getValue("Recently Added").videoUris,
+        )
+        // Most Played contains shortOld
+        assertEquals(listOf(shortOld.uriString), smartMap.getValue("Most Played").videoUris)
+        // Favorites contains midFav
+        assertEquals(listOf(midFav.uriString), smartMap.getValue("Favorites").videoUris)
+        // Never Played excludes shortOld
+        assertEquals(
+            setOf(longRecent.uriString, midFav.uriString),
+            smartMap.getValue("Never Played").videoUris.toSet(),
+        )
+        // Long Videos contains only >= 5 min videos
+        assertEquals(listOf(longRecent.uriString), smartMap.getValue("Long Videos").videoUris)
+
+        // Confirm play count persists on reload
+        val videoVmReloaded = VideoLibraryViewModel(app)
+        kotlinx.coroutines.runBlocking<Unit> {
+            repeat(80) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                if ((videoVmReloaded.uiState.value.videoPlayCounts[shortOld.uriString] ?: 0) >= 2) return@runBlocking
+                kotlinx.coroutines.delay(25L)
+            }
+        }
+        assertEquals(2, videoVmReloaded.uiState.value.videoPlayCounts[shortOld.uriString])
+
+        // Verify audio smart playlists as well
+        val tr1 = unitTestTrack(id = "smart_tr_1", title = "Dawn Synth").copy(dateAddedSeconds = 100L)
+        val tr2 = unitTestTrack(id = "smart_tr_2", title = "Night Acoustic").copy(dateAddedSeconds = 500L)
+        val audioVm = SonoraViewModel(app)
+        audioVm.playTrack(tr1, listOf(tr1, tr2), offerResume = false)
+        audioVm.toggleFavoriteTrack(tr2.id)
+        val audioState = audioVm.uiState.value.copy(tracks = listOf(tr1, tr2))
+        val audioSmart = audioState.smartPlaylists.associateBy { it.title }
+        assertEquals(listOf(tr2.id, tr1.id), audioSmart.getValue("Recently Added").trackIds)
+        assertEquals(listOf(tr1.id), audioSmart.getValue("Most Played").trackIds)
+        assertEquals(listOf(tr2.id), audioSmart.getValue("Favorites").trackIds)
+        assertEquals(listOf(tr2.id), audioSmart.getValue("Never Played").trackIds)
+
+        // Render VideoLibraryScreen Playlist tab: confirms 3 tabs preserved, Smart Playlists + User Playlist shown
+        var selectedPlaylistId by mutableStateOf<String?>(null)
+        composeRule.setContent {
+            AuvoraTheme {
+                VideoLibraryScreen(
+                    state = videoUi.copy(selectedPlaylistId = selectedPlaylistId),
+                    ambientGlowEnabled = false,
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onRefreshClick = {},
+                    onSelectFilter = {},
+                    onSelectFolder = {},
+                    onSelectSort = {},
+                    onSearchQueryChange = {},
+                    onPlayVideo = { _, _ -> },
+                    onToggleFavorite = {},
+                    onOpenOptions = {},
+                    onDismissOptions = {},
+                    onOpenInfoDialog = {},
+                    onDismissInfoDialog = {},
+                    onOpenOriginalLocation = {},
+                    onRemoveFromLibraryOnly = {},
+                    onRestoreHidden = {},
+                    onClearHistory = {},
+                    loadThumbnail = { null },
+                    onSelectPlaylist = { selectedPlaylistId = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("smart_video_playlists_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_playlist_smart_video_recently_added").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_playlist_smart_video_most_played").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_playlist_smart_video_favorites").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_playlist_smart_video_never_played").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_playlist_smart_video_long_videos").assertIsDisplayed()
+        // Custom user playlist still present alongside Smart Playlists and + button remains on tab bar
+        composeRule.onNodeWithText("Roadtrip Favorites").assertIsDisplayed()
+        composeRule.onNodeWithTag("new_video_playlist_button").assertIsDisplayed()
+
+        // Opening Long Videos shows only the long video and hides manual Add button
+        composeRule.onNodeWithTag("video_playlist_smart_video_long_videos").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Full Concert Documentary").assertIsDisplayed()
+        composeRule.onNodeWithTag("playlist_add_videos_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun voiceSearchAndBanglaArabicRtlLanguagesWorkOffline() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+
+        // 1. Offline speech recognition intent & result parsing
+        val bnIntent = com.example.media.VoiceSearchHelper.buildRecognizerIntent("bn", "Say song")
+        assertTrue(bnIntent.getBooleanExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, false))
+        assertEquals("bn-BD", bnIntent.getStringExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE))
+
+        val arIntent = com.example.media.VoiceSearchHelper.buildRecognizerIntent("ar", "Say song")
+        assertEquals("ar-SA", arIntent.getStringExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE))
+
+        val spokenIntent = android.content.Intent().putStringArrayListExtra(
+            android.speech.RecognizerIntent.EXTRA_RESULTS,
+            arrayListOf("Aurora"),
+        )
+        assertEquals("Aurora", com.example.media.VoiceSearchHelper.extractQueryFromResultIntent(spokenIntent))
+
+        // 2. Default language is English
+        val vm = SonoraViewModel(app)
+        assertEquals("en", vm.uiState.value.settings.languageTag)
+
+        val spokenTrack = unitTestTrack(id = "voice_tr_1", title = "Aurora Skyline")
+        val otherTrack = unitTestTrack(id = "voice_tr_2", title = "Midnight Rain")
+        val spokenVideo = unitTestVideo(id = 7201L, title = "Aurora Drone Flight", durationMs = 95_000L)
+        var searchQuery by mutableStateOf("")
+        var currentLang by mutableStateOf("en")
+        var observedLayoutDir by mutableStateOf<androidx.compose.ui.unit.LayoutDirection?>(null)
+        var showHome by mutableStateOf(false)
+
+        composeRule.setContent {
+            AuvoraTheme(languageTag = currentLang) {
+                observedLayoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
+                if (!showHome) {
+                    com.example.ui.screens.SearchScreen(
+                        state = vm.uiState.value.copy(
+                            tracks = listOf(spokenTrack, otherTrack),
+                            searchQuery = searchQuery,
+                            settings = vm.uiState.value.settings.copy(languageTag = currentLang),
+                        ),
+                        bottomPadding = 0.dp,
+                        onBackClick = {},
+                        onQueryChange = { searchQuery = it },
+                        onSubmitQuery = { searchQuery = it },
+                        onRemoveRecent = {},
+                        onSelectFilter = {},
+                        onTrackClick = {},
+                        onAlbumClick = {},
+                        onArtistClick = {},
+                        onPodcastClick = {},
+                        onPlaylistClick = {},
+                        onTrackMoreClick = {},
+                        localVideos = listOf(spokenVideo),
+                    )
+                } else {
+                    com.example.ui.screens.HomeScreen(
+                        state = vm.uiState.value.copy(
+                            tracks = listOf(spokenTrack),
+                            localTracks = listOf(spokenTrack),
+                            settings = vm.uiState.value.settings.copy(languageTag = currentLang),
+                        ),
+                        localVideoCount = 1,
+                        videoPermissionStatus = VideoPermissionStatus.GRANTED,
+                        bottomPadding = 0.dp,
+                        onSearchClick = {},
+                        onNotificationsClick = {},
+                        onMusicClick = {},
+                        onLocalVideosClick = {},
+                        onSeeAllAlbumsClick = {},
+                        onArtistsClick = {},
+                        onPodcastsClick = {},
+                        onAlbumClick = {},
+                        onPlayAlbum = {},
+                        onArtistClick = {},
+                        onPodcastEpisodeClick = {},
+                        onPlayPodcastEpisode = {},
+                        onTrackClick = {},
+                        onRefreshMedia = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search_voice_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        // Apply extracted voice query and confirm both track & video results appear
+        searchQuery = com.example.media.VoiceSearchHelper.extractQueryFromResultIntent(spokenIntent).orEmpty()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Aurora Skyline").assertIsDisplayed()
+        composeRule.onNodeWithText("Aurora Drone Flight").assertIsDisplayed()
+        composeRule.onNodeWithText("Midnight Rain").assertDoesNotExist()
+        assertEquals(androidx.compose.ui.unit.LayoutDirection.Ltr, observedLayoutDir)
+
+        // 3. Switch to Bangla (bn): translated Bangla UI + LTR + persisted choice
+        showHome = true
+        searchQuery = ""
+        currentLang = "bn"
+        vm.updateLanguage("bn")
+        composeRule.waitForIdle()
+        assertEquals(androidx.compose.ui.unit.LayoutDirection.Ltr, observedLayoutDir)
+        composeRule.onNodeWithText("আপনার ডিভাইস লাইব্রেরি").assertIsDisplayed()
+
+        // 4. Switch to Arabic (ar): translated Arabic UI + RTL + persisted choice
+        currentLang = "ar"
+        vm.updateLanguage("ar")
+        composeRule.waitForIdle()
+        assertEquals(androidx.compose.ui.unit.LayoutDirection.Rtl, observedLayoutDir)
+        composeRule.onNodeWithText("مكتبة جهازك").assertIsDisplayed()
+
+        val vmReloaded = SonoraViewModel(app)
+        kotlinx.coroutines.runBlocking<Unit> {
+            repeat(80) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                if (vmReloaded.uiState.value.prefsLoaded && vmReloaded.uiState.value.settings.languageTag == "ar") {
+                    return@runBlocking
+                }
+                kotlinx.coroutines.delay(25L)
+            }
+        }
+        assertEquals("ar", vmReloaded.uiState.value.settings.languageTag)
+    }
+
+    @Test
+    fun homeScreenWidgetAndLightDarkAccentThemesWorkAndPersist() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val widgetProvider = com.example.widget.AuvoraPlaybackWidgetProvider()
+
+        // 1. Update widget with a song name & verify inflated RemoteViews displays song + controls
+        com.example.widget.AuvoraPlaybackWidgetProvider.updateWidgetState(
+            context = app,
+            title = "Neon Midnight",
+            subtitle = "AUVORA Synth",
+            isPlaying = true,
+            isVideo = false,
+        )
+        val songViews = com.example.widget.AuvoraPlaybackWidgetProvider.buildRemoteViews(
+            app,
+            com.example.widget.AuvoraPlaybackWidgetProvider.readSnapshot(app),
+        )
+        val container = android.widget.FrameLayout(app)
+        val appliedSongView = songViews.apply(app, container)
+        val songTitleView = appliedSongView.findViewById<android.widget.TextView>(R.id.widget_title)
+        assertEquals("Neon Midnight", songTitleView.text.toString())
+        assertNotNull(appliedSongView.findViewById<android.view.View>(R.id.widget_btn_prev))
+        assertNotNull(appliedSongView.findViewById<android.view.View>(R.id.widget_btn_play_pause))
+        assertNotNull(appliedSongView.findViewById<android.view.View>(R.id.widget_btn_next))
+
+        // 2. Dispatch widget actions (Play/Pause, Next, Previous) to registered controller
+        var playPauseCount = 0
+        var nextCount = 0
+        var prevCount = 0
+        val unregisterVideo = com.example.widget.AuvoraWidgetActionDispatcher.registerVideoController(
+            onPlayPause = { playPauseCount++ },
+            onNext = { nextCount++ },
+            onPrevious = { prevCount++ },
+        )
+        try {
+            com.example.widget.AuvoraPlaybackWidgetProvider.updateWidgetState(
+                context = app,
+                title = "4K Glacier Flight",
+                subtitle = "Travel Clips",
+                isPlaying = false,
+                isVideo = true,
+            )
+            val videoViews = com.example.widget.AuvoraPlaybackWidgetProvider.buildRemoteViews(
+                app,
+                com.example.widget.AuvoraPlaybackWidgetProvider.readSnapshot(app),
+            )
+            val appliedVideoView = videoViews.apply(app, container)
+            val videoTitleView = appliedVideoView.findViewById<android.widget.TextView>(R.id.widget_title)
+            assertEquals("4K Glacier Flight", videoTitleView.text.toString())
+
+            widgetProvider.onReceive(
+                app,
+                android.content.Intent(app, com.example.widget.AuvoraPlaybackWidgetProvider::class.java)
+                    .setAction(com.example.widget.AuvoraPlaybackWidgetProvider.ACTION_WIDGET_PLAY_PAUSE),
+            )
+            widgetProvider.onReceive(
+                app,
+                android.content.Intent(app, com.example.widget.AuvoraPlaybackWidgetProvider::class.java)
+                    .setAction(com.example.widget.AuvoraPlaybackWidgetProvider.ACTION_WIDGET_NEXT),
+            )
+            widgetProvider.onReceive(
+                app,
+                android.content.Intent(app, com.example.widget.AuvoraPlaybackWidgetProvider::class.java)
+                    .setAction(com.example.widget.AuvoraPlaybackWidgetProvider.ACTION_WIDGET_PREVIOUS),
+            )
+            assertEquals(1, playPauseCount)
+            assertEquals(1, nextCount)
+            assertEquals(1, prevCount)
+        } finally {
+            unregisterVideo()
+        }
+
+        // 3. Light theme, Dark theme & Accent color swatches apply & persist via DataStore
+        val vm = SonoraViewModel(app)
+        var observedIsDark = true
+        var observedBgColor = Color.Unspecified
+        var observedPrimaryColor = Color.Unspecified
+
+        composeRule.setContent {
+            val state by vm.uiState.collectAsState()
+            com.example.ui.theme.AuvoraTheme(
+                appearanceMode = state.settings.appearanceMode,
+                accentPalette = state.settings.accentPalette,
+                languageTag = state.settings.languageTag,
+            ) {
+                observedIsDark = com.example.ui.theme.LocalAuvoraIsDark.current
+                observedBgColor = MaterialTheme.colorScheme.background
+                observedPrimaryColor = MaterialTheme.colorScheme.primary
+                com.example.ui.screens.ThemeScreen(
+                    appearanceMode = state.settings.appearanceMode,
+                    mediaViewStyle = state.settings.mediaViewStyle,
+                    accentPalette = state.settings.accentPalette,
+                    ambientGlowEnabled = state.settings.ambientGlowEnabled,
+                    bottomPadding = 0.dp,
+                    onBackClick = {},
+                    onSelectAppearanceMode = { mode -> vm.updateThemePreferences(appearanceMode = mode) },
+                    onSelectViewStyle = { style -> vm.updateThemePreferences(mediaViewStyle = style) },
+                    onSelectAccentPalette = { palette -> vm.updateThemePreferences(accentPalette = palette) },
+                    onSaveChanges = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        assertTrue(observedIsDark)
+        assertEquals(Color(AccentPalette.VIOLET.primaryHex), observedPrimaryColor)
+
+        // Switch to Light theme + Blue accent + Green accent
+        composeRule.onNodeWithTag("theme_mode_light").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(observedIsDark)
+        assertEquals(Color(0xFFF6F5FA), observedBgColor)
+
+        composeRule.onNodeWithTag("accent_swatch_blue").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(Color(AccentPalette.BLUE.primaryHex), observedPrimaryColor)
+
+        composeRule.onNodeWithTag("accent_swatch_green").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(Color(AccentPalette.GREEN.primaryHex), observedPrimaryColor)
+
+        val vmReloaded = SonoraViewModel(app)
+        kotlinx.coroutines.runBlocking<Unit> {
+            repeat(80) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                val s = vmReloaded.uiState.value.settings
+                if (vmReloaded.uiState.value.prefsLoaded &&
+                    s.appearanceMode == AppearanceMode.LIGHT &&
+                    s.accentPalette == AccentPalette.GREEN
+                ) {
+                    return@runBlocking
+                }
+                kotlinx.coroutines.delay(25L)
+            }
+        }
+        assertEquals(AppearanceMode.LIGHT, vmReloaded.uiState.value.settings.appearanceMode)
+        assertEquals(AccentPalette.GREEN, vmReloaded.uiState.value.settings.accentPalette)
     }
 
     private fun unitTestArtist(id: String, name: String) = Artist(

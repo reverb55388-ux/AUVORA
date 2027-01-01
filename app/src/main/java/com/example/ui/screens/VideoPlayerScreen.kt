@@ -209,6 +209,8 @@ import kotlin.math.roundToInt
 import com.example.ui.components.AuvoraFallbackArtworkImage
 import com.example.ui.components.EqualizerSheet
 import com.example.ui.components.SonoraFilterPill
+import com.example.widget.AuvoraPlaybackWidgetProvider
+import com.example.widget.AuvoraWidgetActionDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -322,10 +324,10 @@ fun VideoPlayerScreen(
     var resumedBannerText by remember(video.uriString) {
         mutableStateOf(
             if (playerSettings.resumePlaybackEnabled &&
-                savedPositionMs > 2000L &&
-                (video.durationMs <= 0L || savedPositionMs < video.durationMs - 3000L)
+                savedPositionMs > 1500L &&
+                (video.durationMs <= 0L || savedPositionMs < video.durationMs - 2500L)
             ) {
-                "Resumed from ${formatVideoDuration(savedPositionMs)}"
+                "Continue from ${formatVideoDuration(savedPositionMs)}?"
             } else null,
         )
     }
@@ -762,7 +764,7 @@ fun VideoPlayerScreen(
 
     LaunchedEffect(resumedBannerText) {
         if (resumedBannerText != null) {
-            delay(4000L)
+            delay(8000L)
             resumedBannerText = null
         }
     }
@@ -902,6 +904,45 @@ fun VideoPlayerScreen(
     val currentIndex = playlist.indexOfFirst { it.uriString == video.uriString }
     val hasPrev = currentIndex > 0
     val hasNext = currentIndex in 0 until playlist.lastIndex
+
+    LaunchedEffect(video.uriString, isPlaying) {
+        AuvoraPlaybackWidgetProvider.updateWidgetState(
+            context = context,
+            title = video.title.ifBlank { video.displayName },
+            subtitle = video.folderName.ifBlank { "Video" },
+            isPlaying = isPlaying,
+            isVideo = true,
+        )
+    }
+
+    DisposableEffect(exoPlayer, video.uriString, playlist) {
+        val unregister = AuvoraWidgetActionDispatcher.registerVideoController(
+            onPlayPause = {
+                if (exoPlayer.isPlaying || exoPlayer.playWhenReady) {
+                    exoPlayer.pause()
+                    exoPlayer.playWhenReady = false
+                    isPlaying = false
+                } else {
+                    exoPlayer.playWhenReady = true
+                    exoPlayer.play()
+                    isPlaying = true
+                }
+            },
+            onNext = {
+                if (hasNext) {
+                    onSelectVideo(playlist[currentIndex + 1])
+                }
+            },
+            onPrevious = {
+                if (exoPlayer.currentPosition > 4000L || !hasPrev) {
+                    exoPlayer.seekTo(0L)
+                } else {
+                    onSelectVideo(playlist[currentIndex - 1])
+                }
+            },
+        )
+        onDispose { unregister() }
+    }
 
     fun applyVolume(fraction: Float) {
         val clamped = fraction.coerceIn(0f, 1f)
@@ -1734,29 +1775,40 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Resume Banner Chip
+        // Continue Watching Offer Card (Continue vs Start Over)
         resumedBannerText?.let { msg ->
             Surface(
                 shape = RoundedCornerShape(50),
-                color = AmoledPanel.copy(alpha = 0.88f),
+                color = AmoledPanel.copy(alpha = 0.92f),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 60.dp)
-                    .border(0.75.dp, NeonViolet.copy(alpha = 0.7f), RoundedCornerShape(50)),
+                    .border(0.9.dp, NeonViolet.copy(alpha = 0.78f), RoundedCornerShape(50))
+                    .testTag("video_resume_offer_card"),
             ) {
                 Row(
                     modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(msg, style = MaterialTheme.typography.labelMedium.copy(color = Color.White))
+                    Text(msg, style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.Medium))
+                    TextButton(
+                        onClick = {
+                            resumedBannerText = null
+                        },
+                        modifier = Modifier.testTag("video_resume_continue_button"),
+                    ) {
+                        Text("Continue", color = Color(0xFF4ADE80), fontWeight = FontWeight.Bold)
+                    }
                     TextButton(
                         onClick = {
                             exoPlayer.seekTo(0L)
                             currentPositionMs = 0L
+                            onSavePosition(video.uriString, 0L, totalDurationMs)
                             resumedBannerText = null
                         },
+                        modifier = Modifier.testTag("video_resume_restart_button"),
                     ) {
-                        Text("Restart", color = NeonVioletBright, fontWeight = FontWeight.Bold)
+                        Text("Start Over", color = NeonVioletBright, fontWeight = FontWeight.Bold)
                     }
                 }
             }

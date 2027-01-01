@@ -77,6 +77,8 @@ data class VideoLibraryUiState(
     val privatePinError: String? = null,
     val showPrivateFolderSheet: Boolean = false,
     val pendingPrivateVideoToMove: LocalVideo? = null,
+    val transientNetworkVideo: LocalVideo? = null,
+    val videoPlayCounts: Map<String, Int> = emptyMap(),
     val statusMessage: String? = null,
 ) {
     val recentlyAdded: List<LocalVideo>
@@ -88,7 +90,7 @@ data class VideoLibraryUiState(
     val continueWatching: List<LocalVideo>
         get() = videos.filter { v ->
             val pos = playbackPositionsMs[v.uriString] ?: 0L
-            pos > 1500L && (v.durationMs <= 0L || pos < v.durationMs - 3000L)
+            pos > 0L && (v.durationMs <= 0L || pos < v.durationMs - 2500L)
         }
             .sortedByDescending { v -> history.firstOrNull { it.uriString == v.uriString }?.playedAtEpochMs ?: 0L }
             .take(8)
@@ -160,8 +162,64 @@ data class VideoLibraryUiState(
             }
         }
 
+    val smartVideoPlaylists: List<VideoPlaylist>
+        get() {
+            val playedUris = history.mapTo(HashSet()) { it.uriString }
+            val recentUris = videos.sortedByDescending { it.dateAddedSeconds }.take(25).map { it.uriString }
+            val mostPlayedUris = videos
+                .filter { (videoPlayCounts[it.uriString] ?: 0) > 0 }
+                .sortedByDescending { videoPlayCounts[it.uriString] ?: 0 }
+                .take(25)
+                .map { it.uriString }
+            val favUrisList = videos.filter { it.uriString in favoriteUris }.map { it.uriString }
+            val neverPlayedUris = videos
+                .filter { (videoPlayCounts[it.uriString] ?: 0) == 0 && it.uriString !in playedUris }
+                .map { it.uriString }
+            val longVideoUris = videos
+                .filter { it.durationMs >= 300_000L }
+                .sortedByDescending { it.durationMs }
+                .map { it.uriString }
+            return listOf(
+                VideoPlaylist(
+                    id = "smart_video_recently_added",
+                    title = "Recently Added",
+                    description = "Auto • Newest videos",
+                    videoUris = recentUris,
+                    isSmartPlaylist = true,
+                ),
+                VideoPlaylist(
+                    id = "smart_video_most_played",
+                    title = "Most Played",
+                    description = "Auto • Most watched",
+                    videoUris = mostPlayedUris,
+                    isSmartPlaylist = true,
+                ),
+                VideoPlaylist(
+                    id = "smart_video_favorites",
+                    title = "Favorites",
+                    description = "Auto • Favorite videos",
+                    videoUris = favUrisList,
+                    isSmartPlaylist = true,
+                ),
+                VideoPlaylist(
+                    id = "smart_video_never_played",
+                    title = "Never Played",
+                    description = "Auto • Unwatched videos",
+                    videoUris = neverPlayedUris,
+                    isSmartPlaylist = true,
+                ),
+                VideoPlaylist(
+                    id = "smart_video_long_videos",
+                    title = "Long Videos",
+                    description = "Auto • 5 min or longer",
+                    videoUris = longVideoUris,
+                    isSmartPlaylist = true,
+                ),
+            )
+        }
+
     val activePlaylist: VideoPlaylist?
-        get() = videoPlaylists.firstOrNull { it.id == selectedPlaylistId }
+        get() = (videoPlaylists + smartVideoPlaylists).firstOrNull { it.id == selectedPlaylistId }
 
     val filteredVideos: List<LocalVideo>
         get() {
@@ -204,7 +262,7 @@ data class VideoLibraryUiState(
         }
 
     val activeVideo: LocalVideo?
-        get() = (videos + privateVideos).firstOrNull { it.uriString == activeVideoUri }
+        get() = (videos + privateVideos + listOfNotNull(transientNetworkVideo)).firstOrNull { it.uriString == activeVideoUri }
 }
 
 class VideoLibraryViewModel(application: Application) : AndroidViewModel(application) {
@@ -224,6 +282,8 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
     private var pendingBatchAddToNewPlaylist = false
     private val playlistWriteMutex = Mutex()
     private val pendingPlaylistWrites = AtomicInteger(0)
+    private val pendingPlayCountsLock = Any()
+    private val pendingVideoPlayCounts = mutableMapOf<String, Int>()
 
     init {
         val initialStatus = MediaPermissions.refresh(application).videoStatus
@@ -244,6 +304,17 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                     latestPrefs.privateVideoUris != prefs.privateVideoUris
                 val attributionChanged = latestPrefs.sourceAttributions != prefs.sourceAttributions
                 latestPrefs = prefs
+                val resolvedPlayCounts = synchronized(pendingPlayCountsLock) {
+                    val merged = prefs.playCounts.toMutableMap()
+                    val resolved = mutableListOf<String>()
+                    pendingVideoPlayCounts.forEach { (uri, target) ->
+                        val persisted = prefs.playCounts[uri] ?: 0
+                        if (persisted >= target) resolved.add(uri)
+                        else merged[uri] = target
+                    }
+                    resolved.forEach { pendingVideoPlayCounts.remove(it) }
+                    merged
+                }
                 _uiState.update { state ->
                     val updatedVideos = if (attributionChanged) state.videos.map(::applyOverrideToVideo) else state.videos
                     val updatedHidden = if (attributionChanged) state.hiddenVideos.map(::applyOverrideToVideo) else state.hiddenVideos
@@ -259,6 +330,7 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
                         discoveredSources = prefs.discoveredSources,
                         hasSeenPlayerTutorial = prefs.hasSeenPlayerTutorial,
                         subtitleConfigsByVideo = prefs.subtitleConfigsByVideo,
+                        videoPlayCounts = resolvedPlayCounts,
                         videos = updatedVideos,
                         hiddenVideos = updatedHidden,
                         privateVideos = updatedPrivate,
@@ -687,19 +759,42 @@ class VideoLibraryViewModel(application: Application) : AndroidViewModel(applica
         val list = (playlist ?: _uiState.value.filteredVideos.ifEmpty { _uiState.value.videos })
             .map { it.uriString }
             .ifEmpty { listOf(video.uriString) }
+        val nextCount = (_uiState.value.videoPlayCounts[video.uriString] ?: 0) + 1
+        synchronized(pendingPlayCountsLock) {
+            val curPending = pendingVideoPlayCounts[video.uriString] ?: 0
+            pendingVideoPlayCounts[video.uriString] = maxOf(curPending, nextCount)
+        }
         _uiState.update {
             it.copy(
                 activeVideoUri = video.uriString,
                 activePlaylistUris = list,
+                transientNetworkVideo = null,
+                videoPlayCounts = it.videoPlayCounts + (video.uriString to nextCount),
             )
         }
         viewModelScope.launch {
             libraryRepository.recordHistory(video.uriString, MediaEntityType.VIDEO)
+            prefsStore.incrementPlayCount(video.uriString)
+        }
+    }
+
+    fun prepareNetworkVideoPlayback(video: LocalVideo) {
+        _uiState.update {
+            it.copy(
+                activeVideoUri = video.uriString,
+                activePlaylistUris = listOf(video.uriString),
+                transientNetworkVideo = video,
+            )
         }
     }
 
     fun savePlaybackPosition(uriString: String, positionMs: Long, durationMs: Long) {
-        val normalizedPos = if (durationMs > 0L && positionMs >= durationMs - 2500L) 0L else positionMs
+        val normalizedPos = if (durationMs > 0L && positionMs >= durationMs - 2500L) 0L else positionMs.coerceAtLeast(0L)
+        _uiState.update { state ->
+            val updated = state.playbackPositionsMs.toMutableMap()
+            if (normalizedPos <= 0L) updated.remove(uriString) else updated[uriString] = normalizedPos
+            state.copy(playbackPositionsMs = updated)
+        }
         viewModelScope.launch {
             prefsStore.savePosition(uriString, normalizedPos)
         }

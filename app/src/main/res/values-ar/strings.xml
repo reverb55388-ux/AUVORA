@@ -132,4 +132,59 @@
     <string name="cd_cast">البث إلى جهاز</string>
     <string name="cd_equalizer">معادل الصوت</string>
     <string name="cd_queue">قائمة الانتظار</string>
+
+    <!-- Smart Upgrades: Home, Smart Playlists, Video Tabs, Search & Voice Search -->
+    <string name="home_device_library">مكتبة جهازك</string>
+    <string name="home_offline_subtitle">يعمل بدون إنترنت ١٠٠٪ • ملفات الجهاز الحقيقية فقط</string>
+    <string name="home_songs">الأغاني</string>
+    <string name="home_albums">الألبومات</string>
+    <string name="home_artists">الفنانون</string>
+    <string name="home_videos">الفيديوهات</string>
+    <string name="home_local_video_library">مكتبة الفيديو المحلية</string>
+    <string name="home_continue_watching">متابعة المشاهدة</string>
+    <string name="home_recently_added_videos">الفيديوهات المضافة حديثًا</string>
+    <string name="home_favorite_videos">الفيديوهات المفضلة</string>
+    <string name="home_your_albums">ألبوماتك</string>
+
+    <string name="video_tab_video">فيديو</string>
+    <string name="video_tab_folder">مجلد</string>
+    <string name="video_tab_playlist">قائمة</string>
+    <string name="video_all_videos">كل الفيديوهات</string>
+    <string name="video_playlists_title">قوائم الفيديو</string>
+
+    <string name="smart_playlists_title">قوائم التشغيل الذكية</string>
+    <string name="your_playlists_title">قوائمك</string>
+    <string name="smart_recently_added">المضافة حديثًا</string>
+    <string name="smart_most_played">الأكثر تشغيلًا</string>
+    <string name="smart_favorites">المفضلة</string>
+    <string name="smart_never_played">لم يتم تشغيلها بعد</string>
+    <string name="smart_long_videos">فيديوهات طويلة</string>
+
+    <string name="search_title">بحث</string>
+    <string name="search_placeholder">موسيقى، فيديوهات، ألبومات، فنانون، قوائم...</string>
+    <string name="search_recent">عمليات البحث الأخيرة</string>
+    <string name="search_on_device">على جهازك</string>
+    <string name="search_no_matches">لا توجد نتائج مطابقة</string>
+    <string name="search_no_matches_subtitle">جرّب البحث عن أغنية أو فيديو أو ألبوم أو فنان أو قائمة تشغيل.</string>
+    <string name="search_section_tracks">المقاطع</string>
+    <string name="search_section_videos">الفيديوهات المحلية</string>
+    <string name="search_section_albums">الألبومات</string>
+    <string name="search_section_artists">الفنانون</string>
+    <string name="search_section_podcasts">البودكاست</string>
+    <string name="search_section_playlists">قوائم التشغيل</string>
+    <string name="search_filter_all">الكل</string>
+    <string name="search_filter_tracks">المقاطع</string>
+    <string name="search_filter_videos">الفيديوهات</string>
+    <string name="search_filter_albums">الألبومات</string>
+    <string name="search_filter_artists">الفنانون</string>
+    <string name="search_filter_podcasts">البودكاست</string>
+    <string name="search_filter_playlists">القوائم</string>
+    <string name="voice_search_cd">البحث الصوتي</string>
+    <string name="voice_listening">جارٍ الاستماع… انطق اسم أغنية أو فيديو</string>
+    <string name="voice_prompt">انطق اسم أغنية أو فيديو</string>
+    <string name="voice_permission_needed">مطلوب إذن الميكروفون للبحث الصوتي.</string>
+    <string name="voice_unavailable">البحث الصوتي غير متوفر على هذا الجهاز.</string>
+    <string name="widget_description">تحكم في تشغيل الموسيقى والفيديو من الشاشة الرئيسية</string>
+    <string name="widget_idle_title">مشغل AUVORA</string>
+    <string name="widget_idle_subtitle">اضغط لتشغيل موسيقى أو فيديو</string>
 </resources>

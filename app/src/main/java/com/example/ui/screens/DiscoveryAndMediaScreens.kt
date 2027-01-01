@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.Intent
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +35,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -52,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +77,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.media.VoiceSearchHelper
+import com.example.media.VoiceSearchSession
 import com.example.model.Artist
 import com.example.model.ArtworkFallbackType
 import com.example.model.LocalVideo
@@ -85,6 +95,7 @@ import com.example.ui.components.SonoraPrimaryPillButton
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.sonoraRadialGlow
 import com.example.ui.theme.LiveCrimson
+import com.example.ui.theme.auvoraString
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -140,12 +151,95 @@ fun SearchScreen(
         if (q.isEmpty()) emptyList()
         else state.podcastEpisodes.filter { it.title.contains(q, ignoreCase = true) || it.showTitle.contains(q, ignoreCase = true) }
     }
-    val matchedPlaylists = remember(q, state.playlists) {
+    val allSearchPlaylists = state.playlists + state.smartPlaylists
+    val matchedPlaylists = remember(q, allSearchPlaylists) {
         if (q.isEmpty()) emptyList()
-        else state.playlists.filter { it.title.contains(q, ignoreCase = true) }
+        else allSearchPlaylists.filter { it.title.contains(q, ignoreCase = true) }
     }
 
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var isVoiceListening by remember { mutableStateOf(false) }
+    var voiceStatusMessage by remember { mutableStateOf<String?>(null) }
+
+    val searchTitle = auvoraString(R.string.search_title)
+    val searchPlaceholder = auvoraString(R.string.search_placeholder)
+    val voicePromptText = auvoraString(R.string.voice_prompt)
+    val voicePermissionNeeded = auvoraString(R.string.voice_permission_needed)
+    val voiceUnavailableText = auvoraString(R.string.voice_unavailable)
+    val voiceListeningText = auvoraString(R.string.voice_listening)
+
+    val voiceActivityLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        isVoiceListening = false
+        val spoken = VoiceSearchHelper.extractQueryFromResultIntent(result.data)
+        if (!spoken.isNullOrBlank()) {
+            voiceStatusMessage = null
+            onQueryChange(spoken)
+            onSubmitQuery(spoken)
+        }
+    }
+
+    val voiceSession = remember(context) {
+        VoiceSearchSession(
+            context = context,
+            onListeningChanged = { listening -> isVoiceListening = listening },
+            onPartialText = { partial ->
+                voiceStatusMessage = null
+                onQueryChange(partial)
+            },
+            onFinalText = { finalText ->
+                voiceStatusMessage = null
+                onQueryChange(finalText)
+                onSubmitQuery(finalText)
+            },
+            onErrorMessage = { err -> voiceStatusMessage = err },
+        )
+    }
+
+    DisposableEffect(voiceSession) {
+        onDispose { voiceSession.destroy() }
+    }
+
+    fun launchVoiceSearch() {
+        voiceStatusMessage = null
+        if (isVoiceListening) {
+            voiceSession.stop()
+            return
+        }
+        val startedDirect = voiceSession.start(state.settings.languageTag, voicePromptText)
+        if (!startedDirect) {
+            val intent = VoiceSearchHelper.buildRecognizerIntent(state.settings.languageTag, voicePromptText)
+            val canResolveActivity = runCatching {
+                intent.resolveActivity(context.packageManager) != null
+            }.getOrDefault(false)
+            if (canResolveActivity) {
+                isVoiceListening = true
+                voiceActivityLauncher.launch(intent)
+            } else {
+                voiceStatusMessage = voiceUnavailableText
+            }
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            launchVoiceSearch()
+        } else {
+            voiceStatusMessage = voicePermissionNeeded
+        }
+    }
+
+    fun onMicTap() {
+        if (VoiceSearchHelper.hasRecordAudioPermission(context)) {
+            launchVoiceSearch()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -156,19 +250,31 @@ fun SearchScreen(
         contentPadding = PaddingValues(bottom = bottomPadding + 20.dp),
     ) {
         item {
-            SonoraSubTopBar(title = "Search", onBackClick = onBackClick)
+            SonoraSubTopBar(title = searchTitle, onBackClick = onBackClick)
         }
 
         item {
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = onQueryChange,
-                placeholder = { Text("Music, videos, albums, artists, playlists...", color = cs.onSurfaceVariant.copy(alpha = 0.72f)) },
+                placeholder = { Text(searchPlaceholder, color = cs.onSurfaceVariant.copy(alpha = 0.72f)) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.secondary) },
                 trailingIcon = {
-                    if (state.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = cs.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = cs.onSurfaceVariant)
+                            }
+                        }
+                        IconButton(
+                            onClick = { onMicTap() },
+                            modifier = Modifier.testTag("search_voice_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (isVoiceListening) Icons.Filled.GraphicEq else Icons.Filled.Mic,
+                                contentDescription = auvoraString(R.string.voice_search_cd),
+                                tint = if (isVoiceListening) cs.primary else cs.secondary,
+                            )
                         }
                     }
                 },
@@ -189,6 +295,44 @@ fun SearchScreen(
                     .padding(horizontal = 20.dp)
                     .testTag("search_input_field"),
             )
+            if (isVoiceListening || voiceStatusMessage != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isVoiceListening) cs.primary.copy(alpha = 0.18f) else cs.surfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .border(
+                            0.75.dp,
+                            if (isVoiceListening) cs.primary else cs.outline.copy(alpha = 0.55f),
+                            RoundedCornerShape(14.dp),
+                        )
+                        .testTag("voice_search_status_pill"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = if (isVoiceListening) voiceListeningText else voiceStatusMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = if (isVoiceListening) cs.primary else cs.onSurfaceVariant,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = {
+                                if (isVoiceListening) voiceSession.stop()
+                                voiceStatusMessage = null
+                            },
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Dismiss", tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(12.dp))
         }
 
@@ -198,8 +342,17 @@ fun SearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(SearchFilter.entries) { filter ->
+                    val filterLabel = when (filter) {
+                        SearchFilter.ALL -> auvoraString(R.string.search_filter_all)
+                        SearchFilter.TRACKS -> auvoraString(R.string.search_filter_tracks)
+                        SearchFilter.VIDEOS -> auvoraString(R.string.search_filter_videos)
+                        SearchFilter.ALBUMS -> auvoraString(R.string.search_filter_albums)
+                        SearchFilter.ARTISTS -> auvoraString(R.string.search_filter_artists)
+                        SearchFilter.PODCASTS -> auvoraString(R.string.search_filter_podcasts)
+                        SearchFilter.PLAYLISTS -> auvoraString(R.string.search_filter_playlists)
+                    }
                     SonoraFilterPill(
-                        label = filter.label,
+                        label = filterLabel,
                         selected = state.selectedSearchFilter == filter,
                         onClick = { onSelectFilter(filter) },
                         modifier = Modifier.testTag("search_filter_${filter.name.lowercase()}"),
@@ -213,7 +366,7 @@ fun SearchScreen(
             item {
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                     if (state.recentSearches.isNotEmpty()) {
-                        Text("Recent Searches", style = MaterialTheme.typography.titleMedium, color = cs.onBackground)
+                        Text(auvoraString(R.string.search_recent), style = MaterialTheme.typography.titleMedium, color = cs.onBackground)
                         Spacer(modifier = Modifier.height(10.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -249,11 +402,11 @@ fun SearchScreen(
                     if (state.tracks.isEmpty() && localVideos.isEmpty()) {
                         SonoraEmptyState(
                             icon = Icons.Filled.Search,
-                            title = "No music files found.",
+                            title = auvoraString(R.string.empty_no_music),
                             subtitle = "Add music or video files to your phone and tap Refresh to scan your library.",
                         )
                     } else if (state.tracks.isNotEmpty()) {
-                        Text("On Your Device", style = MaterialTheme.typography.titleMedium)
+                        Text(auvoraString(R.string.search_on_device), style = MaterialTheme.typography.titleMedium)
                         Spacer(modifier = Modifier.height(10.dp))
                     }
                 }
@@ -285,13 +438,13 @@ fun SearchScreen(
                 item {
                     SonoraEmptyState(
                         icon = Icons.Filled.Search,
-                        title = "No Matches Found",
-                        subtitle = "Try searching for a local song, video, album, artist, or playlist.",
+                        title = auvoraString(R.string.search_no_matches),
+                        subtitle = auvoraString(R.string.search_no_matches_subtitle),
                     )
                 }
             } else {
                 if (showTracks && matchedTracks.isNotEmpty()) {
-                    item { SearchSectionTitle("Tracks") }
+                    item { SearchSectionTitle(auvoraString(R.string.search_section_tracks)) }
                     items(matchedTracks, key = { "sr_tr_${it.id}" }) { track ->
                         CompactTrackRow(
                             track = track,
@@ -301,7 +454,7 @@ fun SearchScreen(
                     }
                 }
                 if (showVideos && matchedVideos.isNotEmpty()) {
-                    item { SearchSectionTitle("Local Videos") }
+                    item { SearchSectionTitle(auvoraString(R.string.search_section_videos)) }
                     items(matchedVideos, key = { "sr_vid_${it.uriString}" }) { video ->
                         Row(
                             modifier = Modifier
@@ -344,7 +497,7 @@ fun SearchScreen(
                     }
                 }
                 if (showAlbums && matchedAlbums.isNotEmpty()) {
-                    item { SearchSectionTitle("Albums") }
+                    item { SearchSectionTitle(auvoraString(R.string.search_section_albums)) }
                     items(matchedAlbums, key = { "sr_al_${it.id}" }) { album ->
                         TrendingAlbumRowCard(
                             album = album,
@@ -355,7 +508,7 @@ fun SearchScreen(
                     }
                 }
                 if (showArtists && matchedArtists.isNotEmpty()) {
-                    item { SearchSectionTitle("Artists") }
+                    item { SearchSectionTitle(auvoraString(R.string.search_section_artists)) }
                     items(matchedArtists, key = { "sr_ar_${it.id}" }) { artist ->
                         Row(
                             modifier = Modifier
@@ -384,7 +537,7 @@ fun SearchScreen(
                     }
                 }
                 if (showPodcasts && matchedPodcasts.isNotEmpty()) {
-                    item { SearchSectionTitle("Podcasts") }
+                    item { SearchSectionTitle(auvoraString(R.string.search_section_podcasts)) }
                     items(matchedPodcasts, key = { "sr_pod_${it.id}" }) { ep ->
                         Row(
                             modifier = Modifier
@@ -407,7 +560,7 @@ fun SearchScreen(
                     }
                 }
                 if (showPlaylists && matchedPlaylists.isNotEmpty()) {
-                    item { SearchSectionTitle("Playlists") }
+                    item { SearchSectionTitle(auvoraString(R.string.search_section_playlists)) }
                     items(matchedPlaylists, key = { "sr_pl_${it.id}" }) { pl ->
                         Row(
                             modifier = Modifier
@@ -1127,7 +1280,7 @@ fun PlaylistDetailScreen(
     onTrackMoreClick: (Track) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val playlist = state.playlists.firstOrNull { it.id == playlistId }
+    val playlist = (state.playlists + state.smartPlaylists).firstOrNull { it.id == playlistId }
     if (playlist == null) {
         Column(
             modifier = Modifier

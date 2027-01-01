@@ -169,6 +169,7 @@ data class VideoPlaylist(
     val description: String,
     val videoUris: List<String>,
     val createdAtMs: Long = 0L,
+    val isSmartPlaylist: Boolean = false,
 )
 
 enum class VideoSortOption(val label: String) {

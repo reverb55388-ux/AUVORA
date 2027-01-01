@@ -131,6 +131,25 @@ class AuvoraPlaybackService : MediaSessionService() {
         }
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        val player = mediaSession?.player
+        when (intent?.action) {
+            ACTION_WIDGET_PLAY_PAUSE -> if (player != null) {
+                if (player.isPlaying) player.pause() else player.play()
+            }
+            ACTION_WIDGET_NEXT -> if (player != null && player.hasNextMediaItem()) {
+                player.seekToNextMediaItem()
+            }
+            ACTION_WIDGET_PREVIOUS -> if (player != null) {
+                if (player.currentPosition > 4000L) player.seekTo(0L)
+                else if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
+                else player.seekTo(0L)
+            }
+        }
+        return result
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
@@ -173,5 +192,8 @@ class AuvoraPlaybackService : MediaSessionService() {
 
     companion object {
         const val ACTION_STOP_PLAYBACK = "com.example.media.ACTION_STOP_PLAYBACK"
+        const val ACTION_WIDGET_PLAY_PAUSE = "com.example.media.ACTION_WIDGET_PLAY_PAUSE"
+        const val ACTION_WIDGET_NEXT = "com.example.media.ACTION_WIDGET_NEXT"
+        const val ACTION_WIDGET_PREVIOUS = "com.example.media.ACTION_WIDGET_PREVIOUS"
     }
 }

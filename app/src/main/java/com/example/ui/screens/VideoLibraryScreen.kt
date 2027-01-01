@@ -124,6 +124,7 @@ import com.example.ui.components.SonoraMoreMenuCallbacks
 import com.example.ui.components.SonoraSubTopBar
 import com.example.ui.components.mediaSourceVisual
 import com.example.ui.components.sonoraRadialGlow
+import com.example.ui.theme.auvoraString
 
 @Composable
 fun VideoLibraryScreen(
@@ -316,8 +317,14 @@ fun VideoLibraryScreen(
                             .testTag("video_category_tabs_row"),
                     ) {
                         items(VideoLibraryFilter.mainTabs) { filter ->
+                            val tabLabel = when (filter) {
+                                VideoLibraryFilter.ALL_VIDEOS -> auvoraString(R.string.video_tab_video)
+                                VideoLibraryFilter.FOLDERS -> auvoraString(R.string.video_tab_folder)
+                                VideoLibraryFilter.PLAYLISTS -> auvoraString(R.string.video_tab_playlist)
+                                else -> filter.label
+                            }
                             SonoraFilterPill(
-                                label = filter.label,
+                                label = tabLabel,
                                 selected = state.selectedFilter == filter,
                                 onClick = { onSelectFilter(filter) },
                                 modifier = Modifier.testTag("video_filter_${filter.name.lowercase()}"),
@@ -355,7 +362,7 @@ fun VideoLibraryScreen(
             if (state.recentlyPlayed.isNotEmpty()) {
                 item {
                     SectionHeader(
-                        title = "Continue Watching",
+                        title = auvoraString(R.string.home_continue_watching),
                         actionLabel = "History",
                         onActionClick = { onSelectFilter(VideoLibraryFilter.HISTORY) },
                     )
@@ -380,7 +387,7 @@ fun VideoLibraryScreen(
             if (state.recentlyAdded.isNotEmpty()) {
                 item {
                     SectionHeader(
-                        title = "Recently Added",
+                        title = auvoraString(R.string.smart_recently_added),
                         actionLabel = null,
                         onActionClick = null,
                     )
@@ -498,7 +505,48 @@ fun VideoLibraryScreen(
         } else if (isPlaylistTab) {
             item {
                 Text(
-                    text = "Video Playlists",
+                    text = auvoraString(R.string.smart_playlists_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .testTag("smart_video_playlists_section"),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+
+            items(state.smartVideoPlaylists, key = { it.id }) { playlist ->
+                val playlistVideos = playlist.videoUris.mapNotNull { uri ->
+                    state.videos.firstOrNull { it.uriString == uri }
+                }
+                val coverVideo = playlistVideos.firstOrNull()
+                val localizedTitle = when (playlist.id) {
+                    "smart_video_recently_added" -> auvoraString(R.string.smart_recently_added)
+                    "smart_video_most_played" -> auvoraString(R.string.smart_most_played)
+                    "smart_video_favorites" -> auvoraString(R.string.smart_favorites)
+                    "smart_video_never_played" -> auvoraString(R.string.smart_never_played)
+                    "smart_video_long_videos" -> auvoraString(R.string.smart_long_videos)
+                    else -> playlist.title
+                }
+                VideoPlaylistRowCard(
+                    playlist = playlist.copy(title = localizedTitle),
+                    coverVideo = coverVideo,
+                    loadThumbnail = loadThumbnail,
+                    onOpenClick = { onSelectPlaylist(playlist.id) },
+                    onPlayAllClick = {
+                        if (playlistVideos.isNotEmpty()) {
+                            onPlayVideo(playlistVideos.first(), playlistVideos)
+                        } else {
+                            onSelectPlaylist(playlist.id)
+                        }
+                    },
+                    onDeleteClick = {},
+                )
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = auvoraString(R.string.video_playlists_title),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                 )
@@ -552,7 +600,7 @@ fun VideoLibraryScreen(
                         text = when {
                             activePlaylist != null -> "Playlist Videos"
                             activeFolder != null -> "${activeFolder.name} Videos"
-                            state.selectedFilter == VideoLibraryFilter.ALL_VIDEOS -> "All Videos"
+                            state.selectedFilter == VideoLibraryFilter.ALL_VIDEOS -> auvoraString(R.string.video_all_videos)
                             else -> state.selectedFilter.label
                         },
                         style = MaterialTheme.typography.titleLarge,
@@ -563,21 +611,23 @@ fun VideoLibraryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Surface(
-                                    onClick = { showAddVideosToCurrentPlaylist = true },
-                                    shape = RoundedCornerShape(50),
-                                    color = cs.primary.copy(alpha = 0.2f),
-                                    modifier = Modifier
-                                        .border(0.75.dp, cs.primary.copy(alpha = 0.65f), RoundedCornerShape(50))
-                                        .testTag("playlist_add_videos_button"),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                if (!activePlaylist.isSmartPlaylist) {
+                                    Surface(
+                                        onClick = { showAddVideosToCurrentPlaylist = true },
+                                        shape = RoundedCornerShape(50),
+                                        color = cs.primary.copy(alpha = 0.2f),
+                                        modifier = Modifier
+                                            .border(0.75.dp, cs.primary.copy(alpha = 0.65f), RoundedCornerShape(50))
+                                            .testTag("playlist_add_videos_button"),
                                     ) {
-                                        Icon(Icons.Filled.Add, contentDescription = null, tint = cs.primary, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Add", style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurface, fontWeight = FontWeight.SemiBold))
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(Icons.Filled.Add, contentDescription = null, tint = cs.primary, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Add", style = MaterialTheme.typography.labelMedium.copy(color = cs.onSurface, fontWeight = FontWeight.SemiBold))
+                                        }
                                     }
                                 }
                                 if (listVideos.isNotEmpty()) {
@@ -612,6 +662,7 @@ fun VideoLibraryScreen(
                 item {
                     val isDenied = state.permissionStatus == VideoPermissionStatus.DENIED && activePlaylist == null
                     val isPartialEmpty = state.permissionStatus == VideoPermissionStatus.PARTIAL && state.videos.isEmpty() && activePlaylist == null
+                    val isSmartActive = activePlaylist?.isSmartPlaylist == true
                     SonoraEmptyState(
                         icon = when {
                             activePlaylist != null -> Icons.AutoMirrored.Rounded.PlaylistPlay
@@ -620,6 +671,7 @@ fun VideoLibraryScreen(
                             else -> Icons.Filled.VideoLibrary
                         },
                         title = when {
+                            isSmartActive -> "No Videos in ${activePlaylist.title}"
                             activePlaylist != null -> "This Playlist Is Empty"
                             isDenied -> "Video Access Turned Off"
                             state.searchQuery.isNotBlank() -> "No Matching Videos"
@@ -628,6 +680,7 @@ fun VideoLibraryScreen(
                             else -> "No video files found"
                         },
                         subtitle = when {
+                            isSmartActive -> "This smart playlist updates automatically from your video library."
                             activePlaylist != null -> "Tap Add Videos to include videos from your library, or use a video's ••• menu."
                             isDenied -> "Video permission is turned off. Open Android Settings to allow access to your videos."
                             isPartialEmpty -> "No videos are currently selected under partial access. Update access in Android Settings to include more."
@@ -635,19 +688,21 @@ fun VideoLibraryScreen(
                             else -> "Try another filter or clear your search query."
                         },
                         actionLabel = when {
+                            isSmartActive -> null
                             activePlaylist != null -> "Add Videos"
                             isDenied -> "Open Settings"
                             state.videos.isEmpty() -> "Refresh Library"
                             else -> null
                         },
                         onActionClick = when {
+                            isSmartActive -> null
                             activePlaylist != null -> { { showAddVideosToCurrentPlaylist = true } }
                             isDenied -> onOpenPermissionSettings
                             state.videos.isEmpty() -> onRefreshClick
                             else -> null
                         },
                         actionModifier = when {
-                            activePlaylist != null -> Modifier.testTag("empty_playlist_add_videos_button")
+                            activePlaylist != null && !isSmartActive -> Modifier.testTag("empty_playlist_add_videos_button")
                             isDenied -> Modifier.testTag("video_open_settings_button")
                             else -> Modifier
                         },
@@ -714,14 +769,14 @@ fun VideoLibraryScreen(
             isFavorite = video.uriString in state.favoriteUris,
             isPinnedToHome = video.uriString in state.pinnedUris,
             savedPositionMs = state.playbackPositionsMs[video.uriString] ?: 0L,
-            activePlaylistTitle = activePlaylist?.title,
+            activePlaylistTitle = activePlaylist?.takeUnless { it.isSmartPlaylist }?.title,
             onDismiss = onDismissOptions,
             onPlayResume = {
                 onDismissOptions()
                 onPlayVideo(video, state.filteredVideos.ifEmpty { state.videos })
             },
             onAddToPlaylist = { onAddToPlaylistClick(video) },
-            onRemoveFromCurrentPlaylist = if (activePlaylist != null) {
+            onRemoveFromCurrentPlaylist = if (activePlaylist != null && !activePlaylist.isSmartPlaylist) {
                 {
                     onRemoveVideoFromPlaylist(video.uriString, activePlaylist.id)
                     onDismissOptions()
@@ -1656,8 +1711,10 @@ private fun VideoPlaylistRowCard(
             IconButton(onClick = onPlayAllClick) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = "Play video playlist", tint = cs.primary)
             }
-            IconButton(onClick = onDeleteClick) {
-                Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete video playlist", tint = cs.onSurfaceVariant)
+            if (!playlist.isSmartPlaylist) {
+                IconButton(onClick = onDeleteClick) {
+                    Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete video playlist", tint = cs.onSurfaceVariant)
+                }
             }
         }
     }

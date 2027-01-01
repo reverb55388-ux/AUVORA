@@ -132,4 +132,59 @@
     <string name="cd_cast">Cast to device</string>
     <string name="cd_equalizer">Audio equalizer</string>
     <string name="cd_queue">Playback queue</string>
+
+    <!-- Smart Upgrades: Home, Smart Playlists, Video Tabs, Search & Voice Search -->
+    <string name="home_device_library">Your Device Library</string>
+    <string name="home_offline_subtitle">100% offline • Real MediaStore files only</string>
+    <string name="home_songs">Songs</string>
+    <string name="home_albums">Albums</string>
+    <string name="home_artists">Artists</string>
+    <string name="home_videos">Videos</string>
+    <string name="home_local_video_library">Local Video Library</string>
+    <string name="home_continue_watching">Continue Watching</string>
+    <string name="home_recently_added_videos">Recently Added Videos</string>
+    <string name="home_favorite_videos">Favorite Videos</string>
+    <string name="home_your_albums">Your Albums</string>
+
+    <string name="video_tab_video">Video</string>
+    <string name="video_tab_folder">Folder</string>
+    <string name="video_tab_playlist">Playlist</string>
+    <string name="video_all_videos">All Videos</string>
+    <string name="video_playlists_title">Video Playlists</string>
+
+    <string name="smart_playlists_title">Smart Playlists</string>
+    <string name="your_playlists_title">Your Playlists</string>
+    <string name="smart_recently_added">Recently Added</string>
+    <string name="smart_most_played">Most Played</string>
+    <string name="smart_favorites">Favorites</string>
+    <string name="smart_never_played">Never Played</string>
+    <string name="smart_long_videos">Long Videos</string>
+
+    <string name="search_title">Search</string>
+    <string name="search_placeholder">Music, videos, albums, artists, playlists...</string>
+    <string name="search_recent">Recent Searches</string>
+    <string name="search_on_device">On Your Device</string>
+    <string name="search_no_matches">No Matches Found</string>
+    <string name="search_no_matches_subtitle">Try searching for a local song, video, album, artist, or playlist.</string>
+    <string name="search_section_tracks">Tracks</string>
+    <string name="search_section_videos">Local Videos</string>
+    <string name="search_section_albums">Albums</string>
+    <string name="search_section_artists">Artists</string>
+    <string name="search_section_podcasts">Podcasts</string>
+    <string name="search_section_playlists">Playlists</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_tracks">Tracks</string>
+    <string name="search_filter_videos">Videos</string>
+    <string name="search_filter_albums">Albums</string>
+    <string name="search_filter_artists">Artists</string>
+    <string name="search_filter_podcasts">Podcasts</string>
+    <string name="search_filter_playlists">Playlists</string>
+    <string name="voice_search_cd">Voice search</string>
+    <string name="voice_listening">Listening… speak a song or video name</string>
+    <string name="voice_prompt">Say a song or video name</string>
+    <string name="voice_permission_needed">Microphone permission is needed for voice search.</string>
+    <string name="voice_unavailable">Voice search is not available on this device.</string>
+    <string name="widget_description">Control music and video playback from your home screen</string>
+    <string name="widget_idle_title">AUVORA Player</string>
+    <string name="widget_idle_subtitle">Tap to play music or video</string>
 </resources>

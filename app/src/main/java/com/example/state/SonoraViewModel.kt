@@ -17,6 +17,7 @@ import com.example.data.AudioPreferencesStore
 import com.example.data.LocalAudioRepository
 import com.example.data.MediaTagOverride
 import com.example.data.MetadataOverridesStore
+import com.example.data.NetworkMediaStore
 import com.example.data.PersistedAudioPrefs
 import com.example.data.db.AuvoraDatabase
 import com.example.data.db.AuvoraLibraryRepository
@@ -24,6 +25,9 @@ import com.example.data.db.MediaEntityType
 import com.example.data.db.PlaylistKind
 import com.example.media.AuvoraEqualizerManager
 import com.example.media.AuvoraPlaybackService
+import com.example.media.NetworkMediaHelper
+import com.example.media.NetworkProtocol
+import com.example.media.RecentNetworkLink
 import com.example.model.AccentPalette
 import com.example.model.Album
 import com.example.model.AppearanceMode
@@ -57,6 +61,8 @@ import com.example.model.SleepTimerOption
 import com.example.model.Track
 import com.example.model.UserSettings
 import com.example.util.MediaPermissions
+import com.example.widget.AuvoraPlaybackWidgetProvider
+import com.example.widget.AuvoraWidgetActionDispatcher
 import java.util.Locale
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
@@ -64,8 +70,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+@Immutable
+data class TrackResumeOffer(
+    val track: Track,
+    val queue: List<Track>,
+    val savedPositionSec: Int,
+)
 
 @Immutable
 data class SonoraUiState(
@@ -94,6 +109,8 @@ data class SonoraUiState(
     val localAudioCount: Int = 0,
     val localTracks: List<Track> = emptyList(),
     val podcastPositionsSec: Map<String, Int> = emptyMap(),
+    val trackPositionsSec: Map<String, Int> = emptyMap(),
+    val pendingTrackResumeOffer: TrackResumeOffer? = null,
     val audioPlaybackSpeed: Float = 1.0f,
 
     // Playback state — starts empty until the user selects a real local track
@@ -157,6 +174,8 @@ data class SonoraUiState(
     val showSleepTimerSheet: Boolean = false,
     val statusBannerMessage: String? = null,
     val playbackErrorMessage: String? = null,
+    val recentNetworkLinks: List<RecentNetworkLink> = emptyList(),
+    val audioPlayCounts: Map<String, Int> = emptyMap(),
 ) {
     val unreadNotificationCount: Int get() = notifications.count { it.isUnread }
     val selectedOutputDevice: OutputDevice
@@ -183,6 +202,42 @@ data class SonoraUiState(
                 AudioSortOption.DURATION_DESC -> filtered.sortedByDescending { it.durationSeconds }
             }
         }
+
+    val smartPlaylists: List<Playlist>
+        get() {
+            val playedIds = history.mapTo(HashSet()) { it.trackId }
+            fun buildSmart(id: String, title: String, list: List<Track>): Playlist {
+                val mins = list.sumOf { it.durationSeconds } / 60
+                val label = "${list.size} track${if (list.size == 1) "" else "s"} • $mins min"
+                val cover = list.firstNotNullOfOrNull { tr ->
+                    tr.artwork.takeIf { it.artworkUriString != null || it.drawableRes != null }
+                } ?: ArtworkRef(null, ArtworkPreset.AURORA_WAVE, fallbackType = ArtworkFallbackType.ALBUM)
+                return Playlist(
+                    id = id,
+                    title = title,
+                    description = "Auto • $label",
+                    trackIds = list.map { it.id },
+                    totalDurationLabel = label,
+                    artwork = cover,
+                    isCurated = false,
+                    isUserCreated = false,
+                    isSmartPlaylist = true,
+                )
+            }
+            val recentlyAddedTracks = tracks.sortedByDescending { it.dateAddedSeconds }.take(25)
+            val mostPlayedTracks = tracks
+                .filter { (audioPlayCounts[it.id] ?: 0) > 0 }
+                .sortedByDescending { audioPlayCounts[it.id] ?: 0 }
+                .take(25)
+            val favoriteTracks = tracks.filter { it.id in favoriteTrackIds }
+            val neverPlayedTracks = tracks.filter { (audioPlayCounts[it.id] ?: 0) == 0 && it.id !in playedIds }
+            return listOf(
+                buildSmart("smart_audio_recently_added", "Recently Added", recentlyAddedTracks),
+                buildSmart("smart_audio_most_played", "Most Played", mostPlayedTracks),
+                buildSmart("smart_audio_favorites", "Favorites", favoriteTracks),
+                buildSmart("smart_audio_never_played", "Never Played", neverPlayedTracks),
+            )
+        }
 }
 
 class SonoraViewModel(application: Application) : AndroidViewModel(application) {
@@ -190,6 +245,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private val audioRepository = LocalAudioRepository(application)
     private val audioPrefsStore = AudioPreferencesStore(application)
     private val metadataOverridesStore = MetadataOverridesStore(application)
+    private val networkMediaStore = NetworkMediaStore(application)
     private val libraryRepository = AuvoraLibraryRepository(AuvoraDatabase.getInstance(application).auvoraDao())
     private val refreshTrigger = MutableStateFlow(0)
 
@@ -206,6 +262,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private var bannerDismissJob: Job? = null
     private var mediaController: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var unregisterWidgetController: (() -> Unit)? = null
 
     private val pendingLock = Any()
     private var requestedSpeed: Float? = null
@@ -213,6 +270,8 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private var requestedEqSettings: AudioEqualizerSettings? = null
     private var requestedFirstLaunchPrompted: Boolean? = null
     private val pendingPodcastPositions = mutableMapOf<String, Int>()
+    private val pendingTrackPositions = mutableMapOf<String, Int>()
+    private val pendingAudioPlayCounts = mutableMapOf<String, Int>()
     private val pendingFavoriteTracks = mutableMapOf<String, Boolean>()
     private val pendingFavoriteAlbums = mutableMapOf<String, Boolean>()
     private val pendingFavoriteEpisodes = mutableMapOf<String, Boolean>()
@@ -251,6 +310,11 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     viewModelScope.launch { triggerGentleSleepPause() }
                     return
                 }
+                val nextCount = (_uiState.value.audioPlayCounts[matched.id] ?: 0) + 1
+                synchronized(pendingLock) {
+                    val curPending = pendingAudioPlayCounts[matched.id] ?: 0
+                    pendingAudioPlayCounts[matched.id] = maxOf(curPending, nextCount)
+                }
                 _uiState.update {
                     it.copy(
                         currentTrack = matched,
@@ -258,10 +322,12 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                         abRepeatStartSec = null,
                         abRepeatEndSec = null,
                         history = (listOf(newHistoryEntry) + it.history.filterNot { h -> h.trackId == matched.id }).take(25),
+                        audioPlayCounts = it.audioPlayCounts + (matched.id to nextCount),
                     )
                 }
                 viewModelScope.launch {
                     libraryRepository.recordHistory(matched.id, MediaEntityType.TRACK)
+                    audioPrefsStore.incrementTrackPlayCount(matched.id)
                 }
             }
         }
@@ -273,6 +339,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update { it.copy(playbackErrorMessage = null) }
                 }
             } else if (current.mediaUriString != null && playbackState == Player.STATE_ENDED) {
+                saveActiveTrackPositionIfAny(explicitSeconds = 0)
                 if (_uiState.value.sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
                     viewModelScope.launch { triggerGentleSleepPause() }
                 } else {
@@ -309,6 +376,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 latestPrefs = prefs
                 val resolvedSpeed: Float
                 val resolvedPositions: Map<String, Int>
+                val resolvedTrackPositions: Map<String, Int>
                 val resolvedSettings: UserSettings
                 val resolvedPrompted: Boolean
                 synchronized(pendingLock) {
@@ -339,6 +407,22 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     resolvedEpisodes.forEach { pendingPodcastPositions.remove(it) }
                     resolvedPositions = mergedPositions
+
+                    val mergedTrackPositions = prefs.trackPositionsSec.toMutableMap()
+                    val resolvedTrackIds = mutableListOf<String>()
+                    pendingTrackPositions.forEach { (trId, targetSec) ->
+                        val persistedSec = prefs.trackPositionsSec[trId] ?: 0
+                        val expectedPersisted = if (targetSec <= 1) 0 else targetSec
+                        if (persistedSec == expectedPersisted) {
+                            resolvedTrackIds.add(trId)
+                        } else if (expectedPersisted == 0) {
+                            mergedTrackPositions.remove(trId)
+                        } else {
+                            mergedTrackPositions[trId] = expectedPersisted
+                        }
+                    }
+                    resolvedTrackIds.forEach { pendingTrackPositions.remove(it) }
+                    resolvedTrackPositions = mergedTrackPositions
 
                     val reqSettings = requestedSettings
                     resolvedSettings = if (reqSettings != null) {
@@ -378,12 +462,28 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 val resolvedHiddenAudioIds = resolvePendingHiddenAudio(prefs.hiddenAudioIds)
+                val resolvedAudioPlayCounts = synchronized(pendingLock) {
+                    val mergedCounts = prefs.audioPlayCounts.toMutableMap()
+                    val resolvedCountIds = mutableListOf<String>()
+                    pendingAudioPlayCounts.forEach { (trId, targetCount) ->
+                        val persistedCount = prefs.audioPlayCounts[trId] ?: 0
+                        if (persistedCount >= targetCount) {
+                            resolvedCountIds.add(trId)
+                        } else {
+                            mergedCounts[trId] = targetCount
+                        }
+                    }
+                    resolvedCountIds.forEach { pendingAudioPlayCounts.remove(it) }
+                    mergedCounts
+                }
                 val hiddenAudioChanged = resolvedHiddenAudioIds != _uiState.value.hiddenAudioIds
                 _uiState.update {
                     it.copy(
                         prefsLoaded = true,
                         firstLaunchPermissionsPrompted = resolvedPrompted,
                         podcastPositionsSec = resolvedPositions,
+                        trackPositionsSec = resolvedTrackPositions,
+                        audioPlayCounts = resolvedAudioPlayCounts,
                         audioPlaybackSpeed = resolvedSpeed,
                         settings = resolvedSettings,
                         eqEnabled = resolvedEq.enabled,
@@ -414,6 +514,35 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     applyHiddenAudioPartition(_uiState.value.hiddenAudioIds)
                 }
             }
+        }
+
+        viewModelScope.launch {
+            networkMediaStore.recentLinksFlow.collect { links ->
+                _uiState.update { it.copy(recentNetworkLinks = links) }
+            }
+        }
+
+        unregisterWidgetController = AuvoraWidgetActionDispatcher.registerAudioController(
+            onPlayPause = ::togglePlayPause,
+            onNext = ::skipNext,
+            onPrevious = ::skipPrevious,
+        )
+
+        viewModelScope.launch {
+            uiState
+                .map { Triple(it.currentTrack?.title, it.currentTrack?.artistName, it.isPlaying) }
+                .distinctUntilChanged()
+                .collect { (title, artist, playing) ->
+                    if (!AuvoraWidgetActionDispatcher.isVideoControllerActive() || playing) {
+                        AuvoraPlaybackWidgetProvider.updateWidgetState(
+                            context = getApplication(),
+                            title = title,
+                            subtitle = artist,
+                            isPlaying = playing,
+                            isVideo = false,
+                        )
+                    }
+                }
         }
     }
 
@@ -864,13 +993,39 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(selectedSearchFilter = filter) }
     }
 
-    fun playTrack(track: Track, newQueue: List<Track>? = null) {
-        com.example.media.DualPlaybackCoordinator.getInstance(getApplication()).pauseBothIfPlaying()
-        saveActivePodcastPositionIfAny()
+    fun playTrack(
+        track: Track,
+        newQueue: List<Track>? = null,
+        startSeconds: Int? = null,
+        offerResume: Boolean = true,
+    ) {
         val updatedQueue = newQueue ?: if (_uiState.value.queue.any { it.id == track.id }) {
             _uiState.value.queue
         } else {
             listOf(track) + _uiState.value.queue
+        }
+        val savedPos = _uiState.value.trackPositionsSec[track.id] ?: 0
+        val shouldOfferResume = offerResume &&
+            startSeconds == null &&
+            track.kind == MediaKind.TRACK &&
+            _uiState.value.currentTrack?.id != track.id &&
+            savedPos > 2 &&
+            (track.durationSeconds <= 3 || savedPos < track.durationSeconds - 3)
+        if (shouldOfferResume) {
+            _uiState.update {
+                it.copy(pendingTrackResumeOffer = TrackResumeOffer(track, updatedQueue, savedPos))
+            }
+            return
+        }
+
+        com.example.media.DualPlaybackCoordinator.getInstance(getApplication()).pauseBothIfPlaying()
+        saveActivePodcastPositionIfAny()
+        saveActiveTrackPositionIfAny()
+        val initialPos = (startSeconds ?: 0).coerceIn(0, track.durationSeconds.coerceAtLeast(1))
+        val nextPlayCount = (_uiState.value.audioPlayCounts[track.id] ?: 0) + 1
+        synchronized(pendingLock) {
+            val curPending = pendingAudioPlayCounts[track.id] ?: 0
+            pendingAudioPlayCounts[track.id] = maxOf(curPending, nextPlayCount)
         }
         _uiState.update { state ->
             val newHistoryEntry = ListeningHistoryEntry(
@@ -884,19 +1039,49 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 queue = updatedQueue,
                 isPlaying = true,
                 isMiniPlayerHidden = false,
-                positionSeconds = 0,
+                positionSeconds = initialPos,
                 abRepeatStartSec = null,
                 abRepeatEndSec = null,
                 activeLiveStationId = null,
                 activePodcastEpisodeId = null,
                 playbackErrorMessage = null,
+                pendingTrackResumeOffer = null,
                 history = (listOf(newHistoryEntry) + state.history.filterNot { it.trackId == track.id }).take(25),
+                audioPlayCounts = state.audioPlayCounts + (track.id to nextPlayCount),
             )
         }
         viewModelScope.launch {
             libraryRepository.recordHistory(track.id, MediaEntityType.TRACK)
+            audioPrefsStore.incrementTrackPlayCount(track.id)
         }
-        playViaMediaControllerOrTicker(track = track, queue = updatedQueue, startPositionSec = 0)
+        playViaMediaControllerOrTicker(track = track, queue = updatedQueue, startPositionSec = initialPos)
+    }
+
+    fun confirmTrackResume(resumeFromSaved: Boolean) {
+        val offer = _uiState.value.pendingTrackResumeOffer ?: return
+        _uiState.update { it.copy(pendingTrackResumeOffer = null) }
+        val startAt = if (resumeFromSaved) offer.savedPositionSec else 0
+        if (!resumeFromSaved) {
+            synchronized(pendingLock) { pendingTrackPositions[offer.track.id] = 0 }
+            _uiState.update { cur ->
+                val mutable = cur.trackPositionsSec.toMutableMap()
+                mutable.remove(offer.track.id)
+                cur.copy(trackPositionsSec = mutable)
+            }
+            viewModelScope.launch {
+                audioPrefsStore.saveTrackPosition(offer.track.id, 0)
+            }
+        }
+        playTrack(
+            track = offer.track,
+            newQueue = offer.queue,
+            startSeconds = startAt,
+            offerResume = false,
+        )
+    }
+
+    fun dismissTrackResumeOffer() {
+        _uiState.update { it.copy(pendingTrackResumeOffer = null) }
     }
 
     /**
@@ -945,7 +1130,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun playPlaylist(playlistId: String, shuffled: Boolean = false) {
         val state = _uiState.value
-        val playlist = state.playlists.firstOrNull { it.id == playlistId } ?: return
+        val playlist = (state.playlists + state.smartPlaylists).firstOrNull { it.id == playlistId } ?: return
         val playlistTracks = playlist.trackIds.mapNotNull { id -> state.tracks.firstOrNull { it.id == id } }
         if (playlistTracks.isEmpty()) return
         val ordered = if (shuffled) playlistTracks.shuffled() else playlistTracks
@@ -1051,6 +1236,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             playbackJob?.cancel()
             saveActivePodcastPositionIfAny()
+            saveActiveTrackPositionIfAny()
         }
     }
 
@@ -1060,6 +1246,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { mediaController?.pause() }
             playbackJob?.cancel()
             saveActivePodcastPositionIfAny()
+            saveActiveTrackPositionIfAny()
         }
     }
 
@@ -1359,6 +1546,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { mediaController?.seekTo(clamped * 1000L) }
         }
         saveActivePodcastPositionIfAny(explicitSeconds = clamped)
+        saveActiveTrackPositionIfAny(explicitSeconds = clamped)
     }
 
     fun setAudioPlaybackSpeed(speed: Float) {
@@ -1397,6 +1585,24 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun saveActiveTrackPositionIfAny(explicitSeconds: Int? = null) {
+        val state = _uiState.value
+        val current = state.currentTrack ?: return
+        if (state.activePodcastEpisodeId != null || current.kind != MediaKind.TRACK) return
+        val pos = (explicitSeconds ?: state.positionSeconds).coerceAtLeast(0)
+        val duration = current.durationSeconds.coerceAtLeast(1)
+        val persisted = if (duration > 5 && pos >= duration - 3) 0 else pos
+        synchronized(pendingLock) { pendingTrackPositions[current.id] = persisted }
+        _uiState.update {
+            val mutable = it.trackPositionsSec.toMutableMap()
+            if (persisted <= 1) mutable.remove(current.id) else mutable[current.id] = persisted
+            it.copy(trackPositionsSec = mutable)
+        }
+        viewModelScope.launch {
+            audioPrefsStore.saveTrackPosition(current.id, persisted)
+        }
+    }
+
     fun skipNext() {
         val state = _uiState.value
         val current = state.currentTrack ?: return
@@ -1414,7 +1620,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             state.queue.first()
         }
-        playTrack(nextTrack, state.queue)
+        playTrack(nextTrack, state.queue, startSeconds = 0, offerResume = false)
     }
 
     fun skipPrevious() {
@@ -1432,7 +1638,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         }
         val currentIdx = state.queue.indexOfFirst { it.id == current.id }
         val prevTrack = if (currentIdx > 0) state.queue[currentIdx - 1] else state.queue.last()
-        playTrack(prevTrack, state.queue)
+        playTrack(prevTrack, state.queue, startSeconds = 0, offerResume = false)
     }
 
     fun toggleShuffle() {
@@ -2057,6 +2263,30 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(statusBannerMessage = null) }
     }
 
+    fun recordRecentNetworkLink(link: RecentNetworkLink) {
+        viewModelScope.launch {
+            networkMediaStore.saveRecentLink(link)
+        }
+    }
+
+    fun removeRecentNetworkLink(url: String) {
+        viewModelScope.launch {
+            networkMediaStore.removeRecentLink(url)
+        }
+    }
+
+    fun clearRecentNetworkLinks() {
+        viewModelScope.launch {
+            networkMediaStore.clearRecentLinks()
+        }
+    }
+
+    fun playNetworkAudio(url: String, title: String, protocol: NetworkProtocol) {
+        val streamTrack = NetworkMediaHelper.buildTrack(url = url, title = title, protocol = protocol)
+        playTrack(streamTrack, listOf(streamTrack))
+        showBanner("Opening stream: $title")
+    }
+
     fun showBanner(message: String) {
         bannerDismissJob?.cancel()
         _uiState.update { it.copy(statusBannerMessage = message) }
@@ -2089,8 +2319,12 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                         seekTo(abA)
                     } else {
                         _uiState.update { it.copy(positionSeconds = posSec) }
-                        if (state.activePodcastEpisodeId != null && tickCounter % 10 == 0) {
-                            saveActivePodcastPositionIfAny(explicitSeconds = posSec)
+                        if (tickCounter % 6 == 0) {
+                            if (state.activePodcastEpisodeId != null) {
+                                saveActivePodcastPositionIfAny(explicitSeconds = posSec)
+                            } else {
+                                saveActiveTrackPositionIfAny(explicitSeconds = posSec)
+                            }
                         }
                     }
                     continue
@@ -2101,12 +2335,18 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     seekTo(abA)
                     continue
                 }
-                if (state.activePodcastEpisodeId != null && tickCounter % 5 == 0) {
-                    saveActivePodcastPositionIfAny(explicitSeconds = nextPos)
+                if (tickCounter % 5 == 0) {
+                    if (state.activePodcastEpisodeId != null) {
+                        saveActivePodcastPositionIfAny(explicitSeconds = nextPos)
+                    } else {
+                        saveActiveTrackPositionIfAny(explicitSeconds = nextPos)
+                    }
                 }
                 if (nextPos >= track.durationSeconds.coerceAtLeast(1)) {
                     if (state.activePodcastEpisodeId != null) {
                         saveActivePodcastPositionIfAny(explicitSeconds = 0)
+                    } else {
+                        saveActiveTrackPositionIfAny(explicitSeconds = 0)
                     }
                     if (state.sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
                         triggerGentleSleepPause()
@@ -2134,7 +2374,10 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        unregisterWidgetController?.invoke()
+        unregisterWidgetController = null
         saveActivePodcastPositionIfAny()
+        saveActiveTrackPositionIfAny()
         observerJob?.cancel()
         sleepTimerJob?.cancel()
         mediaController?.removeListener(playerListener)

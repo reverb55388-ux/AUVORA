@@ -8,6 +8,9 @@ import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -38,6 +41,37 @@ object MediaPlaybackFactory {
         MimeTypes.VIDEO_H263,
     )
 
+    fun createDataSourceFactory(context: Context): DataSource.Factory {
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("AUVORA/2.4 (Android)")
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(12_000)
+            .setAllowCrossProtocolRedirects(true)
+        val defaultFactory = DefaultDataSource.Factory(context, httpFactory)
+        return DataSource.Factory {
+            val defaultDs = defaultFactory.createDataSource()
+            object : DataSource {
+                private var delegate: DataSource = defaultDs
+                override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
+                    defaultDs.addTransferListener(transferListener)
+                }
+
+                override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
+                    val scheme = dataSpec.uri.scheme?.lowercase(Locale.US)
+                    delegate = if (scheme == "ftp" || scheme == "ftps") FtpUrlDataSource() else defaultDs
+                    return delegate.open(dataSpec)
+                }
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                    delegate.read(buffer, offset, length)
+
+                override fun getUri(): Uri? = delegate.uri
+
+                override fun close() = delegate.close()
+            }
+        }
+    }
+
     fun createExtractorsFactory(): DefaultExtractorsFactory {
         return DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
@@ -64,7 +98,8 @@ object MediaPlaybackFactory {
         handleAudioBecomingNoisy: Boolean = true,
     ): ExoPlayer {
         val extractorsFactory = createExtractorsFactory()
-        val mediaSourceFactory = DefaultMediaSourceFactory(context, extractorsFactory)
+        val dataSourceFactory = createDataSourceFactory(context)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
         val renderersFactory = createRenderersFactory(context)
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(audioUsage)
@@ -166,6 +201,19 @@ object MediaPlaybackFactory {
                 "Could not open \"$safeName\". The file may have been moved or deleted."
             PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
                 "Storage permission is needed to play \"$safeName\"."
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ->
+                "Could not connect to \"$safeName\". Check your internet or local network connection."
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_TIMEOUT ->
+                "Timed out connecting to \"$safeName\". The server or share did not respond."
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
+                "Could not play \"$safeName\". The link returned an HTTP error or is no longer available."
+            PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE ->
+                "The link \"$safeName\" did not point to a playable audio or video stream."
+            PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED ->
+                "Could not open unencrypted HTTP stream \"$safeName\"."
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED ->
+                "Unable to stream \"$safeName\". Check the link or network connection and try again."
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
             PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
                 "Cannot play \"$safeName\" because the ${extPhrase}isn't supported on this device."
@@ -180,10 +228,8 @@ object MediaPlaybackFactory {
             PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
             PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ->
                 "Unable to start audio output for \"$safeName\". Check your volume or audio device and try again."
-            PlaybackException.ERROR_CODE_TIMEOUT ->
-                "Timed out while loading \"$safeName\". Please try again."
             else ->
-                "Unable to play \"$safeName\". This ${if (isVideo) "video" else "audio"} format isn't supported on your device or the file is damaged."
+                "Unable to play \"$safeName\". This ${if (isVideo) "video" else "audio"} format isn't supported on your device or the link cannot play."
         }
     }
 

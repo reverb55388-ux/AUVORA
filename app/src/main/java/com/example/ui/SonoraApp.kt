@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -71,7 +72,10 @@ import com.example.ui.components.CastDevicesSheet
 import com.example.ui.components.EqualizerSheet
 import com.example.ui.components.FilterMediaDialog
 import com.example.ui.components.HiFiQualitySheet
+import com.example.media.NetworkMediaHelper
+import com.example.media.NetworkMediaKind
 import com.example.ui.components.MainNavTab
+import com.example.ui.components.NetworkStreamSheet
 import com.example.ui.components.NewPlaylistDialog
 import com.example.ui.components.NotificationsSheet
 import com.example.ui.components.SleepTimerSheet
@@ -275,6 +279,7 @@ fun SonoraApp(
     var showFilterDialog by remember { mutableStateOf(false) }
     var showBatchPlaylistDialog by remember { mutableStateOf(false) }
     var showVideoBatchPlaylistDialog by remember { mutableStateOf(false) }
+    var showNetworkStreamSheet by remember { mutableStateOf(false) }
     var videoForEditTags by remember { mutableStateOf<LocalVideo?>(null) }
     var videoForEditor by remember { mutableStateOf<LocalVideo?>(null) }
     var videoForToAudio by remember { mutableStateOf<LocalVideo?>(null) }
@@ -537,6 +542,7 @@ fun SonoraApp(
                             onUnpinVideo = { video ->
                                 videoViewModel.removePinnedFromHome(video.uriString)
                             },
+                            onNetworkPlayClick = { showNetworkStreamSheet = true },
                         )
                     }
 
@@ -970,6 +976,7 @@ fun SonoraApp(
                             onOpenTheme = { navController.navigate(SonoraRoutes.THEME) },
                             onOpenLanguage = { navController.navigate(SonoraRoutes.LANGUAGE) },
                             onOpenHiddenFiles = { navController.navigate(SonoraRoutes.HIDDEN_FILES) },
+                            onOpenNetworkStream = { showNetworkStreamSheet = true },
                             onRestoreArtist = viewModel::restoreArtist,
                             onRestoreAllHiddenArtists = viewModel::restoreAllHiddenArtists,
                         )
@@ -1411,8 +1418,9 @@ fun SonoraApp(
                     composable(SonoraRoutes.VIDEO_PLAYER) {
                         val activeVideo = videoState.activeVideo
                         if (activeVideo != null) {
+                            val allPool = videoState.videos + videoState.privateVideos + listOfNotNull(videoState.transientNetworkVideo)
                             val playlistVideos = videoState.activePlaylistUris
-                                .mapNotNull { uri -> (videoState.videos + videoState.privateVideos).firstOrNull { it.uriString == uri } }
+                                .mapNotNull { uri -> allPool.firstOrNull { it.uriString == uri } }
                                 .ifEmpty { listOf(activeVideo) }
                             VideoPlayerScreen(
                                 video = activeVideo,
@@ -1714,6 +1722,65 @@ fun SonoraApp(
                 onExportSuccess = { res ->
                     viewModel.refreshAudioLibrary()
                     viewModel.showBanner("Saved ${res.outputName} to ${res.outputFolderLabel}")
+                },
+            )
+        }
+
+        if (showNetworkStreamSheet) {
+            NetworkStreamSheet(
+                recentLinks = state.recentNetworkLinks,
+                onDismiss = { showNetworkStreamSheet = false },
+                onPlayResolvedStream = { resolved ->
+                    showNetworkStreamSheet = false
+                    if (resolved.resolvedKind == NetworkMediaKind.AUDIO) {
+                        viewModel.playNetworkAudio(
+                            url = resolved.playableUri,
+                            title = resolved.displayTitle,
+                            protocol = resolved.protocol,
+                        )
+                    } else {
+                        val streamVideo = NetworkMediaHelper.buildLocalVideo(
+                            url = resolved.playableUri,
+                            title = resolved.displayTitle,
+                            protocol = resolved.protocol,
+                            mimeType = resolved.mimeType,
+                        )
+                        videoViewModel.prepareNetworkVideoPlayback(streamVideo)
+                        navController.navigate(SonoraRoutes.VIDEO_PLAYER)
+                    }
+                },
+                onRecordRecentLink = viewModel::recordRecentNetworkLink,
+                onRemoveRecentLink = viewModel::removeRecentNetworkLink,
+                onClearRecentLinks = viewModel::clearRecentNetworkLinks,
+            )
+        }
+
+        state.pendingTrackResumeOffer?.let { offer ->
+            val timeText = com.example.state.formatDuration(offer.savedPositionSec)
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = viewModel::dismissTrackResumeOffer,
+                modifier = Modifier.testTag("track_resume_prompt_dialog"),
+                title = {
+                    Text("Continue Listening?", fontWeight = FontWeight.Bold)
+                },
+                text = {
+                    Text("Resume \"${offer.track.title}\" from $timeText or start from the beginning?")
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { viewModel.confirmTrackResume(resumeFromSaved = true) },
+                        modifier = Modifier.testTag("track_resume_continue_button"),
+                    ) {
+                        Text("Continue ($timeText)", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { viewModel.confirmTrackResume(resumeFromSaved = false) },
+                        modifier = Modifier.testTag("track_resume_restart_button"),
+                    ) {
+                        Text("Start Over")
+                    }
                 },
             )
         }

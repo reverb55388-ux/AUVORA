@@ -54,6 +54,7 @@ data class PersistedVideoPrefs(
     val subtitleConfigsByVideo: Map<String, VideoSubtitleConfig> = emptyMap(),
     val privateVideoUris: Set<String> = emptySet(),
     val privatePinHash: String? = null,
+    val playCounts: Map<String, Int> = emptyMap(),
 )
 
 class VideoPreferencesStore(context: Context) {
@@ -90,6 +91,7 @@ class VideoPreferencesStore(context: Context) {
         val SUBTITLE_CONFIGS_JSON = stringPreferencesKey("video_subtitle_configs_json")
         val PRIVATE_VIDEO_URIS = stringSetPreferencesKey("private_folder_video_uris")
         val PRIVATE_PIN_HASH = stringPreferencesKey("private_folder_pin_hash")
+        val VIDEO_PLAY_COUNTS = stringSetPreferencesKey("video_play_counts")
     }
 
     val prefsFlow: Flow<PersistedVideoPrefs> = dataStore.data.map { prefs ->
@@ -149,6 +151,18 @@ class VideoPreferencesStore(context: Context) {
             pipEnabled = prefs[Keys.PIP_ENABLED] ?: true,
         )
 
+        val playCountMap = (prefs[Keys.VIDEO_PLAY_COUNTS] ?: emptySet())
+            .mapNotNull { entry ->
+                val idx = entry.lastIndexOf('|')
+                if (idx <= 0) null
+                else {
+                    val uri = entry.substring(0, idx)
+                    val count = entry.substring(idx + 1).toIntOrNull()
+                    if (count != null && count > 0) uri to count else null
+                }
+            }
+            .toMap()
+
         PersistedVideoPrefs(
             favoriteUris = prefs[Keys.FAVORITES] ?: emptySet(),
             hiddenUris = prefs[Keys.HIDDEN] ?: emptySet(),
@@ -164,6 +178,7 @@ class VideoPreferencesStore(context: Context) {
             subtitleConfigsByVideo = decodeSubtitleConfigs(prefs[Keys.SUBTITLE_CONFIGS_JSON]),
             privateVideoUris = prefs[Keys.PRIVATE_VIDEO_URIS] ?: emptySet(),
             privatePinHash = prefs[Keys.PRIVATE_PIN_HASH]?.takeIf { it.isNotBlank() },
+            playCounts = playCountMap,
         )
     }
 
@@ -245,6 +260,18 @@ class VideoPreferencesStore(context: Context) {
     suspend fun clearHistory() {
         dataStore.edit { prefs ->
             prefs[Keys.HISTORY] = emptySet()
+        }
+    }
+
+    suspend fun incrementPlayCount(uriString: String) {
+        if (uriString.isBlank()) return
+        dataStore.edit { prefs ->
+            val current = (prefs[Keys.VIDEO_PLAY_COUNTS] ?: emptySet()).toMutableSet()
+            val existingEntry = current.firstOrNull { it.startsWith("$uriString|") }
+            val nextCount = ((existingEntry?.substringAfterLast('|')?.toIntOrNull()) ?: 0) + 1
+            if (existingEntry != null) current.remove(existingEntry)
+            current.add("$uriString|$nextCount")
+            prefs[Keys.VIDEO_PLAY_COUNTS] = current
         }
     }
 
