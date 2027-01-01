@@ -62,4 +62,19 @@ interface AuvoraDao {
 
     @Query("DELETE FROM hidden_artists")
     suspend fun clearHiddenArtists()
+
+    @Query("SELECT * FROM playlists ORDER BY createdAtMs DESC")
+    suspend fun getAllPlaylistsOnce(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlist_items ORDER BY addedAtMs ASC")
+    suspend fun getAllPlaylistItemsOnce(): List<PlaylistItemEntity>
+
+    @Query("SELECT * FROM favorites ORDER BY createdAtMs DESC")
+    suspend fun getAllFavoritesOnce(): List<FavoriteMediaEntity>
+
+    @Query("SELECT * FROM playback_history ORDER BY playedAtMs DESC")
+    suspend fun getAllHistoryOnce(): List<PlaybackHistoryEntity>
+
+    @Query("SELECT * FROM hidden_artists ORDER BY hiddenAtMs DESC")
+    suspend fun getAllHiddenArtistsOnce(): List<HiddenArtistEntity>
 }

@@ -534,6 +534,79 @@ class VideoPreferencesStore(context: Context) {
         }
     }
 
+    suspend fun restoreFromBackup(
+        favoriteUris: Set<String>,
+        hiddenUris: Set<String>,
+        pinnedUris: Set<String>,
+        positionsMs: Map<String, Long>,
+        history: List<VideoHistoryEntry>,
+        playCounts: Map<String, Int>,
+        playbackSpeed: Float,
+        playerSettings: VideoPlayerSettings,
+        hasSeenPlayerTutorial: Boolean,
+        subtitleConfigsByVideo: Map<String, VideoSubtitleConfig>,
+    ) {
+        dataStore.edit { prefs ->
+            prefs[Keys.FAVORITES] = (prefs[Keys.FAVORITES] ?: emptySet()) + favoriteUris
+            prefs[Keys.HIDDEN] = (prefs[Keys.HIDDEN] ?: emptySet()) + hiddenUris
+            prefs[Keys.PINNED] = (prefs[Keys.PINNED] ?: emptySet()) + pinnedUris
+
+            val existingPos = (prefs[Keys.POSITIONS] ?: emptySet())
+                .mapNotNull { entry ->
+                    val idx = entry.lastIndexOf('|')
+                    if (idx <= 0) null else entry.substring(0, idx) to (entry.substring(idx + 1).toLongOrNull() ?: 0L)
+                }.toMap().toMutableMap()
+            positionsMs.forEach { (u, pos) -> if (pos > 0L) existingPos[u] = pos }
+            prefs[Keys.POSITIONS] = existingPos.entries.map { "${it.key}|${it.value}" }.toSet()
+
+            val existingHist = (prefs[Keys.HISTORY] ?: emptySet())
+                .mapNotNull { entry ->
+                    val idx = entry.lastIndexOf('|')
+                    if (idx <= 0) null else entry.substring(0, idx) to (entry.substring(idx + 1).toLongOrNull() ?: 0L)
+                }.toMap().toMutableMap()
+            history.forEach { h ->
+                val cur = existingHist[h.videoUriString] ?: 0L
+                if (h.playedAtEpochMs > cur) existingHist[h.videoUriString] = h.playedAtEpochMs
+            }
+            prefs[Keys.HISTORY] = existingHist.entries
+                .sortedByDescending { it.value }
+                .take(40)
+                .map { "${it.key}|${it.value}" }
+                .toSet()
+
+            val existingCounts = (prefs[Keys.VIDEO_PLAY_COUNTS] ?: emptySet())
+                .mapNotNull { entry ->
+                    val idx = entry.lastIndexOf('|')
+                    if (idx <= 0) null else entry.substring(0, idx) to (entry.substring(idx + 1).toIntOrNull() ?: 0)
+                }.toMap().toMutableMap()
+            playCounts.forEach { (u, c) -> existingCounts[u] = maxOf(existingCounts[u] ?: 0, c) }
+            prefs[Keys.VIDEO_PLAY_COUNTS] = existingCounts.entries.map { "${it.key}|${it.value}" }.toSet()
+
+            prefs[Keys.PLAYBACK_SPEED] = playbackSpeed
+            prefs[Keys.DEFAULT_ASPECT] = playerSettings.defaultAspectRatio.name
+            prefs[Keys.GESTURES_ENABLED] = playerSettings.gesturesEnabled
+            prefs[Keys.DOUBLE_TAP_SEEK] = playerSettings.doubleTapSeekEnabled
+            prefs[Keys.SEEK_DURATION_SEC] = playerSettings.seekDurationSeconds.coerceIn(5, 30)
+            prefs[Keys.BRIGHTNESS_GESTURE] = playerSettings.brightnessGestureEnabled
+            prefs[Keys.VOLUME_GESTURE] = playerSettings.volumeGestureEnabled
+            prefs[Keys.AUTO_ROTATION] = playerSettings.autoRotationEnabled
+            prefs[Keys.KEEP_SCREEN_ON] = playerSettings.keepScreenOn
+            prefs[Keys.RESUME_PLAYBACK] = playerSettings.resumePlaybackEnabled
+            prefs[Keys.SUBTITLE_SIZE] = playerSettings.subtitleSize.name
+            prefs[Keys.SUBTITLE_COLOR] = playerSettings.subtitleColor.name
+            prefs[Keys.SUBTITLE_POSITION] = playerSettings.subtitlePosition.name
+            prefs[Keys.BACKGROUND_PLAYBACK] = playerSettings.backgroundPlaybackEnabled
+            prefs[Keys.PIP_ENABLED] = playerSettings.pipEnabled
+            if (hasSeenPlayerTutorial) {
+                prefs[Keys.HAS_SEEN_PLAYER_TUTORIAL] = true
+            }
+            val mergedSub = decodeSubtitleConfigs(prefs[Keys.SUBTITLE_CONFIGS_JSON]).toMutableMap().apply {
+                putAll(subtitleConfigsByVideo)
+            }
+            prefs[Keys.SUBTITLE_CONFIGS_JSON] = encodeSubtitleConfigs(mergedSub)
+        }
+    }
+
     companion object {
         fun hashPrivatePin(pin: String): String {
             val bytes = MessageDigest.getInstance("SHA-256")

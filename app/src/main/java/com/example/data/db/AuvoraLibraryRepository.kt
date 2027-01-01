@@ -138,4 +138,86 @@ class AuvoraLibraryRepository(private val dao: AuvoraDao) {
     suspend fun restoreAllHiddenArtists() {
         dao.clearHiddenArtists()
     }
+
+    suspend fun getPlaylistsSnapshot(): List<PlaylistWithItems> {
+        val playlists = dao.getAllPlaylistsOnce()
+        val itemsByPlaylist = dao.getAllPlaylistItemsOnce().groupBy { it.playlistId }
+        return playlists.map { pl ->
+            PlaylistWithItems(
+                playlist = pl,
+                mediaIds = itemsByPlaylist[pl.id].orEmpty().map { it.mediaId },
+            )
+        }
+    }
+
+    suspend fun getFavoritesSnapshot(): List<FavoriteMediaEntity> = dao.getAllFavoritesOnce()
+
+    suspend fun getHistorySnapshot(): List<PlaybackHistoryEntity> = dao.getAllHistoryOnce()
+
+    suspend fun getHiddenArtistsSnapshot(): List<HiddenArtistEntity> = dao.getAllHiddenArtistsOnce()
+
+    suspend fun restorePlaylistWithItems(
+        id: String,
+        title: String,
+        description: String,
+        kind: String,
+        createdAtMs: Long,
+        mediaIds: List<String>,
+    ) {
+        if (id.isBlank() || title.isBlank()) return
+        dao.insertPlaylist(
+            PlaylistEntity(
+                id = id,
+                title = title,
+                description = description,
+                kind = kind,
+                createdAtMs = createdAtMs,
+            ),
+        )
+        val baseTime = System.currentTimeMillis()
+        mediaIds.forEachIndexed { idx, mediaId ->
+            if (mediaId.isNotBlank()) {
+                dao.insertPlaylistItem(
+                    PlaylistItemEntity(
+                        playlistId = id,
+                        mediaId = mediaId,
+                        addedAtMs = baseTime + idx,
+                    ),
+                )
+            }
+        }
+    }
+
+    suspend fun restoreFavorite(mediaId: String, mediaType: String, createdAtMs: Long) {
+        if (mediaId.isBlank() || mediaType.isBlank()) return
+        dao.insertFavorite(
+            FavoriteMediaEntity(
+                mediaId = mediaId,
+                mediaType = mediaType,
+                createdAtMs = createdAtMs,
+            ),
+        )
+    }
+
+    suspend fun restoreHistoryEntry(mediaId: String, mediaType: String, playedAtMs: Long) {
+        if (mediaId.isBlank() || mediaType.isBlank()) return
+        dao.upsertHistory(
+            PlaybackHistoryEntity(
+                mediaId = mediaId,
+                mediaType = mediaType,
+                playedAtMs = playedAtMs,
+            ),
+        )
+    }
+
+    suspend fun restoreHiddenArtist(artistId: String, artistName: String, hiddenAtMs: Long) {
+        if (artistId.isBlank()) return
+        dao.insertHiddenArtist(
+            HiddenArtistEntity(
+                artistId = artistId,
+                artistName = artistName,
+                hiddenAtMs = hiddenAtMs,
+            ),
+        )
+    }
 }

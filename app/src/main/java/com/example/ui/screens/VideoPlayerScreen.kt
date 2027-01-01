@@ -28,6 +28,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -1869,6 +1871,22 @@ fun VideoPlayerScreen(
         }
 
         // DIRECT BACKGROUND AUDIO SCREEN (Music icon + Title + Notice + ONLY "Back to video" & "Save to mp3")
+        if (isKidsLockActive && !isInPipMode && !isAudioOnlyMode) {
+            val unlockedLabel = stringResource(R.string.video_kids_lock_unlocked)
+            KidsLockOverlay(
+                showPatternDialog = showKidsUnlockPad,
+                onOpenPatternDialog = { showKidsUnlockPad = true },
+                onKeepLocked = { showKidsUnlockPad = false },
+                onPatternMatched = {
+                    isKidsLockActive = false
+                    showKidsUnlockPad = false
+                    showControls = true
+                    hudLabel = unlockedLabel
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
         if (isAudioOnlyMode && !isInPipMode) {
             BackgroundAudioModeOverlay(
                 videoTitle = video.displayName.ifBlank { video.title },
